@@ -23,6 +23,9 @@ const (
 	BatteryCurrentKey                = "B0AC"
 	BatteryVoltageKey                = "B0AV"
 	BatteryPowerKey                  = "PPBR"
+	BatteryTempKey0                  = "TB0T"
+	BatteryTempKey1                  = "TB1T"
+	BatteryTempKey2                  = "TB2T"
 )
 
 var allKeys = []string{

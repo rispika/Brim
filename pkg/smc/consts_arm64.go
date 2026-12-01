@@ -26,6 +26,12 @@ const (
 	BatteryCurrentKey = "B0AC"
 	BatteryVoltageKey = "B0AV"
 	BatteryPowerKey   = "PPBR"
+
+	// Battery temperature sensors. Not every Mac exposes all of them, and
+	// newer firmware may drop them in favour of the IORegistry.
+	BatteryTempKey0 = "TB0T"
+	BatteryTempKey1 = "TB1T"
+	BatteryTempKey2 = "TB2T"
 )
 
 var allKeys = []string{

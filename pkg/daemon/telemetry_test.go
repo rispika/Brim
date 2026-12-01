@@ -3,13 +3,19 @@ package daemon
 import (
 	"encoding/json"
 	"errors"
+	"math"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/charlie0129/gosmc"
+
 	"github.com/charlie0129/batt/pkg/calibration"
 	"github.com/charlie0129/batt/pkg/compatibility"
+	"github.com/charlie0129/batt/pkg/powerinfo"
+	"github.com/charlie0129/batt/pkg/smc"
 )
 
 // telemetryResponse is what /telemetry answers with when every block is
@@ -179,5 +185,177 @@ func TestUnifiedTelemetryInFirmwareAndNativeModes(t *testing.T) {
 				t.Fatalf("live values are missing: %+v", decoded.State)
 			}
 		})
+	}
+}
+
+// fullSnapshot is what the AppleSmartBattery entry of a MacBook Pro on macOS
+// 27.2 reports on a 65 W USB-C adapter, discharging toward its charge limit.
+func fullSnapshot() BatterySnapshot {
+	return BatterySnapshot{
+		Voltage:               12.659,
+		Amperage:              -2.05,
+		CycleCount:            34,
+		DesignCapacity:        8579,
+		MaxCapacity:           8324,
+		NominalChargeCapacity: 8568,
+		RawCurrentCapacity:    7583,
+		SystemChargePercent:   96,
+		TemperatureC:          29,
+		TimeRemainingMinutes:  500,
+		ExternalConnected:     true,
+		AdapterRatedWatts:     65,
+		AdapterRatedVoltage:   20,
+		AdapterRatedAmperage:  3.25,
+		AdapterName:           "pd charger",
+		InputVoltage:          19.96,
+		InputAmperage:         0.004,
+	}
+}
+
+func TestPowerTelemetryReportsDeepBatteryFields(t *testing.T) {
+	f := newFixture(t, firmwareLegacy)
+	f.battery.snapshot = fullSnapshot()
+
+	telemetry, err := f.d.powerTelemetry()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// The adapter block keeps what it always reported and gains the rating
+	// and the adapter's own description.
+	adapter := telemetry.Adapter
+	if adapter.InputVoltage != 19.96 || adapter.InputAmperage != 0.004 {
+		t.Errorf("adapter input = %.3f V %.3f A, want 19.96 V 0.004 A", adapter.InputVoltage, adapter.InputAmperage)
+	}
+	if adapter.RatedWatts != 65 || adapter.RatedVoltage != 20 || adapter.RatedAmperage != 3.25 {
+		t.Errorf("adapter rating = %d W %.3f V %.3f A, want 65 W 20 V 3.25 A",
+			adapter.RatedWatts, adapter.RatedVoltage, adapter.RatedAmperage)
+	}
+	if adapter.Name != "pd charger" || adapter.IsWireless || !adapter.ExternalConnected {
+		t.Errorf("adapter details = %q, wireless %t, external %t; want %q, false, true",
+			adapter.Name, adapter.IsWireless, adapter.ExternalConnected, "pd charger")
+	}
+
+	battery := telemetry.Battery
+	if battery.CycleCount != 34 || battery.TemperatureC != 29 || battery.TimeRemainingMinutes != 500 {
+		t.Errorf("battery = %d cycles, %.1f °C, %d min; want 34, 29, 500",
+			battery.CycleCount, battery.TemperatureC, battery.TimeRemainingMinutes)
+	}
+	if battery.DesignCapacity != 8579 || battery.MaxCapacity != 8324 || battery.NominalChargeCapacity != 8568 {
+		t.Errorf("battery capacities = %d/%d/%d mAh, want 8579/8324/8568",
+			battery.DesignCapacity, battery.MaxCapacity, battery.NominalChargeCapacity)
+	}
+	if battery.RawCurrentCapacity != 7583 || battery.SystemChargePercent != 96 {
+		t.Errorf("battery charge = %d mAh, %d%%; want 7583 mAh, 96%%",
+			battery.RawCurrentCapacity, battery.SystemChargePercent)
+	}
+	if math.Abs(battery.RawChargePercent-91.1) > 0.1 {
+		t.Errorf("raw charge = %.2f%%, want about 91.1%%", battery.RawChargePercent)
+	}
+
+	// Two health figures: macOS's nominal one and the raw-capacity one.
+	calc := telemetry.Calculations
+	if calc.HealthByMaxCapacity != 97 || calc.HealthByNominalCapacity != 100 {
+		t.Errorf("health = %d%% by max capacity, %d%% by nominal capacity; want 97%% and 100%%",
+			calc.HealthByMaxCapacity, calc.HealthByNominalCapacity)
+	}
+}
+
+// tempSMC is the simulated firmware with battery temperature sensors on top,
+// as a Mac whose SMC exposes TB0T has.
+type tempSMC struct {
+	*simSMC
+	temps map[string]gosmc.Value
+}
+
+func (s tempSMC) Read(key string) (gosmc.Value, error) {
+	if v, ok := s.temps[key]; ok {
+		return v, nil
+	}
+	return s.simSMC.Read(key)
+}
+
+func TestPowerTelemetryFallsBackToTheSMCTemperature(t *testing.T) {
+	// Newer macOS versions drop the Temperature property from the IORegistry,
+	// but the SMC sensors still report it.
+	f := newFixture(t, firmwareLegacy)
+	f.battery.snapshot = func() BatterySnapshot {
+		s := fullSnapshot()
+		s.TemperatureC = 0
+		return s
+	}()
+	temp, err := gosmc.NewValue(smc.BatteryTempKey0, gosmc.TypeFloat32, []byte{0x00, 0x00, 0xec, 0x41}) // 29.5
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.d.smc = tempSMC{simSMC: f.smc, temps: map[string]gosmc.Value{smc.BatteryTempKey0: temp}}
+
+	telemetry, err := f.d.powerTelemetry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if math.Abs(telemetry.Battery.TemperatureC-29.5) > 1e-6 {
+		t.Fatalf("temperature = %v °C, want 29.5 °C from the SMC", telemetry.Battery.TemperatureC)
+	}
+}
+
+func TestPowerTelemetryWithoutAnyTemperature(t *testing.T) {
+	// No IORegistry property and no SMC sensor: the field is simply absent.
+	f := newFixture(t, firmwareLegacy)
+	f.battery.snapshot = func() BatterySnapshot {
+		s := fullSnapshot()
+		s.TemperatureC = 0
+		return s
+	}()
+
+	telemetry, err := f.d.powerTelemetry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if telemetry.Battery.TemperatureC != 0 {
+		t.Fatalf("temperature = %v °C, want 0", telemetry.Battery.TemperatureC)
+	}
+	if body := rawPower(t, f); strings.Contains(body, `"TemperatureC"`) {
+		t.Fatalf("an unknown temperature must be left out of the JSON: %s", body)
+	}
+}
+
+// rawPower returns the power block of the unified telemetry response.
+func rawPower(t *testing.T, f *fixture) string {
+	t.Helper()
+	var resp struct {
+		Power json.RawMessage `json:"power"`
+	}
+	response := f.mustServe(http.MethodGet, "/telemetry", "", http.StatusOK)
+	if err := json.Unmarshal(response.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("/telemetry is not JSON: %v; body: %s", err, response.Body.String())
+	}
+	return string(resp.Power)
+}
+
+func TestPowerTelemetryJSONKeepsTheOldKeys(t *testing.T) {
+	// A GUI written against the first version of the endpoint must keep
+	// working, so the old keys stay and the new ones are optional.
+	f := newFixture(t, firmwareLegacy)
+	f.battery.snapshot = fullSnapshot()
+
+	var decoded powerinfo.PowerTelemetry
+	if err := json.Unmarshal([]byte(rawPower(t, f)), &decoded); err != nil {
+		t.Fatal(err)
+	}
+	if decoded.Battery.CycleCount != 34 || decoded.Adapter.InputVoltage != 19.96 {
+		t.Fatalf("round trip lost the original fields: %+v", decoded)
+	}
+	if decoded.Battery.TemperatureC != 29 || decoded.Calculations.HealthByNominalCapacity != 100 {
+		t.Fatalf("round trip lost the new fields: %+v", decoded)
+	}
+
+	// An older snapshot's zeros are omitted rather than reported as readings.
+	f.battery.snapshot = BatterySnapshot{Voltage: 12, Amperage: 1, InputVoltage: 20, InputAmperage: 3}
+	body := rawPower(t, f)
+	for _, key := range []string{"TemperatureC", "TimeRemainingMinutes", "NominalChargeCapacity", "RatedWatts", "HealthByNominalCapacity"} {
+		if strings.Contains(body, `"`+key+`"`) {
+			t.Errorf("unknown %s must be omitted from %s", key, body)
+		}
 	}
 }

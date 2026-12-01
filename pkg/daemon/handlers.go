@@ -770,13 +770,39 @@ func (d *Daemon) powerTelemetry() (powerinfo.PowerTelemetry, error) {
 
 	telemetry.Adapter.InputVoltage = b.InputVoltage
 	telemetry.Adapter.InputAmperage = b.InputAmperage
+	telemetry.Adapter.RatedWatts = b.AdapterRatedWatts
+	telemetry.Adapter.RatedVoltage = b.AdapterRatedVoltage
+	telemetry.Adapter.RatedAmperage = b.AdapterRatedAmperage
+	telemetry.Adapter.Name = b.AdapterName
+	telemetry.Adapter.IsWireless = b.AdapterIsWireless
+	telemetry.Adapter.ExternalConnected = b.ExternalConnected
 
 	telemetry.Battery.CycleCount = b.CycleCount
+	telemetry.Battery.TemperatureC = b.TemperatureC
+	if telemetry.Battery.TemperatureC == 0 {
+		// Newer macOS versions, and non-privileged readers, do not expose the
+		// Temperature property. The SMC sensors still do on most Macs.
+		if c, ok := smc.ReadBatteryTemperature(d.smc); ok {
+			telemetry.Battery.TemperatureC = c
+		}
+	}
+	telemetry.Battery.Voltage = b.Voltage
+	telemetry.Battery.Amperage = b.Amperage
+	telemetry.Battery.DesignCapacity = b.DesignCapacity
+	telemetry.Battery.MaxCapacity = b.MaxCapacity
+	telemetry.Battery.NominalChargeCapacity = b.NominalChargeCapacity
+	telemetry.Battery.RawCurrentCapacity = b.RawCurrentCapacity
+	telemetry.Battery.SystemChargePercent = b.SystemChargePercent
+	telemetry.Battery.RawChargePercent = b.RawChargePercent()
+	telemetry.Battery.Charging = b.Charging
+	telemetry.Battery.FullyCharged = b.FullyCharged
+	telemetry.Battery.TimeRemainingMinutes = b.TimeRemainingMinutes
 
 	telemetry.Calculations.ACPower = b.AdapterPower()
 	telemetry.Calculations.BatteryPower = b.BatteryPower()
 	telemetry.Calculations.SystemPower = b.SystemPower()
 	telemetry.Calculations.HealthByMaxCapacity = b.Health()
+	telemetry.Calculations.HealthByNominalCapacity = b.NominalHealth()
 	return telemetry, nil
 }
 

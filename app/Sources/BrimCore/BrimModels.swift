@@ -38,24 +38,104 @@ public struct DaemonConfig: Codable, Sendable {
     public let preDisableLimit: Int?
     public let adapterDisableUntil: String?
     public let chargeOnceTarget: Int?
+    public let heatProtectionEnabled: Bool?
+    public let heatProtectionThresholdC: Double?
+    public let heatProtectionHysteresisC: Double?
+    public let autoDischarge: Bool?
+    public let autoDischargeMinBattery: Int?
+    public let turnOffMagSafeLEDOnSleep: Bool?
+    public let lowPowerModeOnDischarge: Bool?
+    public let lowPowerModeOnBattery: Bool?
+}
+
+public struct LowPowerStatus: Codable, Sendable {
+    public let supported: Bool
+    public let backendKey: String?
+    public let batteryActive: Bool
+    public let acActive: Bool
+    public let active: Bool
+
+    public init(supported: Bool, backendKey: String? = nil, batteryActive: Bool = false,
+                acActive: Bool = false, active: Bool = false) {
+        self.supported = supported
+        self.backendKey = backendKey
+        self.batteryActive = batteryActive
+        self.acActive = acActive
+        self.active = active
+    }
+}
+
+public enum BrimStatusMode: String, Codable, Sendable {
+    case calibrating
+    case heatProtection = "heat_protection"
+    case topUp = "top_up"
+    case autoDischarging = "auto_discharging"
+    case discharging
+    case charging
+    case sailing
+    case holding
+    case onBattery = "on_battery"
+    case disabled
+    case unknown
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        self = Self(rawValue: try container.decode(String.self)) ?? .unknown
+    }
 }
 
 public struct PowerTelemetry: Codable, Sendable {
     public struct Adapter: Codable, Sendable {
         public let inputVoltage: Double
         public let inputAmperage: Double
+        public let ratedWatts: Int?
+        public let ratedVoltage: Double?
+        public let ratedAmperage: Double?
+        public let name: String?
+        public let isWireless: Bool?
+        public let externalConnected: Bool?
 
         private enum CodingKeys: String, CodingKey {
             case inputVoltage = "InputVoltage"
             case inputAmperage = "InputAmperage"
+            case ratedWatts = "RatedWatts"
+            case ratedVoltage = "RatedVoltage"
+            case ratedAmperage = "RatedAmperage"
+            case name = "Name"
+            case isWireless = "IsWireless"
+            case externalConnected = "ExternalConnected"
         }
     }
 
     public struct Battery: Codable, Sendable {
         public let cycleCount: Int
+        public let temperatureC: Double?
+        public let voltage: Double?
+        public let amperage: Double?
+        public let designCapacity: Int?
+        public let maxCapacity: Int?
+        public let nominalChargeCapacity: Int?
+        public let rawCurrentCapacity: Int?
+        public let systemChargePercent: Int?
+        public let rawChargePercent: Double?
+        public let charging: Bool?
+        public let fullyCharged: Bool?
+        public let timeRemainingMinutes: Int?
 
         private enum CodingKeys: String, CodingKey {
             case cycleCount = "CycleCount"
+            case temperatureC = "TemperatureC"
+            case voltage = "Voltage"
+            case amperage = "Amperage"
+            case designCapacity = "DesignCapacity"
+            case maxCapacity = "MaxCapacity"
+            case nominalChargeCapacity = "NominalChargeCapacity"
+            case rawCurrentCapacity = "RawCurrentCapacity"
+            case systemChargePercent = "SystemChargePercent"
+            case rawChargePercent = "RawChargePercent"
+            case charging = "Charging"
+            case fullyCharged = "FullyCharged"
+            case timeRemainingMinutes = "TimeRemainingMinutes"
         }
     }
 
@@ -64,12 +144,14 @@ public struct PowerTelemetry: Codable, Sendable {
         public let batteryPower: Double
         public let systemPower: Double
         public let healthByMaxCapacity: Int
+        public let healthByNominalCapacity: Int?
 
         private enum CodingKeys: String, CodingKey {
             case acPower = "ACPower"
             case batteryPower = "BatteryPower"
             case systemPower = "SystemPower"
             case healthByMaxCapacity = "HealthByMaxCapacity"
+            case healthByNominalCapacity = "HealthByNominalCapacity"
         }
     }
 
@@ -110,6 +192,11 @@ public struct TelemetryState: Codable, Sendable {
     public let config: DaemonConfig?
     public let version: String
     public let updatedAt: String
+    public let heatProtectionActive: Bool?
+    public let autoDischargeActive: Bool?
+    public let batteryTemperatureC: Double?
+    public let lowPowerMode: LowPowerStatus?
+    public let statusMode: BrimStatusMode?
 }
 
 public struct TelemetrySnapshot: Codable, Sendable {
@@ -143,12 +230,30 @@ public struct ChargeOnceActionEvent: Codable, Sendable {
     public let ts: Int64
 }
 
+public struct HeatProtectionEvent: Codable, Sendable {
+    public let active: Bool
+    public let temperatureC: Double
+    public let thresholdC: Double
+    public let ts: Int64
+}
+
+public struct ScheduleDaemonEvent: Codable, Sendable {
+    public let type: String
+    public let ruleId: String
+    public let ruleName: String
+    public let action: String
+    public let error: String?
+    public let ts: Int64
+}
+
 public struct DaemonEvent: Sendable {
     public enum Payload: Sendable {
         case stateChanged(StateChangedEvent)
         case calibrationPhase(CalibrationPhaseEvent)
         case calibrationAction(CalibrationActionEvent)
         case chargeOnceAction(ChargeOnceActionEvent)
+        case heatProtection(HeatProtectionEvent)
+        case schedule(ScheduleDaemonEvent)
         case unknown
     }
 
@@ -161,13 +266,16 @@ public struct DaemonEvent: Sendable {
         case "calibration.phase": .calibrationPhase(try decode(CalibrationPhaseEvent.self, from: data))
         case "calibration.action": .calibrationAction(try decode(CalibrationActionEvent.self, from: data))
         case "charge-once.action": .chargeOnceAction(try decode(ChargeOnceActionEvent.self, from: data))
+        case "heat_protection.changed": .heatProtection(try decode(HeatProtectionEvent.self, from: data))
+        case "schedule.event": .schedule(try decode(ScheduleDaemonEvent.self, from: data))
         default: .unknown
         }
     }
 
     var updatesTelemetry: Bool {
         switch event {
-        case "state.changed", "calibration.phase", "calibration.action", "charge-once.action": true
+        case "state.changed", "calibration.phase", "calibration.action", "charge-once.action",
+             "heat_protection.changed", "schedule.event": true
         default: false
         }
     }

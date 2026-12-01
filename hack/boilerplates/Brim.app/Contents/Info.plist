@@ -33,6 +33,8 @@
         <string>Brim contributors GPL-2.0</string>
         <key>CFBundleExecutable</key>
         <string>Brim</string>
+        <key>CFBundleIconFile</key>
+        <string>AppIcon</string>
         <key>CFBundleIdentifier</key>
         <string>dev.brim.app</string>
         <key>NSHighResolutionCapable</key>

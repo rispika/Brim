@@ -106,6 +106,28 @@ type BatterySnapshot struct {
 	DesignCapacity int
 	// MaxCapacity is what the battery holds when full today, in mAh.
 	MaxCapacity int
+	// NominalChargeCapacity is the capacity the battery gauge reports as its
+	// nominal design value, in mAh. 0 when macOS does not report it.
+	NominalChargeCapacity int
+	// RawCurrentCapacity is the charge left in the battery, in mAh.
+	RawCurrentCapacity int
+	// SystemChargePercent is the charge percentage macOS displays, 0-100.
+	SystemChargePercent int
+	// TemperatureC is the battery temperature in degrees Celsius. 0 when the
+	// IORegistry does not report it, as on newer macOS versions; the caller
+	// may then ask the SMC.
+	TemperatureC float64
+	// TimeRemainingMinutes is macOS's estimate of the minutes left to empty,
+	// or to full while charging. 0 when macOS has no estimate.
+	TimeRemainingMinutes int
+	// ExternalConnected is whether a power adapter is attached.
+	ExternalConnected bool
+	// AdapterRated* describe what the attached power adapter is rated for.
+	AdapterRatedWatts    int
+	AdapterRatedVoltage  float64 // volts
+	AdapterRatedAmperage float64 // amperes
+	AdapterName          string
+	AdapterIsWireless    bool
 	// InputVoltage and InputAmperage are what the Mac draws from the power
 	// adapter, in volts and amperes.
 	InputVoltage  float64
@@ -136,6 +158,28 @@ func (s BatterySnapshot) Health() int {
 		return 0
 	}
 	return int(math.Round(float64(s.MaxCapacity) / float64(s.DesignCapacity) * 100))
+}
+
+// NominalHealth is the nominal full-charge capacity as a rounded percentage of
+// the design capacity, or 0 when either is unknown. It is the health figure
+// macOS itself shows and can differ from Health by a few percent, because the
+// battery gauge and the raw max capacity age differently.
+func (s BatterySnapshot) NominalHealth() int {
+	if s.DesignCapacity <= 0 || s.NominalChargeCapacity <= 0 {
+		return 0
+	}
+	return int(math.Round(float64(s.NominalChargeCapacity) / float64(s.DesignCapacity) * 100))
+}
+
+// RawChargePercent is the charge left as a percentage of today's full-charge
+// capacity, clamped to 0-100, or 0 when either is unknown. It differs from the
+// charge macOS displays, which is based on the same raw capacities but may be
+// smoothed or limited by the firmware.
+func (s BatterySnapshot) RawChargePercent() float64 {
+	if s.RawCurrentCapacity <= 0 || s.MaxCapacity <= 0 {
+		return 0
+	}
+	return math.Min(100, float64(s.RawCurrentCapacity)/float64(s.MaxCapacity)*100)
 }
 
 // System is everything the daemon needs from the machine. Every field must be

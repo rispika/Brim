@@ -51,18 +51,53 @@ func (b *Battery) ChargeLimitPendingActive() bool {
 
 // PowerTelemetry holds a simplified snapshot used by the GUI.
 // Values come from the AppleSmartBattery IORegistry entry.
+//
+// Every field added after the first release is optional, so a GUI can tell a
+// value the daemon did not read from a real zero.
 type PowerTelemetry struct {
 	Adapter struct {
 		InputVoltage  float64 `json:"InputVoltage"`
 		InputAmperage float64 `json:"InputAmperage"`
+		// Rated* describe what the attached adapter is rated for, rather than
+		// what the Mac currently draws.
+		RatedWatts    int     `json:"RatedWatts,omitempty"`
+		RatedVoltage  float64 `json:"RatedVoltage,omitempty"`
+		RatedAmperage float64 `json:"RatedAmperage,omitempty"`
+		// Name is the adapter's name, or macOS's description of it, such as
+		// "pd charger".
+		Name              string `json:"Name,omitempty"`
+		IsWireless        bool   `json:"IsWireless,omitempty"`
+		ExternalConnected bool   `json:"ExternalConnected,omitempty"`
 	} `json:"Adapter"`
 	Battery struct {
 		CycleCount int `json:"CycleCount"`
+		// TemperatureC is the battery temperature in degrees Celsius.
+		TemperatureC float64 `json:"TemperatureC,omitempty"`
+		Voltage      float64 `json:"Voltage,omitempty"`
+		Amperage     float64 `json:"Amperage,omitempty"`
+		// DesignCapacity is what the battery held when new, in mAh.
+		DesignCapacity int `json:"DesignCapacity,omitempty"`
+		// MaxCapacity is what the battery holds when full today, in mAh.
+		MaxCapacity           int `json:"MaxCapacity,omitempty"`
+		NominalChargeCapacity int `json:"NominalChargeCapacity,omitempty"`
+		RawCurrentCapacity    int `json:"RawCurrentCapacity,omitempty"`
+		// SystemChargePercent is the charge macOS displays. RawChargePercent
+		// is the same charge computed from the raw mAh capacities.
+		SystemChargePercent int     `json:"SystemChargePercent,omitempty"`
+		RawChargePercent    float64 `json:"RawChargePercent,omitempty"`
+		Charging            bool    `json:"Charging,omitempty"`
+		FullyCharged        bool    `json:"FullyCharged,omitempty"`
+		// TimeRemainingMinutes is macOS's estimate of the minutes to empty, or
+		// to full while charging. 0 when macOS has no estimate.
+		TimeRemainingMinutes int `json:"TimeRemainingMinutes,omitempty"`
 	} `json:"Battery"`
 	Calculations struct {
 		ACPower             float64 `json:"ACPower"`
 		BatteryPower        float64 `json:"BatteryPower"`
 		SystemPower         float64 `json:"SystemPower"`
 		HealthByMaxCapacity int     `json:"HealthByMaxCapacity"`
+		// HealthByNominalCapacity is the same health computed from the nominal
+		// charge capacity, the figure macOS itself shows.
+		HealthByNominalCapacity int `json:"HealthByNominalCapacity,omitempty"`
 	} `json:"Calculations"`
 }

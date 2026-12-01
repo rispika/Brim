@@ -2,6 +2,7 @@ package daemon
 
 import (
 	"errors"
+	"math"
 	"testing"
 
 	"github.com/charlie0129/gosmc"
@@ -100,6 +101,140 @@ func TestSmartBatterySnapshot(t *testing.T) {
 	got = smartBattery{IsCharging: true, SystemVoltageIn: -1, SystemCurrentIn: -24}.snapshot()
 	if !got.Charging || got.InputVoltage != 0 || got.InputAmperage != 0 {
 		t.Fatalf("snapshot() = %+v, want charging with negative adapter readings ignored", got)
+	}
+}
+
+// TestSmartBatterySnapshotDeepTelemetry converts the full AppleSmartBattery
+// entry of a MacBook Pro on macOS 27.2 on a 65 W adapter.
+func TestSmartBatterySnapshotDeepTelemetry(t *testing.T) {
+	got := smartBattery{
+		Voltage:               12659,
+		Amperage:              -2050,
+		CycleCount:            34,
+		DesignCapacity:        8579,
+		MaxCapacity:           8324,
+		RawCurrentCapacity:    7583,
+		NominalChargeCapacity: 8568,
+		CurrentCapacity:       96,
+		ExternalConnected:     true,
+		Temperature:           30215, // centi-Kelvin
+		TimeRemaining:         65535, // macOS has no estimate
+		AvgTimeToEmpty:        500,
+		AvgTimeToFull:         65535,
+		SystemVoltageIn:       19960,
+		SystemCurrentIn:       4,
+		AdapterWatts:          65,
+		AdapterVoltage:        20000,
+		AdapterCurrent:        3250,
+		AdapterName:           "pd charger",
+	}.snapshot()
+
+	want := BatterySnapshot{
+		Voltage:               12.659,
+		Amperage:              -2.05,
+		CycleCount:            34,
+		DesignCapacity:        8579,
+		MaxCapacity:           8324,
+		NominalChargeCapacity: 8568,
+		RawCurrentCapacity:    7583,
+		SystemChargePercent:   96,
+		TemperatureC:          29,
+		TimeRemainingMinutes:  500,
+		ExternalConnected:     true,
+		AdapterRatedWatts:     65,
+		AdapterRatedVoltage:   20,
+		AdapterRatedAmperage:  3.25,
+		AdapterName:           "pd charger",
+		InputVoltage:          19.96,
+		InputAmperage:         0.004,
+	}
+	if got != want {
+		t.Fatalf("snapshot() = %+v, want %+v", got, want)
+	}
+	// Two different health figures, and a raw charge below what macOS shows.
+	if health, nominal := got.Health(), got.NominalHealth(); health != 97 || nominal != 100 {
+		t.Fatalf("health = %d%% by max capacity, %d%% by nominal capacity; want 97%% and 100%%", health, nominal)
+	}
+	if p := got.RawChargePercent(); math.Abs(p-91.1) > 0.1 {
+		t.Fatalf("RawChargePercent() = %v%%, want about 91.1%%", p)
+	}
+}
+
+func TestDecodeBatteryTemperature(t *testing.T) {
+	tests := []struct {
+		name string
+		raw  int
+		want float64
+	}{
+		{name: "centi-Kelvin", raw: 30215, want: 29},
+		{name: "centi-Kelvin at freezing", raw: 27315, want: 0},
+		{name: "centi-Kelvin at a battery's warmest", raw: 37315, want: 100},
+		{name: "centi-Celsius", raw: 2950, want: 29.5},
+		// The largest value below 10000 is still read as centi-Celsius.
+		{name: "centi-Celsius at the boundary", raw: 9999, want: 99.99},
+		{name: "absent property", raw: 0, want: 0},
+		{name: "negative junk", raw: -30215, want: 0},
+		{name: "absurdly hot", raw: 40015, want: 0},  // 127 °C
+		{name: "absurdly cold", raw: 25315, want: 0}, // -20 °C
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := decodeBatteryTemperature(tt.raw); math.Abs(got-tt.want) > 1e-9 {
+				t.Fatalf("decodeBatteryTemperature(%d) = %v °C, want %v °C", tt.raw, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestBatteryTimeRemainingMinutes(t *testing.T) {
+	tests := []struct {
+		name string
+		b    smartBattery
+		want int
+	}{
+		{
+			// macOS on AC reports TimeRemaining as the time to full.
+			name: "macOS estimate",
+			b:    smartBattery{IsCharging: true, TimeRemaining: 95, AvgTimeToFull: 120},
+			want: 95,
+		},
+		{
+			name: "discharging estimate",
+			b:    smartBattery{TimeRemaining: 312, AvgTimeToEmpty: 300},
+			want: 312,
+		},
+		{
+			// The 0xFFFF sentinel: fall back to the time to full while charging.
+			name: "no estimate while charging",
+			b:    smartBattery{IsCharging: true, TimeRemaining: 65535, AvgTimeToFull: 88, AvgTimeToEmpty: 500},
+			want: 88,
+		},
+		{
+			// The 0xFFFF sentinel: fall back to the time to empty on battery.
+			name: "no estimate while discharging",
+			b:    smartBattery{TimeRemaining: 65535, AvgTimeToEmpty: 500, AvgTimeToFull: 65535},
+			want: 500,
+		},
+		{
+			name: "no estimate at all",
+			b:    smartBattery{IsCharging: true, TimeRemaining: 65535, AvgTimeToEmpty: 65535, AvgTimeToFull: 65535},
+		},
+		{
+			name: "nothing reported",
+			b:    smartBattery{},
+		},
+		{
+			// 0xFFFF is not the only unknown: 0 and above 0xFFFF are too.
+			name: "out of range estimate",
+			b:    smartBattery{TimeRemaining: 70000, AvgTimeToEmpty: -1},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := tt.b.timeRemainingMinutes(); got != tt.want {
+				t.Fatalf("timeRemainingMinutes() = %d, want %d", got, tt.want)
+			}
+		})
 	}
 }
 

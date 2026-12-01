@@ -93,17 +93,28 @@ func fillMissingCapacities(b *smartBattery, read func() (batteryCapacities, erro
 	}
 }
 
-// snapshot converts what the AppleSmartBattery entry reports to volts and
-// amperes.
+// snapshot converts what the AppleSmartBattery entry reports to volts,
+// amperes and degrees Celsius.
 func (b smartBattery) snapshot() BatterySnapshot {
 	return BatterySnapshot{
-		Charging:       b.IsCharging,
-		FullyCharged:   b.FullyCharged,
-		Voltage:        float64(b.Voltage) / 1000,
-		Amperage:       float64(b.Amperage) / 1000,
-		CycleCount:     b.CycleCount,
-		DesignCapacity: b.DesignCapacity,
-		MaxCapacity:    b.MaxCapacity,
+		Charging:              b.IsCharging,
+		FullyCharged:          b.FullyCharged,
+		Voltage:               float64(b.Voltage) / 1000,
+		Amperage:              float64(b.Amperage) / 1000,
+		CycleCount:            b.CycleCount,
+		DesignCapacity:        b.DesignCapacity,
+		MaxCapacity:           b.MaxCapacity,
+		NominalChargeCapacity: b.NominalChargeCapacity,
+		RawCurrentCapacity:    b.RawCurrentCapacity,
+		SystemChargePercent:   b.CurrentCapacity,
+		TemperatureC:          decodeBatteryTemperature(b.Temperature),
+		TimeRemainingMinutes:  b.timeRemainingMinutes(),
+		ExternalConnected:     b.ExternalConnected,
+		AdapterRatedWatts:     b.AdapterWatts,
+		AdapterRatedVoltage:   float64(b.AdapterVoltage) / 1000,
+		AdapterRatedAmperage:  float64(b.AdapterCurrent) / 1000,
+		AdapterName:           b.AdapterName,
+		AdapterIsWireless:     b.AdapterIsWireless,
 		// Power only flows from the adapter into the Mac. Ignore negative
 		// readings rather than report the adapter taking power.
 		InputVoltage:  float64(max(0, b.SystemVoltageIn)) / 1000,

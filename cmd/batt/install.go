@@ -51,11 +51,10 @@ By default, only root user is allowed to access the batt daemon for security rea
 
 			err = daemonutils.Install()
 			if err != nil {
-				// check if current user is root
 				if os.Geteuid() != 0 {
-					slog.Error("you must run this command as root")
+					return fmt.Errorf("failed to install daemon: %w. Are you root?", err)
 				}
-				return fmt.Errorf("failed to install daemon: %v. Are you root?", err)
+				return fmt.Errorf("failed to install daemon: %w", err)
 			}
 
 			err = conf.Save()
@@ -65,9 +64,7 @@ By default, only root user is allowed to access the batt daemon for security rea
 
 			slog.Info("installation succeeded")
 
-			exePath, _ := os.Executable()
-
-			cmd.Printf("`launchd' will use current binary (%s) at startup so please make sure you do not move this binary. Once this binary is moved or deleted, you will need to run ``batt install'' again.\n", exePath)
+			cmd.Printf("Installed daemon binary: %s. launchd will use this binary at startup.\n", daemonutils.InstalledBinaryPath)
 
 			return nil
 		},

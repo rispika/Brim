@@ -1,28 +1,29 @@
 package gui
 
 import (
-	"bytes"
+	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 
 	pkgerrors "github.com/pkg/errors"
+
+	"github.com/charlie0129/batt/pkg/utils/daemon"
 )
 
-var (
-	battSymlinkLocation = "/usr/local/bin/batt"
-)
+const battSymlinkLocation = "/usr/local/bin/batt"
 
 func isDaemonInstalled() bool {
-	plistPath := "/Library/LaunchDaemons/cc.chlc.batt.plist"
-	_, err := os.Stat(plistPath)
+	_, err := os.Stat(daemon.PlistPath)
 	if err != nil {
 		if os.IsNotExist(err) {
 			return false
 		}
-		slog.Warn(fmt.Sprintf("Failed to check if %s exists: %s", plistPath, err))
+		slog.Warn(fmt.Sprintf("Failed to check if %s exists: %s", daemon.PlistPath, err))
 		return false
 	}
 	return true
@@ -45,62 +46,107 @@ func escapeShellInAppleScript(in string) string {
 	return out.String()
 }
 
-// uninstallDaemon removes daemon and resets charging limits.
+// uninstallDaemon removes the daemon and resets charging limits.
 func uninstallDaemon(exe string) error {
-	shellScript := `
-set -e
-`
-	if isDaemonInstalled() {
-		// Uninstall it first.
-		shellScript += fmt.Sprintf(`
-"%s" uninstall
-/bin/rm -f "%s" || true
-`, exe, battSymlinkLocation)
+	if !isDaemonInstalled() {
+		return nil
+	}
+	return uninstallDaemonWith(exe, daemon.InstalledBinaryPath, runElevatedShell)
+}
+
+func uninstallDaemonWith(exe, installedBinary string, runElevated func(string) error) error {
+	uninstall := func(binary string) error {
+		return runElevated(fmt.Sprintf("set -e\n%s uninstall\n/bin/rm -f %s\n",
+			shellQuote(binary), shellQuote(battSymlinkLocation)))
 	}
 
-	output := &bytes.Buffer{}
-	cmd := exec.Command("/usr/bin/osascript", "-e", fmt.Sprintf("do shell script \"%s\" with administrator privileges", escapeShellInAppleScript(shellScript)))
-	cmd.Stderr = output
-	cmd.Stdout = output
-	err := cmd.Run()
+	var err error
+	if _, err = os.Stat(installedBinary); err == nil {
+		err = uninstall(installedBinary)
+	} else if errors.Is(err, os.ErrNotExist) {
+		err = withStagedExecutable(exe, uninstall)
+	}
 	if err != nil {
-		return pkgerrors.Wrapf(err, "failed to uninstall batt daemon: %s", output.String())
+		return fmt.Errorf("failed to uninstall batt daemon: %w", err)
 	}
-
 	return nil
 }
 
-// installDaemon uninstalls existing daemons first (if exists), installs the batt daemon and creates a symlink to the executable.
+// installDaemon installs or upgrades the daemon and links the installed binary.
 func installDaemon(exe string) error {
-	shellScript := `
-set -e
-`
+	return installDaemonWith(exe, isDaemonInstalled(), runElevatedShell)
+}
 
-	if isDaemonInstalled() {
-		// Uninstall it first.
-		shellScript += fmt.Sprintf(`
-"%s" uninstall --no-reset-charging
-/bin/rm -f "%s" || true
-`, exe, battSymlinkLocation)
-	}
-
-	shellScript += fmt.Sprintf(`
-"%s" install --allow-non-root-access
-mkdir -p "$(dirname "%s")" # For whatever reason, some users don't have /usr/local/bin.
-/bin/ln -sf "%s" "%s" || true
-`, exe, battSymlinkLocation, exe, battSymlinkLocation)
-
-	slog.Info("Installing daemon", "script", shellScript)
-
-	output := &bytes.Buffer{}
-	cmd := exec.Command("/usr/bin/osascript", "-e", fmt.Sprintf("do shell script \"%s\" with administrator privileges", escapeShellInAppleScript(shellScript)))
-	cmd.Stderr = output
-	cmd.Stdout = output
-	err := cmd.Run()
+func installDaemonWith(exe string, replace bool, runElevated func(string) error) error {
+	err := withStagedExecutable(exe, func(staged string) error {
+		binary := shellQuote(staged)
+		var script strings.Builder
+		script.WriteString("set -e\n")
+		if replace {
+			fmt.Fprintf(&script, "%s uninstall --no-reset-charging\n", binary)
+		}
+		fmt.Fprintf(&script, "%s install --allow-non-root-access\n", binary)
+		fmt.Fprintf(&script, "/bin/mkdir -p %s\n", shellQuote(filepath.Dir(battSymlinkLocation)))
+		fmt.Fprintf(&script, "/bin/ln -sfn %s %s\n",
+			shellQuote(daemon.InstalledBinaryPath), shellQuote(battSymlinkLocation))
+		return runElevated(script.String())
+	})
 	if err != nil {
-		return pkgerrors.Wrapf(err, "failed to install batt daemon: %s", output.String())
+		return fmt.Errorf("failed to install batt daemon: %w", err)
 	}
+	return nil
+}
 
+func withStagedExecutable(exe string, run func(string) error) error {
+	// Copy with the GUI's access permissions before asking for elevation.
+	stageDir, err := os.MkdirTemp("", "batt-install-*")
+	if err != nil {
+		return fmt.Errorf("failed to create a staging directory: %w", err)
+	}
+	defer os.RemoveAll(stageDir)
+
+	staged := filepath.Join(stageDir, "batt")
+	if err := stageExecutable(exe, staged); err != nil {
+		return fmt.Errorf("failed to stage the batt executable: %w", err)
+	}
+	return run(staged)
+}
+
+func stageExecutable(exe, staged string) error {
+	source, err := os.Open(exe)
+	if err != nil {
+		return err
+	}
+	defer source.Close()
+
+	file, err := os.OpenFile(staged, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	if err != nil {
+		return err
+	}
+	defer file.Close()
+
+	if _, err := io.Copy(file, source); err != nil {
+		return err
+	}
+	if err := file.Chmod(0755); err != nil {
+		return err
+	}
+	return file.Close()
+}
+
+func shellQuote(arg string) string {
+	return "'" + strings.ReplaceAll(arg, "'", `'"'"'`) + "'"
+}
+
+func runElevatedShell(script string) error {
+	appleScript := fmt.Sprintf(`do shell script "%s" with administrator privileges`, escapeShellInAppleScript(script))
+	output, err := exec.Command("/usr/bin/osascript", "-e", appleScript).CombinedOutput()
+	if err != nil {
+		if detail := strings.TrimSpace(string(output)); detail != "" {
+			return fmt.Errorf("%w: %s", err, detail)
+		}
+		return err
+	}
 	return nil
 }
 

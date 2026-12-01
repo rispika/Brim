@@ -1,7 +1,9 @@
 package daemon
 
 import (
+	"encoding/xml"
 	"fmt"
+	"io"
 	"log/slog"
 	"os"
 	"os/exec"
@@ -11,66 +13,129 @@ import (
 	"github.com/charlie0129/batt/hack"
 )
 
-var (
-	plistPath = "/Library/LaunchDaemons/cc.chlc.batt.plist"
+const (
+	daemonLabel         = "cc.chlc.batt"
+	serviceTarget       = "system/" + daemonLabel
+	InstalledBinaryPath = "/Library/PrivilegedHelperTools/" + daemonLabel
+	PlistPath           = "/Library/LaunchDaemons/" + daemonLabel + ".plist"
 )
 
+type daemonInstallation struct {
+	binaryPath string
+	plistPath  string
+	chown      func(*os.File, int, int) error
+	launchctl  func(...string) ([]byte, error)
+}
+
+var systemDaemon = daemonInstallation{
+	binaryPath: InstalledBinaryPath,
+	plistPath:  PlistPath,
+	chown:      (*os.File).Chown,
+	launchctl: func(args ...string) ([]byte, error) {
+		return exec.Command("/bin/launchctl", args...).CombinedOutput()
+	},
+}
+
 func Install() error {
-	// Get the path to the current executable
 	exePath, err := os.Executable()
 	if err != nil {
 		return fmt.Errorf("failed to get the path to the current executable: %w", err)
 	}
-	exePath, err = filepath.Abs(exePath)
+	return systemDaemon.install(exePath)
+}
+
+func (d daemonInstallation) install(exePath string) error {
+	if err := d.installBinary(exePath); err != nil {
+		return err
+	}
+
+	plistDir := filepath.Dir(d.plistPath)
+	if err := os.MkdirAll(plistDir, 0755); err != nil {
+		return fmt.Errorf("failed to create %s: %w", plistDir, err)
+	}
+
+	var escapedPath strings.Builder
+	_ = xml.EscapeText(&escapedPath, []byte(d.binaryPath))
+	plist := strings.Replace(hack.LaunchDaemonPlistTemplate, "/path/to/batt", escapedPath.String(), 1)
+	if err := d.writeFile(d.plistPath, strings.NewReader(plist), 0644); err != nil {
+		return err
+	}
+
+	if err := d.stop(); err != nil {
+		return err
+	}
+
+	// Legacy launchctl load/unload can report failures with a zero exit status.
+	slog.Info("starting batt", "binary", d.binaryPath)
+	if output, err := d.launchctl("bootstrap", "system", d.plistPath); err != nil {
+		return launchctlError("bootstrap", d.plistPath, output, err)
+	}
+	return nil
+}
+
+func (d daemonInstallation) installBinary(exePath string) error {
+	exePath, err := filepath.Abs(exePath)
 	if err != nil {
 		return fmt.Errorf("failed to get the absolute path to the current executable: %w", err)
 	}
-
-	err = os.Chmod(exePath, 0755)
+	resolvedExe, err := filepath.EvalSymlinks(exePath)
 	if err != nil {
-		return fmt.Errorf("failed to chmod the current executable to 0755: %w", err)
+		return fmt.Errorf("failed to resolve the current executable: %w", err)
 	}
 
-	slog.Info(fmt.Sprintf("current executable path: %s", exePath))
-
-	tmpl := strings.ReplaceAll(hack.LaunchDaemonPlistTemplate, "/path/to/batt", exePath)
-
-	slog.Info("writing launch daemon to /Library/LaunchDaemons")
-
-	// mkdir -p
-	err = os.MkdirAll("/Library/LaunchDaemons", 0755)
+	binaryDir := filepath.Dir(d.binaryPath)
+	if err := os.MkdirAll(binaryDir, 0755); err != nil {
+		return fmt.Errorf("failed to create %s: %w", binaryDir, err)
+	}
+	resolvedDir, err := filepath.EvalSymlinks(binaryDir)
 	if err != nil {
-		return fmt.Errorf("failed to create /Library/LaunchDaemons: %w", err)
+		return fmt.Errorf("failed to resolve %s: %w", binaryDir, err)
+	}
+	if resolvedExe == filepath.Join(resolvedDir, filepath.Base(d.binaryPath)) {
+		return nil
 	}
 
-	// warn if the file already exists
-	_, err = os.Stat(plistPath)
-	if err == nil {
-		slog.Error(fmt.Sprintf("%s already exists", plistPath))
-	}
-
-	err = os.WriteFile(plistPath, []byte(tmpl), 0644)
+	source, err := os.Open(resolvedExe)
 	if err != nil {
-		return fmt.Errorf("failed to write %s: %w", plistPath, err)
+		return fmt.Errorf("failed to open the current executable: %w", err)
 	}
+	defer source.Close()
 
-	// chown root:wheel
-	err = os.Chown(plistPath, 0, 0)
+	return d.writeFile(d.binaryPath, source, 0755)
+}
+
+func (d daemonInstallation) writeFile(path string, source io.Reader, mode os.FileMode) error {
+	temp, err := os.CreateTemp(filepath.Dir(path), ".batt-*")
 	if err != nil {
-		return fmt.Errorf("failed to chown %s: %w", plistPath, err)
+		return fmt.Errorf("failed to create temporary file for %s: %w", path, err)
 	}
+	defer os.Remove(temp.Name())
+	defer temp.Close()
 
-	slog.Info("starting batt")
-
-	// run launchctl load /Library/LaunchDaemons/cc.chlc.batt.plist
-	err = exec.Command(
-		"/bin/launchctl",
-		"load",
-		plistPath,
-	).Run()
-	if err != nil {
-		return fmt.Errorf("failed to load %s: %w", plistPath, err)
+	if _, err := io.Copy(temp, source); err != nil {
+		return fmt.Errorf("failed to write %s: %w", path, err)
 	}
-
+	if err := d.chown(temp, 0, 0); err != nil {
+		return fmt.Errorf("failed to chown %s: %w", path, err)
+	}
+	if err := temp.Chmod(mode); err != nil {
+		return fmt.Errorf("failed to chmod %s: %w", path, err)
+	}
+	if err := temp.Sync(); err != nil {
+		return fmt.Errorf("failed to sync %s: %w", path, err)
+	}
+	if err := temp.Close(); err != nil {
+		return fmt.Errorf("failed to close %s: %w", path, err)
+	}
+	if err := os.Rename(temp.Name(), path); err != nil {
+		return fmt.Errorf("failed to replace %s: %w", path, err)
+	}
 	return nil
+}
+
+func launchctlError(action, path string, output []byte, err error) error {
+	if detail := strings.TrimSpace(string(output)); detail != "" {
+		return fmt.Errorf("failed to %s %s: %w: %s", action, path, err, detail)
+	}
+	return fmt.Errorf("failed to %s %s: %w", action, path, err)
 }

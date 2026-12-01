@@ -1,40 +1,43 @@
 package daemon
 
 import (
+	"errors"
 	"fmt"
 	"log/slog"
 	"os"
-	"os/exec"
+	"syscall"
 )
 
 func Uninstall() error {
+	return systemDaemon.uninstall()
+}
+
+func (d daemonInstallation) uninstall() error {
 	slog.Info("stopping batt")
-
-	// run launchctl unload /Library/LaunchDaemons/cc.chlc.batt.plist
-	err := exec.Command(
-		"/bin/launchctl",
-		"unload",
-		plistPath,
-	).Run()
-	if err != nil {
-		return fmt.Errorf("failed to unload %s: %w. Are you root?", plistPath, err)
+	if err := d.stop(); err != nil {
+		return err
 	}
 
-	slog.Info("removing launch daemon")
-
-	// if the file doesn't exist, we don't need to remove it
-	_, err = os.Stat(plistPath)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return nil
+	var errs []error
+	for _, path := range []string{d.plistPath, d.binaryPath} {
+		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+			errs = append(errs, fmt.Errorf("failed to remove %s: %w", path, err))
 		}
-		return fmt.Errorf("failed to stat %s: %w", plistPath, err)
 	}
+	return errors.Join(errs...)
+}
 
-	err = os.Remove(plistPath)
-	if err != nil {
-		return fmt.Errorf("failed to remove %s: %w. Are you root?", plistPath, err)
+const launchctlServiceNotFound = 113
+
+func (d daemonInstallation) stop() error {
+	// Target the service directly so a missing plist does not prevent unloading it.
+	output, err := d.launchctl("bootout", serviceTarget)
+	if err == nil {
+		return nil
 	}
-
-	return nil
+	var exit interface{ ExitCode() int }
+	if errors.As(err, &exit) && (exit.ExitCode() == int(syscall.ESRCH) || exit.ExitCode() == launchctlServiceNotFound) {
+		return nil // The service is already absent.
+	}
+	return launchctlError("bootout", serviceTarget, output, err)
 }

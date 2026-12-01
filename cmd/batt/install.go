@@ -49,17 +49,20 @@ By default, only root user is allowed to access the brim daemon for security rea
 				slog.Info("only root user is allowed to access the brim daemon.")
 			}
 
-			err = daemonutils.Install()
-			if err != nil {
-				if os.Geteuid() != 0 {
-					return fmt.Errorf("failed to install daemon: %w. Are you root?", err)
-				}
-				return fmt.Errorf("failed to install daemon: %w", err)
+			if os.Geteuid() != 0 {
+				return fmt.Errorf("failed to install daemon: root privileges are required")
 			}
 
-			err = conf.Save()
-			if err != nil {
+			// Persist allowNonRootAccess before bootstrapping launchd so the
+			// newly started daemon immediately creates the socket with the
+			// requested permissions instead of racing against the config write.
+			if err = conf.Save(); err != nil {
 				return pkgerrors.Wrapf(err, "failed to save config")
+			}
+
+			err = daemonutils.Install()
+			if err != nil {
+				return fmt.Errorf("failed to install daemon: %w", err)
 			}
 
 			slog.Info("installation succeeded")

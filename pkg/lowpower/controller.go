@@ -95,13 +95,14 @@ type cappedBuilder struct {
 }
 
 func (c *cappedBuilder) Write(p []byte) (int, error) {
+	origLen := len(p)
 	if room := maxOutput - c.buf.Len(); room > 0 {
 		if len(p) > room {
 			p = p[:room]
 		}
 		c.buf.Write(p)
 	}
-	return len(p), nil
+	return origLen, nil
 }
 
 func (c *cappedBuilder) String() string { return c.buf.String() }

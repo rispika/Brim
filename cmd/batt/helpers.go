@@ -9,7 +9,10 @@ import (
 	"strings"
 	"time"
 
+	"github.com/pkg/errors"
 	"github.com/spf13/cobra"
+
+	"github.com/charlie0129/batt/pkg/client"
 )
 
 var extendedDurationRe = regexp.MustCompile(`^(\d+)([dw])$`)
@@ -110,4 +113,28 @@ func newEnableDisableCommand(
 	)
 
 	return cmd
+}
+
+// explainUnsupported turns the daemon's 404 into an actionable message. The
+// Phase 2 routes only exist on a matching daemon, so running an upgraded CLI
+// against an old daemon is a very likely cause of a 404 here.
+func explainUnsupported(err error, feature string) error {
+	if err == nil {
+		return nil
+	}
+	if errors.Is(err, client.ErrNotFound) {
+		return fmt.Errorf("%s is not available: your brim daemon is older than this brim CLI, so update the daemon", feature)
+	}
+	return err
+}
+
+// parseBoolFlag reads an explicit boolean flag value such as "--flag false".
+// The flags that use it take their value as a separate argument, so "false"
+// can be spelled out instead of relying on negation.
+func parseBoolFlag(name, value string) (bool, error) {
+	parsed, err := strconv.ParseBool(value)
+	if err != nil {
+		return false, fmt.Errorf("%s needs true or false, got %q", name, value)
+	}
+	return parsed, nil
 }

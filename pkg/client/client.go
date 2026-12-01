@@ -65,20 +65,24 @@ func (c *Client) Send(method string, path string, data string) (string, error) {
 	var err error
 	url := "http://unix" + path
 
+	var bodyReader io.Reader
 	switch method {
 	case "GET":
-		resp, err = c.httpClient.Get(url)
-	case "POST":
-		resp, err = c.httpClient.Post(url, "application/octet-stream", strings.NewReader(data))
-	case "PUT":
-		req, err2 := http.NewRequest("PUT", url, strings.NewReader(data))
-		if err2 != nil {
-			return "", fmt.Errorf("failed to create request: %w", err2)
-		}
-		resp, err = c.httpClient.Do(req)
+		// A GET never carries a body.
+	case "POST", "PUT", "DELETE":
+		bodyReader = strings.NewReader(data)
 	default:
 		return "", fmt.Errorf("unknown method: %s", method)
 	}
+
+	req, err := http.NewRequest(method, url, bodyReader)
+	if err != nil {
+		return "", fmt.Errorf("failed to create request: %w", err)
+	}
+	if bodyReader != nil {
+		req.Header.Set("Content-Type", "application/octet-stream")
+	}
+	resp, err = c.httpClient.Do(req)
 
 	if err != nil {
 		return "", fmt.Errorf("failed to send request: %w", err)
@@ -116,4 +120,9 @@ func (c *Client) Get(path string) (string, error) {
 // Put is a method for sending a PUT request to the batt daemon
 func (c *Client) Put(path string, data string) (string, error) {
 	return c.Send("PUT", path, data)
+}
+
+// Delete is a method for sending a DELETE request to the batt daemon
+func (c *Client) Delete(path string) (string, error) {
+	return c.Send("DELETE", path, "")
 }

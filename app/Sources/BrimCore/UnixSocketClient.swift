@@ -77,7 +77,7 @@ struct UnixSocketClient: Sendable {
         var head = "\(method) \(resource) HTTP/1.1\r\nHost: unix\r\nConnection: \(connection)\r\nAccept: \(accept)\r\n"
         if let body {
             head += "Content-Type: application/json\r\nContent-Length: \(body.count)\r\n"
-        } else if method == "POST" {
+        } else if method == "POST" || method == "DELETE" {
             head += "Content-Length: 0\r\n"
         }
         var request = Data((head + "\r\n").utf8)

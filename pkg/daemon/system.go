@@ -6,6 +6,7 @@ import (
 	"github.com/charlie0129/gosmc"
 
 	"github.com/charlie0129/batt/pkg/compatibility"
+	"github.com/charlie0129/batt/pkg/lowpower"
 	"github.com/charlie0129/batt/pkg/powerui"
 	"github.com/charlie0129/batt/pkg/smc"
 )
@@ -182,8 +183,7 @@ func (s BatterySnapshot) RawChargePercent() float64 {
 	return math.Min(100, float64(s.RawCurrentCapacity)/float64(s.MaxCapacity)*100)
 }
 
-// System is everything the daemon needs from the machine. Every field must be
-// set.
+// System is everything the daemon needs from the machine. LowPower is optional.
 type System struct {
 	SMC         SMC
 	NativeLimit powerui.Controller
@@ -191,4 +191,5 @@ type System struct {
 	Assertions  SleepAssertions
 	Notifier    SleepNotifier
 	Battery     BatteryInfo
+	LowPower    lowpower.LowPowerController
 }

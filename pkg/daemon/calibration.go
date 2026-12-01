@@ -11,6 +11,7 @@ import (
 	"github.com/robfig/cron/v3"
 
 	"github.com/charlie0129/batt/pkg/calibration"
+	"github.com/charlie0129/batt/pkg/compatibility"
 	"github.com/charlie0129/batt/pkg/events"
 	"github.com/charlie0129/batt/pkg/powerui"
 )
@@ -128,6 +129,15 @@ func (d *Daemon) startCalibration(threshold, holdMinutes int) error {
 	d.transitionMu.Lock()
 	defer d.transitionMu.Unlock()
 
+	d.loopMu.Lock()
+	defer d.loopMu.Unlock()
+	if d.chargeControlStopped {
+		return errDaemonStopping
+	}
+	if !d.getCapabilities().Calibration {
+		return unsupportedFeature(compatibility.FeatureCalibration)
+	}
+
 	d.calibrationMu.Lock()
 	defer d.calibrationMu.Unlock()
 
@@ -143,7 +153,7 @@ func (d *Daemon) startCalibration(threshold, holdMinutes int) error {
 	if !conf.DisableUntil().IsZero() {
 		return ErrTemporaryDisableInProgress
 	}
-	if !conf.AdapterDisableUntil().IsZero() {
+	if !conf.AdapterDisableUntil().IsZero() || conf.AdapterDisableTarget() != nil {
 		return ErrTemporaryAdapterDisableInProgress
 	}
 	if conf.ChargeOnceTarget() != 0 {
@@ -161,6 +171,12 @@ func (d *Daemon) startCalibration(threshold, holdMinutes int) error {
 	}
 	if holdMinutes > 24*60 {
 		holdMinutes = 24 * 60
+	}
+	if err := d.restoreAutoDischarge(); err != nil {
+		return fmt.Errorf("failed to restore automatic discharge before calibration: %w", err)
+	}
+	if err := d.releaseHeatPause(); err != nil {
+		return fmt.Errorf("failed to release heat protection switch before calibration: %w", err)
 	}
 	upper := conf.UpperLimit()
 	lower := conf.LowerLimit()
@@ -441,6 +457,9 @@ func (d *Daemon) resumeCalibration() error {
 }
 
 func (d *Daemon) cancelCalibration() error {
+	d.transitionMu.Lock()
+	defer d.transitionMu.Unlock()
+
 	d.calibrationMu.Lock()
 	defer d.calibrationMu.Unlock()
 	if d.calibrationState.Phase == calibration.PhaseIdle {

@@ -157,8 +157,7 @@ func TestUnifiedTelemetryOmitsUnreadableLiveValues(t *testing.T) {
 }
 
 func TestUnifiedTelemetryInFirmwareAndNativeModes(t *testing.T) {
-	// Firmware and native modes have no direct charging switch, so the charging
-	// field is omitted rather than reported as false.
+	// Firmware and native modes report the charging state from the battery snapshot.
 	tests := []struct {
 		name string
 		fw   firmware
@@ -178,8 +177,8 @@ func TestUnifiedTelemetryInFirmwareAndNativeModes(t *testing.T) {
 			if decoded.State.ChargeControlMode != tt.mode {
 				t.Fatalf("chargeControlMode = %q, want %q", decoded.State.ChargeControlMode, tt.mode)
 			}
-			if decoded.State.Charging != nil {
-				t.Fatalf("charging = %v, want it left out in %s mode", *decoded.State.Charging, tt.mode)
+			if decoded.State.Charging == nil || !*decoded.State.Charging {
+				t.Fatalf("charging = %v, want true from the snapshot in %s mode", decoded.State.Charging, tt.mode)
 			}
 			if decoded.State.CurrentCharge == nil || decoded.State.PluggedIn == nil {
 				t.Fatalf("live values are missing: %+v", decoded.State)

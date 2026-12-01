@@ -64,7 +64,7 @@ func (d *Daemon) chargeOnceConflict() error {
 	}
 	// A temporarily disabled power adapter cuts the power a one-time charge
 	// needs, so the charge would silently make no progress.
-	if !conf.AdapterDisableUntil().IsZero() {
+	if !conf.AdapterDisableUntil().IsZero() || conf.AdapterDisableTarget() != nil {
 		return ErrTemporaryAdapterDisableInProgress
 	}
 	if conf.ChargeOnceTarget() != 0 {
@@ -78,7 +78,7 @@ func (d *Daemon) chargeOnceConflict() error {
 		if err != nil {
 			return &chargeOnceCheckError{fmt.Errorf("failed to read the power adapter state: %w", err)}
 		}
-		if !enabled {
+		if !enabled && !d.autoDischargeActive {
 			return ErrAdapterDisabled
 		}
 	}
@@ -206,6 +206,9 @@ func (d *Daemon) reportSupersededChargeOnce(target int, reason string) {
 func (d *Daemon) completeChargeOnce() bool {
 	d.transitionMu.Lock()
 	defer d.transitionMu.Unlock()
+	if d.chargeControlStopped {
+		return false
+	}
 
 	conf := d.conf
 	target := conf.ChargeOnceTarget()

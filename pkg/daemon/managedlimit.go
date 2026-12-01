@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"errors"
 	"log/slog"
 
 	"github.com/charlie0129/batt/pkg/compatibility"
@@ -162,17 +163,6 @@ func (d *Daemon) resetChargeControl() error {
 	}
 }
 
-func (d *Daemon) releaseChargeControlOnExit() error {
-	caps := d.getCapabilities()
-	if caps.NativeExactTargets {
-		return d.stopChargeControl()
-	}
-	if caps.ChargingControl {
-		return d.resetChargeControl()
-	}
-	return nil
-}
-
 // stopChargeControl waits for an in-flight maintenance pass, prevents queued
 // passes from reapplying the limit, then releases charging for daemon shutdown.
 func (d *Daemon) stopChargeControl() error {
@@ -184,5 +174,9 @@ func (d *Daemon) stopChargeControl() error {
 	if !d.getCapabilities().ChargingControl {
 		return nil
 	}
-	return d.resetChargeControl()
+	var heatErr error
+	if d.isManagedChargeControl() {
+		heatErr = d.releaseHeatPause()
+	}
+	return errors.Join(heatErr, d.resetChargeControl())
 }

@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/charlie0129/batt/pkg/config"
+	"github.com/charlie0129/batt/pkg/smc"
 )
 
 // This file is the daemon's reaction to system sleep and wake. The cgo bridge
@@ -23,7 +24,9 @@ func (h daemonSleepHandler) SystemHasPoweredOn()  { h.d.systemHasPoweredOn() }
 // for idle sleep; macOS does not ask before forced sleep.
 func (d *Daemon) canSystemSleep() bool {
 	slog.Debug("received kIOMessageCanSystemSleep notification, idle sleep is about to kick in")
-	if !d.usesActiveChargeControl() {
+	d.transitionMu.Lock()
+	defer d.transitionMu.Unlock()
+	if d.chargeControlStopped || !d.usesActiveChargeControl() {
 		return true
 	}
 
@@ -60,8 +63,22 @@ func (d *Daemon) canSystemSleep() bool {
 // prevented here; the daemon only disables charging first when configured to.
 func (d *Daemon) systemWillSleep() {
 	slog.Debug("received kIOMessageSystemWillSleep notification, system will go to sleep")
+	d.transitionMu.Lock()
+	defer d.transitionMu.Unlock()
+	d.loopMu.Lock()
+	defer d.loopMu.Unlock()
+	if d.chargeControlStopped {
+		return
+	}
 	caps, ch := d.loadChargeControl()
-	if !modeUsesActiveChargeControl(caps.ChargeControlMode) {
+	if d.conf.TurnOffMagSafeLEDOnSleep() && caps.MagSafeLED {
+		if err := d.smc.DisableMagSafeLed(); err != nil {
+			slog.Error("failed to turn off the MagSafe LED for sleep", "error", err)
+		} else {
+			d.magSafeSleepOff = true
+		}
+	}
+	if !modeUsesActiveChargeControl(caps.ChargeControlMode) || d.calibrationOwnsChargeLimit() {
 		return
 	}
 
@@ -96,7 +113,7 @@ func (d *Daemon) systemWillSleep() {
 		slog.Error("pre-sleep charger.Disable failed", "error", err)
 		return
 	}
-	if d.conf.ControlMagSafeLED() != config.ControlMagSafeModeDisabled {
+	if !d.magSafeSleepOff && d.conf.ControlMagSafeLED() != config.ControlMagSafeModeDisabled {
 		if err := d.smc.DisableMagSafeLed(); err != nil {
 			slog.Error("DisableMagSafeLed failed", "error", err)
 		}
@@ -106,12 +123,36 @@ func (d *Daemon) systemWillSleep() {
 // systemHasPoweredOn runs once the system has finished waking up.
 func (d *Daemon) systemHasPoweredOn() {
 	slog.Debug("received kIOMessageSystemHasPoweredOn notification, system has finished waking up")
+	d.scheduler.HandleWakeUp()
+	if d.ruleScheduler != nil {
+		d.ruleScheduler.HandleWakeUp()
+	}
+
+	d.transitionMu.Lock()
+	defer d.transitionMu.Unlock()
+	if d.chargeControlStopped {
+		return
+	}
+	d.loopMu.Lock()
+	autoDischarging := d.autoDischargeActive
+	restoreLED := d.magSafeSleepOff
+	d.magSafeSleepOff = false
+	if restoreLED && d.conf.ControlMagSafeLED() == config.ControlMagSafeModeDisabled {
+		if err := d.smc.SetMagSafeLedState(smc.LEDSystem); err != nil {
+			slog.Error("failed to return MagSafe LED control after wake", "error", err)
+		}
+	}
+	d.loopMu.Unlock()
+	if d.usesActiveChargeControl() {
+		d.lastWakeTime = time.Now()
+	}
+	if restoreLED || autoDischarging {
+		d.maintainLoopForced()
+		return
+	}
 	if !d.usesActiveChargeControl() {
 		return
 	}
-	d.lastWakeTime = time.Now()
-
-	d.scheduler.HandleWakeUp()
 
 	if d.conf.UpperLimit() >= 100 {
 		return
@@ -130,7 +171,9 @@ func (d *Daemon) systemHasPoweredOn() {
 
 	slog.Debug(fmt.Sprintf("delaying next loop by %s", d.postSleepLoopDelay))
 	d.holdMaintainLoop(d.postSleepLoopDelay, func() {
-		if d.conf.DisableChargingPreSleep() && d.conf.ControlMagSafeLED() != config.ControlMagSafeModeDisabled {
+		d.loopMu.Lock()
+		defer d.loopMu.Unlock()
+		if !d.chargeControlStopped && d.conf.DisableChargingPreSleep() && d.conf.ControlMagSafeLED() != config.ControlMagSafeModeDisabled {
 			if err := d.smc.DisableMagSafeLed(); err != nil {
 				slog.Error("DisableMagSafeLed failed", "error", err)
 			}

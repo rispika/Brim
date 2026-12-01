@@ -767,6 +767,15 @@ type memConfigState struct {
 	preDisableLimit              int
 	adapterDisableUntil          time.Time
 	chargeOnceTarget             int
+	heatProtectionEnabled        bool
+	heatProtectionThresholdC     float64
+	heatProtectionHysteresisC    float64
+	autoDischarge                bool
+	autoDischargeMinBattery      int
+	turnOffMagSafeLEDOnSleep     bool
+	lowPowerModeOnDischarge      bool
+	lowPowerModeOnBattery        bool
+	adapterDisableTarget         *int
 }
 
 // memConfig is a config.Config that lives in memory. Unlike config.File it
@@ -783,11 +792,14 @@ var _ config.Config = (*memConfig)(nil)
 
 func newMemConfig() *memConfig {
 	return &memConfig{memConfigState: memConfigState{
-		upper:                  80,
-		lower:                  78,
-		magSafe:                config.ControlMagSafeModeDisabled,
-		calibrationThreshold:   15,
-		calibrationHoldMinutes: 120,
+		upper:                     80,
+		lower:                     78,
+		magSafe:                   config.ControlMagSafeModeDisabled,
+		calibrationThreshold:      15,
+		calibrationHoldMinutes:    120,
+		heatProtectionThresholdC:  35.0,
+		heatProtectionHysteresisC: 3.0,
+		autoDischargeMinBattery:   15,
 	}}
 }
 
@@ -898,6 +910,14 @@ func (m *memConfig) AdapterDisableUntil() time.Time {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return m.adapterDisableUntil
+}
+
+func (m *memConfig) AdapterDisableTarget() *int {
+	return m.snapshot().adapterDisableTarget
+}
+
+func (m *memConfig) SetAdapterDisableTarget(target *int) {
+	m.set(func(s *memConfigState) { s.adapterDisableTarget = target })
 }
 
 func (m *memConfig) ChargeOnceTarget() int {
@@ -1246,4 +1266,46 @@ func nativeCaps(limits ...int) compatibility.Capabilities {
 		AdapterControl:    true,
 		Calibration:       true,
 	}
+}
+
+func (m *memConfig) HeatProtectionEnabled() bool { return m.snapshot().heatProtectionEnabled }
+func (m *memConfig) SetHeatProtectionEnabled(v bool) {
+	m.set(func(s *memConfigState) { s.heatProtectionEnabled = v })
+}
+
+func (m *memConfig) HeatProtectionThresholdC() float64 { return m.snapshot().heatProtectionThresholdC }
+func (m *memConfig) SetHeatProtectionThresholdC(v float64) {
+	m.set(func(s *memConfigState) { s.heatProtectionThresholdC = v })
+}
+
+func (m *memConfig) HeatProtectionHysteresisC() float64 {
+	return m.snapshot().heatProtectionHysteresisC
+}
+func (m *memConfig) SetHeatProtectionHysteresisC(v float64) {
+	m.set(func(s *memConfigState) { s.heatProtectionHysteresisC = v })
+}
+
+func (m *memConfig) AutoDischarge() bool { return m.snapshot().autoDischarge }
+func (m *memConfig) SetAutoDischarge(v bool) {
+	m.set(func(s *memConfigState) { s.autoDischarge = v })
+}
+
+func (m *memConfig) AutoDischargeMinBattery() int { return m.snapshot().autoDischargeMinBattery }
+func (m *memConfig) SetAutoDischargeMinBattery(v int) {
+	m.set(func(s *memConfigState) { s.autoDischargeMinBattery = v })
+}
+
+func (m *memConfig) TurnOffMagSafeLEDOnSleep() bool { return m.snapshot().turnOffMagSafeLEDOnSleep }
+func (m *memConfig) SetTurnOffMagSafeLEDOnSleep(v bool) {
+	m.set(func(s *memConfigState) { s.turnOffMagSafeLEDOnSleep = v })
+}
+
+func (m *memConfig) LowPowerModeOnDischarge() bool { return m.snapshot().lowPowerModeOnDischarge }
+func (m *memConfig) SetLowPowerModeOnDischarge(v bool) {
+	m.set(func(s *memConfigState) { s.lowPowerModeOnDischarge = v })
+}
+
+func (m *memConfig) LowPowerModeOnBattery() bool { return m.snapshot().lowPowerModeOnBattery }
+func (m *memConfig) SetLowPowerModeOnBattery(v bool) {
+	m.set(func(s *memConfigState) { s.lowPowerModeOnBattery = v })
 }

@@ -41,6 +41,15 @@ var (
 		NoDrain:                      ptr.To(false),
 		LowerLimitDelta:              ptr.To(2),
 
+		HeatProtectionEnabled:     ptr.To(false),
+		HeatProtectionThresholdC:  ptr.To(35.0),
+		HeatProtectionHysteresisC: ptr.To(3.0),
+		AutoDischarge:             ptr.To(false),
+		AutoDischargeMinBattery:   ptr.To(15),
+		TurnOffMagSafeLEDOnSleep:  ptr.To(false),
+		LowPowerModeOnDischarge:   ptr.To(false),
+		LowPowerModeOnBattery:     ptr.To(false),
+
 		CalibrationDischargeThreshold:  ptr.To(15),
 		CalibrationHoldDurationMinutes: ptr.To(120),
 
@@ -74,7 +83,8 @@ func NewFile(configPath string) (*File, error) {
 
 func NewFileFromConfig(c *RawFileConfig, configPath string) *File {
 	if c == nil {
-		c = defaultFileConfig
+		defaults := *defaultFileConfig
+		c = &defaults
 	}
 
 	f := &File{
@@ -133,9 +143,19 @@ type RawFileConfig struct {
 	PreDisableLimit *int       `json:"preDisableLimit,omitempty"`
 
 	AdapterDisableUntil          *time.Time `json:"adapterDisableUntil,omitempty"`
+	AdapterDisableTarget         *int       `json:"adapterDisableTarget,omitempty"`
 	PreventSleepOnAdapterDisable *bool      `json:"preventSleepOnAdapterDisable,omitempty"`
 
 	ChargeOnceTarget *int `json:"chargeOnceTarget,omitempty"`
+
+	HeatProtectionEnabled     *bool    `json:"heatProtectionEnabled,omitempty"`
+	HeatProtectionThresholdC  *float64 `json:"heatProtectionThresholdC,omitempty"`
+	HeatProtectionHysteresisC *float64 `json:"heatProtectionHysteresisC,omitempty"`
+	AutoDischarge             *bool    `json:"autoDischarge,omitempty"`
+	AutoDischargeMinBattery   *int     `json:"autoDischargeMinBattery,omitempty"`
+	TurnOffMagSafeLEDOnSleep  *bool    `json:"turnOffMagSafeLEDOnSleep,omitempty"`
+	LowPowerModeOnDischarge   *bool    `json:"lowPowerModeOnDischarge,omitempty"`
+	LowPowerModeOnBattery     *bool    `json:"lowPowerModeOnBattery,omitempty"`
 }
 
 func NewRawFileConfigFromConfig(c Config) (*RawFileConfig, error) {
@@ -155,6 +175,15 @@ func NewRawFileConfigFromConfig(c Config) (*RawFileConfig, error) {
 		LowerLimitDelta:              ptr.To(c.UpperLimit() - c.LowerLimit()),
 		ControlMagSafeLED:            ptr.To(c.ControlMagSafeLED()),
 		Cron:                         ptr.To(c.Cron()),
+		AdapterDisableTarget:         c.AdapterDisableTarget(),
+		HeatProtectionEnabled:        ptr.To(c.HeatProtectionEnabled()),
+		HeatProtectionThresholdC:     ptr.To(c.HeatProtectionThresholdC()),
+		HeatProtectionHysteresisC:    ptr.To(c.HeatProtectionHysteresisC()),
+		AutoDischarge:                ptr.To(c.AutoDischarge()),
+		AutoDischargeMinBattery:      ptr.To(c.AutoDischargeMinBattery()),
+		TurnOffMagSafeLEDOnSleep:     ptr.To(c.TurnOffMagSafeLEDOnSleep()),
+		LowPowerModeOnDischarge:      ptr.To(c.LowPowerModeOnDischarge()),
+		LowPowerModeOnBattery:        ptr.To(c.LowPowerModeOnBattery()),
 	}
 
 	if until := c.DisableUntil(); !until.IsZero() {
@@ -172,48 +201,34 @@ func NewRawFileConfigFromConfig(c Config) (*RawFileConfig, error) {
 }
 
 func (f *File) UpperLimit() int {
-	if f.c == nil {
-		panic("config is nil")
-	}
-
 	f.mu.RLock()
 	defer f.mu.RUnlock()
 
-	var limit int
+	return f.upperLimitLocked()
+}
 
+func (f *File) upperLimitLocked() int {
 	if f.c.Limit != nil {
-		limit = *f.c.Limit
-	} else {
-		limit = *defaultFileConfig.Limit
+		return *f.c.Limit
 	}
-
-	return limit
+	return *defaultFileConfig.Limit
 }
 
 func (f *File) LowerLimit() int {
-	if f.c == nil {
-		panic("config is nil")
-	}
-
 	f.mu.RLock()
 	defer f.mu.RUnlock()
 
-	var delta int
+	return f.upperLimitLocked() - f.lowerLimitDeltaLocked()
+}
 
+func (f *File) lowerLimitDeltaLocked() int {
 	if f.c.LowerLimitDelta != nil {
-		delta = *f.c.LowerLimitDelta
-	} else {
-		delta = *defaultFileConfig.LowerLimitDelta
+		return *f.c.LowerLimitDelta
 	}
-
-	return f.UpperLimit() - delta
+	return *defaultFileConfig.LowerLimitDelta
 }
 
 func (f *File) PreventIdleSleep() bool {
-	if f.c == nil {
-		panic("config is nil")
-	}
-
 	f.mu.RLock()
 	defer f.mu.RUnlock()
 
@@ -229,10 +244,6 @@ func (f *File) PreventIdleSleep() bool {
 }
 
 func (f *File) DisableChargingPreSleep() bool {
-	if f.c == nil {
-		panic("config is nil")
-	}
-
 	f.mu.RLock()
 	defer f.mu.RUnlock()
 
@@ -248,10 +259,6 @@ func (f *File) DisableChargingPreSleep() bool {
 }
 
 func (f *File) PreventSystemSleep() bool {
-	if f.c == nil {
-		panic("config is nil")
-	}
-
 	f.mu.RLock()
 	defer f.mu.RUnlock()
 
@@ -267,10 +274,6 @@ func (f *File) PreventSystemSleep() bool {
 }
 
 func (f *File) AllowNonRootAccess() bool {
-	if f.c == nil {
-		panic("config is nil")
-	}
-
 	f.mu.RLock()
 	defer f.mu.RUnlock()
 
@@ -310,10 +313,6 @@ func (f *File) NoDrain() bool {
 }
 
 func (f *File) ControlMagSafeLED() ControlMagSafeMode {
-	if f.c == nil {
-		panic("config is nil")
-	}
-
 	f.mu.RLock()
 	defer f.mu.RUnlock()
 
@@ -331,10 +330,6 @@ func (f *File) ControlMagSafeLED() ControlMagSafeMode {
 // CalibrationDischargeThreshold returns the discharge threshold percentage (< this value ends discharge phase).
 // Default 15 if not set or invalid (<10 or > 50). We clamp to [10,50] to avoid pathological values.
 func (f *File) CalibrationDischargeThreshold() int {
-	if f.c == nil {
-		panic("config is nil")
-	}
-
 	f.mu.RLock()
 	defer f.mu.RUnlock()
 
@@ -354,10 +349,6 @@ func (f *File) CalibrationDischargeThreshold() int {
 // CalibrationHoldDurationMinutes returns duration minutes to hold at full charge.
 // Default 120 if not set or invalid (< 0 or > 1440).
 func (f *File) CalibrationHoldDurationMinutes() int {
-	if f.c == nil {
-		panic("config is nil")
-	}
-
 	f.mu.RLock()
 	defer f.mu.RUnlock()
 
@@ -372,61 +363,39 @@ func (f *File) CalibrationHoldDurationMinutes() int {
 }
 
 func (f *File) SetUpperLimit(i int) {
-	if f.c == nil {
-		panic("config is nil")
-	}
-
-	delta := f.UpperLimit() - f.LowerLimit()
-	if i > 100 || i-delta < 0 {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if i > 100 || i-f.lowerLimitDeltaLocked() < 0 {
 		panic("upper limit must be between 0 and 100 and greater than lower limit")
 	}
 
-	f.mu.Lock()
-	defer f.mu.Unlock()
 	f.c.Limit = &i
 }
 
 func (f *File) SetLowerLimit(i int) {
-	if f.c == nil {
-		panic("config is nil")
-	}
-
-	if i < 0 || i >= f.UpperLimit() {
-		panic("lower limit must be between 0 and upper limit")
-	}
-
-	delta := f.UpperLimit() - i
-
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	upper := f.upperLimitLocked()
+	if i < 0 || i >= upper {
+		panic("lower limit must be between 0 and upper limit")
+	}
+	delta := upper - i
 	f.c.LowerLimitDelta = &delta
 }
 
 func (f *File) SetPreventIdleSleep(b bool) {
-	if f.c == nil {
-		panic("config is nil")
-	}
-
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.c.PreventIdleSleep = &b
 }
 
 func (f *File) SetDisableChargingPreSleep(b bool) {
-	if f.c == nil {
-		panic("config is nil")
-	}
-
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.c.DisableChargingPreSleep = &b
 }
 
 func (f *File) PreventSleepOnAdapterDisable() bool {
-	if f.c == nil {
-		panic("config is nil")
-	}
-
 	f.mu.RLock()
 	defer f.mu.RUnlock()
 
@@ -438,30 +407,18 @@ func (f *File) PreventSleepOnAdapterDisable() bool {
 }
 
 func (f *File) SetPreventSystemSleep(b bool) {
-	if f.c == nil {
-		panic("config is nil")
-	}
-
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.c.PreventSystemSleep = &b
 }
 
 func (f *File) SetPreventSleepOnAdapterDisable(b bool) {
-	if f.c == nil {
-		panic("config is nil")
-	}
-
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.c.PreventSleepOnAdapterDisable = &b
 }
 
 func (f *File) SetAllowNonRootAccess(b bool) {
-	if f.c == nil {
-		panic("config is nil")
-	}
-
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
@@ -487,10 +444,6 @@ func (f *File) SetNoDrain(b bool) {
 }
 
 func (f *File) SetControlMagSafeLED(mode ControlMagSafeMode) {
-	if f.c == nil {
-		panic("config is nil")
-	}
-
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
@@ -498,10 +451,6 @@ func (f *File) SetControlMagSafeLED(mode ControlMagSafeMode) {
 }
 
 func (f *File) Cron() string {
-	if f.c == nil {
-		panic("config is nil")
-	}
-
 	f.mu.RLock()
 	defer f.mu.RUnlock()
 
@@ -515,10 +464,6 @@ func (f *File) Cron() string {
 }
 
 func (f *File) SetCron(cron string) {
-	if f.c == nil {
-		panic("config is nil")
-	}
-
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
@@ -526,10 +471,6 @@ func (f *File) SetCron(cron string) {
 }
 
 func (f *File) SetCalibrationDischargeThreshold(i int) {
-	if f.c == nil {
-		panic("config is nil")
-	}
-
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
@@ -537,10 +478,6 @@ func (f *File) SetCalibrationDischargeThreshold(i int) {
 }
 
 func (f *File) SetCalibrationHoldDurationMinutes(i int) {
-	if f.c == nil {
-		panic("config is nil")
-	}
-
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
@@ -548,10 +485,6 @@ func (f *File) SetCalibrationHoldDurationMinutes(i int) {
 }
 
 func (f *File) DisableUntil() time.Time {
-	if f.c == nil {
-		panic("config is nil")
-	}
-
 	f.mu.RLock()
 	defer f.mu.RUnlock()
 
@@ -563,10 +496,6 @@ func (f *File) DisableUntil() time.Time {
 }
 
 func (f *File) PreDisableLimit() int {
-	if f.c == nil {
-		panic("config is nil")
-	}
-
 	f.mu.RLock()
 	defer f.mu.RUnlock()
 
@@ -580,10 +509,6 @@ func (f *File) PreDisableLimit() int {
 // SetDisableTimer records that the upper limit must be restored to prevLimit
 // at the given time. Use ClearDisableTimer to drop it.
 func (f *File) SetDisableTimer(until time.Time, prevLimit int) {
-	if f.c == nil {
-		panic("config is nil")
-	}
-
 	if until.IsZero() {
 		panic("disable deadline must not be zero")
 	}
@@ -600,10 +525,6 @@ func (f *File) SetDisableTimer(until time.Time, prevLimit int) {
 }
 
 func (f *File) ClearDisableTimer() {
-	if f.c == nil {
-		panic("config is nil")
-	}
-
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
@@ -612,10 +533,6 @@ func (f *File) ClearDisableTimer() {
 }
 
 func (f *File) AdapterDisableUntil() time.Time {
-	if f.c == nil {
-		panic("config is nil")
-	}
-
 	f.mu.RLock()
 	defer f.mu.RUnlock()
 
@@ -642,13 +559,33 @@ func (f *File) SetAdapterDisableTimer(until time.Time) {
 }
 
 func (f *File) ClearAdapterDisableTimer() {
-	if f.c == nil {
-		panic("config is nil")
-	}
-
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.c.AdapterDisableUntil = nil
+}
+
+// AdapterDisableTarget is the optional battery percentage at which a
+// scheduled discharge restores wall power.
+func (f *File) AdapterDisableTarget() *int {
+	f.mu.RLock()
+	defer f.mu.RUnlock()
+	if target := f.c.AdapterDisableTarget; target != nil && *target >= 0 && *target <= 100 {
+		return ptr.To(*target)
+	}
+	return nil
+}
+
+func (f *File) SetAdapterDisableTarget(target *int) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if target == nil {
+		f.c.AdapterDisableTarget = nil
+		return
+	}
+	if *target < 0 || *target > 100 {
+		panic("adapter disable target must be between 0 and 100")
+	}
+	f.c.AdapterDisableTarget = ptr.To(*target)
 }
 
 // ChargeOnceTarget returns the charge percentage a running one-time charge aims
@@ -656,10 +593,6 @@ func (f *File) ClearAdapterDisableTimer() {
 // treated as absent so a hand-edited config cannot override the configured
 // charge limit.
 func (f *File) ChargeOnceTarget() int {
-	if f.c == nil {
-		panic("config is nil")
-	}
-
 	f.mu.RLock()
 	defer f.mu.RUnlock()
 
@@ -679,10 +612,6 @@ func (f *File) ChargeOnceTarget() int {
 // leaves the configured charge limit untouched, so there is nothing to restore
 // once the target is reached. Use ClearChargeOnceTarget to drop it.
 func (f *File) SetChargeOnceTarget(target int) {
-	if f.c == nil {
-		panic("config is nil")
-	}
-
 	if target < 10 || target > 100 {
 		panic("one-time charge target must be between 10 and 100")
 	}
@@ -694,14 +623,139 @@ func (f *File) SetChargeOnceTarget(target int) {
 }
 
 func (f *File) ClearChargeOnceTarget() {
-	if f.c == nil {
-		panic("config is nil")
-	}
-
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
 	f.c.ChargeOnceTarget = nil
+}
+
+func (f *File) HeatProtectionEnabled() bool {
+	f.mu.RLock()
+	defer f.mu.RUnlock()
+	if f.c.HeatProtectionEnabled != nil {
+		return *f.c.HeatProtectionEnabled
+	}
+	return *defaultFileConfig.HeatProtectionEnabled
+}
+
+func (f *File) SetHeatProtectionEnabled(value bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.c.HeatProtectionEnabled = &value
+}
+
+func (f *File) HeatProtectionThresholdC() float64 {
+	f.mu.RLock()
+	defer f.mu.RUnlock()
+	if f.c.HeatProtectionThresholdC != nil && *f.c.HeatProtectionThresholdC >= MinHeatProtectionThresholdC && *f.c.HeatProtectionThresholdC <= MaxHeatProtectionThresholdC {
+		return *f.c.HeatProtectionThresholdC
+	}
+	return *defaultFileConfig.HeatProtectionThresholdC
+}
+
+func (f *File) SetHeatProtectionThresholdC(value float64) {
+	if !(value >= MinHeatProtectionThresholdC && value <= MaxHeatProtectionThresholdC) {
+		panic("HeatProtectionThresholdC is out of range")
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.c.HeatProtectionThresholdC = &value
+}
+
+func (f *File) HeatProtectionHysteresisC() float64 {
+	f.mu.RLock()
+	defer f.mu.RUnlock()
+	if f.c.HeatProtectionHysteresisC != nil && *f.c.HeatProtectionHysteresisC >= MinHeatProtectionHysteresisC && *f.c.HeatProtectionHysteresisC <= MaxHeatProtectionHysteresisC {
+		return *f.c.HeatProtectionHysteresisC
+	}
+	return *defaultFileConfig.HeatProtectionHysteresisC
+}
+
+func (f *File) SetHeatProtectionHysteresisC(value float64) {
+	if !(value >= MinHeatProtectionHysteresisC && value <= MaxHeatProtectionHysteresisC) {
+		panic("HeatProtectionHysteresisC is out of range")
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.c.HeatProtectionHysteresisC = &value
+}
+
+func (f *File) AutoDischarge() bool {
+	f.mu.RLock()
+	defer f.mu.RUnlock()
+	if f.c.AutoDischarge != nil {
+		return *f.c.AutoDischarge
+	}
+	return *defaultFileConfig.AutoDischarge
+}
+
+func (f *File) SetAutoDischarge(value bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.c.AutoDischarge = &value
+}
+
+func (f *File) AutoDischargeMinBattery() int {
+	f.mu.RLock()
+	defer f.mu.RUnlock()
+	if f.c.AutoDischargeMinBattery != nil && *f.c.AutoDischargeMinBattery >= MinAutoDischargeMinBattery && *f.c.AutoDischargeMinBattery <= MaxAutoDischargeMinBattery {
+		return *f.c.AutoDischargeMinBattery
+	}
+	return *defaultFileConfig.AutoDischargeMinBattery
+}
+
+func (f *File) SetAutoDischargeMinBattery(value int) {
+	if !(value >= MinAutoDischargeMinBattery && value <= MaxAutoDischargeMinBattery) {
+		panic("AutoDischargeMinBattery is out of range")
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.c.AutoDischargeMinBattery = &value
+}
+
+func (f *File) TurnOffMagSafeLEDOnSleep() bool {
+	f.mu.RLock()
+	defer f.mu.RUnlock()
+	if f.c.TurnOffMagSafeLEDOnSleep != nil {
+		return *f.c.TurnOffMagSafeLEDOnSleep
+	}
+	return *defaultFileConfig.TurnOffMagSafeLEDOnSleep
+}
+
+func (f *File) SetTurnOffMagSafeLEDOnSleep(value bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.c.TurnOffMagSafeLEDOnSleep = &value
+}
+
+func (f *File) LowPowerModeOnDischarge() bool {
+	f.mu.RLock()
+	defer f.mu.RUnlock()
+	if f.c.LowPowerModeOnDischarge != nil {
+		return *f.c.LowPowerModeOnDischarge
+	}
+	return *defaultFileConfig.LowPowerModeOnDischarge
+}
+
+func (f *File) SetLowPowerModeOnDischarge(value bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.c.LowPowerModeOnDischarge = &value
+}
+
+func (f *File) LowPowerModeOnBattery() bool {
+	f.mu.RLock()
+	defer f.mu.RUnlock()
+	if f.c.LowPowerModeOnBattery != nil {
+		return *f.c.LowPowerModeOnBattery
+	}
+	return *defaultFileConfig.LowPowerModeOnBattery
+}
+
+func (f *File) SetLowPowerModeOnBattery(value bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.c.LowPowerModeOnBattery = &value
 }
 
 func (f *File) Load() error {
@@ -751,8 +805,8 @@ func (f *File) Load() error {
 }
 
 func (f *File) Save() error {
-	f.mu.RLock()
-	defer f.mu.RUnlock()
+	f.mu.Lock()
+	defer f.mu.Unlock()
 
 	if f.c == nil {
 		return pkgerrors.New("config is nil")
@@ -780,10 +834,6 @@ func (f *File) Save() error {
 }
 
 func (f *File) LogValue() slog.Value {
-	if f.c == nil {
-		panic("config is nil")
-	}
-
 	return slog.GroupValue(
 		slog.Int("upperLimit", f.UpperLimit()),
 		slog.Int("lowerLimit", f.LowerLimit()),

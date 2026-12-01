@@ -12,19 +12,24 @@ struct QuickActionsBar: View {
     private var discharging: Bool { state.adapterEnabled == false }
 
     var body: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: 8) {
             actionButton(
                 actions.isToppingUpToFull ? strings.actions.stopTopUp : strings.t("Top Up", "充满"),
                 symbol: actions.isToppingUpToFull ? "arrow.up.circle.fill" : "arrow.up.circle",
                 active: actions.isToppingUpToFull,
+                tint: Color(red: 0.20, green: 0.84, blue: 0.64),
                 help: topUpHelp,
                 action: actions.toggleTopUp
             )
             .disabled(!actions.canToggleTopUp)
 
             actionButton(
-                strings.actions.discharge, symbol: discharging ? "arrow.down.circle.fill" : "arrow.down.circle",
-                active: discharging, help: dischargeHelp, action: actions.toggleDischarge
+                strings.actions.discharge,
+                symbol: discharging ? "arrow.down.circle.fill" : "arrow.down.circle",
+                active: discharging,
+                tint: .orange,
+                help: dischargeHelp,
+                action: actions.toggleDischarge
             )
             .disabled(!actions.canToggleDischarge)
 
@@ -32,6 +37,7 @@ struct QuickActionsBar: View {
                 calibrationTitle,
                 symbol: actions.hasCalibration || state.capabilities.calibration ? "gauge.with.dots.needle.67percent" : "pause.circle",
                 active: actions.hasCalibration || paused,
+                tint: .indigo,
                 help: calibrationHelp,
                 action: calibrateOrPause
             )
@@ -45,12 +51,12 @@ struct QuickActionsBar: View {
             return strings.t("Top Up is unavailable during calibration", "校准期间无法使用充满功能")
         }
         return actions.isToppingUpToFull ? strings.t("Cancel charge to 100%", "取消充电至 100%")
-            : strings.t("Charge to 100%", "充电至 100%")
+            : strings.t("Charge to 100% once", "单次充满至 100%")
     }
 
     private var calibrationTitle: String {
         if actions.hasCalibration { return strings.t("Calibration", "校准") }
-        return state.capabilities.calibration ? strings.t("Calibrate", "校准") : strings.t("Pause", "暂停")
+        return state.capabilities.calibration ? strings.t("Calibrate", "校准") : strings.t("Pause 2h", "暂停 2h")
     }
 
     private var calibrationHelp: String {
@@ -89,38 +95,66 @@ struct QuickActionsBar: View {
     }
 
     private func actionButton(
-        _ title: String, symbol: String, active: Bool, help: String, action: @escaping () -> Void
+        _ title: String,
+        symbol: String,
+        active: Bool,
+        tint: Color,
+        help: String,
+        action: @escaping () -> Void
     ) -> some View {
         Button(action: action) {
-            VStack(spacing: 4) {
+            HStack(spacing: 5) {
                 Image(systemName: symbol)
-                    .font(.system(size: 15, weight: .medium))
+                    .font(.system(size: 13, weight: .semibold))
                 Text(title)
-                    .font(.system(size: 10, weight: .medium))
+                    .font(.system(size: 11.5, weight: .medium))
                     .lineLimit(1)
             }
-            .frame(maxWidth: .infinity, minHeight: 39)
+            .frame(maxWidth: .infinity, minHeight: 34)
             .contentShape(Rectangle())
         }
-        .buttonStyle(QuickActionStyle(active: active))
+        .buttonStyle(QuickActionGlassStyle(active: active, tint: tint))
+        .focusEffectDisabled()
         .help(help)
         .accessibilityAddTraits(active ? .isSelected : [])
     }
 }
 
-private struct QuickActionStyle: ButtonStyle {
+private struct QuickActionGlassStyle: ButtonStyle {
     let active: Bool
+    let tint: Color
     @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.colorScheme) private var colorScheme
     @State private var hovered = false
 
     func makeBody(configuration: Configuration) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 7)
+        let shape = RoundedRectangle(cornerRadius: BrimGlass.controlCornerRadius, style: .continuous)
         configuration.label
-            .foregroundStyle(active ? Color.accentColor : .primary)
-            .background(active ? Color.accentColor.opacity(0.12) : .primary.opacity(0.035), in: shape)
-            .background(.primary.opacity(isEnabled && configuration.isPressed ? 0.11 : isEnabled && hovered ? 0.055 : 0), in: shape)
-            .overlay { shape.strokeBorder(.primary.opacity(0.08), lineWidth: 0.5) }
-            .opacity(isEnabled ? 1 : 0.45)
+            .foregroundStyle(active ? tint : .primary)
+            .background {
+                ZStack {
+                    shape.fill(.ultraThinMaterial)
+                    if active {
+                        shape.fill(tint.opacity(colorScheme == .dark ? 0.18 : 0.12))
+                    } else {
+                        shape.fill(BrimGlass.surfaceWash(for: colorScheme))
+                    }
+                    if isEnabled && (configuration.isPressed || hovered) {
+                        shape.fill(Color.primary.opacity(configuration.isPressed ? 0.10 : 0.05))
+                    }
+                }
+            }
+            .overlay {
+                shape.strokeBorder(
+                    active
+                        ? tint.opacity(0.40)
+                        : (colorScheme == .dark ? Color.white.opacity(0.14) : Color.black.opacity(0.09)),
+                    lineWidth: 0.6
+                )
+            }
+            .scaleEffect(configuration.isPressed && isEnabled ? 0.98 : 1.0)
+            .animation(.easeOut(duration: 0.1), value: configuration.isPressed)
+            .opacity(isEnabled ? 1 : 0.42)
             .onHover { hovered = $0 }
     }
 }

@@ -17,7 +17,7 @@ struct DashboardCharts: View {
         let end = Date(timeIntervalSince1970: TimeInterval(max(history.to, samples.last?.ts ?? history.to)))
         let time = start...max(start.addingTimeInterval(60), end)
 
-        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: columns), spacing: 12) {
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 14), count: columns), spacing: 14) {
             chargeChart(samples, time: time)
             powerChart(samples, time: time)
             temperatureChart(samples, time: time)
@@ -28,23 +28,33 @@ struct DashboardCharts: View {
     private func chargeChart(_ samples: [HistorySample], time: ClosedRange<Date>) -> some View {
         let title = strings.t("Charge & Limit", "电量与充电上限")
         let charge = strings.t("Charge", "电量")
-        let raw = strings.t("Raw Charge", "原始电量")
+        let raw = strings.t("Hardware", "硬件电量")
         let limit = strings.t("Recorded Limit", "记录上限")
         let reference = currentLimit ?? samples.reversed().compactMap(\.upperLimit).first
-        let referenceLabel = currentLimit == nil ? strings.t("Latest Limit", "最近上限") : strings.t("Current Limit", "当前上限")
+        let referenceLabel = currentLimit == nil ? strings.t("Latest Limit", "最近上限") : strings.t("Limit", "上限")
         let rawSamples = samples.filter { $0.rawCharge != nil }
         let limitSamples = samples.filter { $0.upperLimit != nil }
         let showRecorded = limitSamples.contains { $0.upperLimit != reference }
         let limitColor: Color = .orange
         let referenceColor: Color = showRecorded ? .secondary : limitColor
+        let chargeColor = Color(red: 0.22, green: 0.78, blue: 0.84)
 
-        return DashboardHistoryChart(title: title, samples: samples, time: time, range: range,
-                                     yDomain: 0...100, unit: "%", strings: strings) { sample in
-            DashboardChartReading(charge, DashboardValue.percent(sample.charge), color: .blue)
+        return DashboardHistoryChart(
+            title: title,
+            samples: samples,
+            time: time,
+            range: range,
+            yDomain: 0...100,
+            unit: "%",
+            strings: strings
+        ) { sample in
+            DashboardChartReading(charge, DashboardValue.percent(sample.charge), color: chargeColor)
             if !rawSamples.isEmpty {
-                DashboardChartReading(raw, sample.rawCharge.map {
-                    "\($0.formatted(.number.precision(.fractionLength(0...2))))%"
-                } ?? DashboardValue.unavailable, color: .secondary)
+                DashboardChartReading(
+                    raw,
+                    sample.rawCharge.map { "\($0.formatted(.number.precision(.fractionLength(1))))%" } ?? DashboardValue.unavailable,
+                    color: .secondary
+                )
             }
             if let reference {
                 DashboardChartReading(referenceLabel, DashboardValue.percent(reference), color: referenceColor)
@@ -55,7 +65,13 @@ struct DashboardCharts: View {
         } marks: {
             ForEach(samples) { sample in
                 AreaMark(x: .value(timeLabel, sample.date), y: .value(charge, Double(sample.charge)))
-                    .foregroundStyle(Color.blue.opacity(0.12))
+                    .foregroundStyle(
+                        .linearGradient(
+                            colors: [chargeColor.opacity(0.22), chargeColor.opacity(0.01)],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        )
+                    )
             }
             ForEach(rawSamples) { sample in
                 if let value = sample.rawCharge {
@@ -65,34 +81,40 @@ struct DashboardCharts: View {
                     if rawSamples.count == 1 {
                         PointMark(x: .value(timeLabel, sample.date), y: .value(raw, value))
                             .foregroundStyle(Color.secondary)
+                            .symbolSize(28)
                     }
                 }
             }
             ForEach(samples) { sample in
-                LineMark(x: .value(timeLabel, sample.date), y: .value(charge, Double(sample.charge)),
-                         series: .value("Series", charge))
-                    .foregroundStyle(Color.blue)
+                LineMark(
+                    x: .value(timeLabel, sample.date),
+                    y: .value(charge, Double(sample.charge)),
+                    series: .value("Series", charge)
+                )
+                .foregroundStyle(chargeColor)
+                .lineStyle(StrokeStyle(lineWidth: 2, lineCap: .round))
                 if samples.count == 1 {
                     PointMark(x: .value(timeLabel, sample.date), y: .value(charge, Double(sample.charge)))
-                        .foregroundStyle(Color.blue)
+                        .foregroundStyle(chargeColor)
+                        .symbolSize(36)
                 }
             }
             if let reference {
                 RuleMark(y: .value(referenceLabel, Double(reference)))
-                    .foregroundStyle(referenceColor)
+                    .foregroundStyle(referenceColor.opacity(0.85))
                     .lineStyle(StrokeStyle(lineWidth: 1, dash: [5, 3]))
             }
             if showRecorded {
                 ForEach(limitSamples) { sample in
                     if let value = sample.upperLimit {
-                        LineMark(x: .value(timeLabel, sample.date), y: .value(limit, Double(value)), series: .value("Series", limit))
-                            .foregroundStyle(limitColor)
-                            .interpolationMethod(.stepEnd)
-                            .lineStyle(StrokeStyle(lineWidth: 1.5, dash: [5, 3]))
-                        if limitSamples.count == 1 {
-                            PointMark(x: .value(timeLabel, sample.date), y: .value(limit, Double(value)))
-                                .foregroundStyle(limitColor)
-                        }
+                        LineMark(
+                            x: .value(timeLabel, sample.date),
+                            y: .value(limit, Double(value)),
+                            series: .value("Series", limit)
+                        )
+                        .foregroundStyle(limitColor)
+                        .interpolationMethod(.stepEnd)
+                        .lineStyle(StrokeStyle(lineWidth: 1.5, dash: [5, 3]))
                     }
                 }
             }
@@ -101,32 +123,48 @@ struct DashboardCharts: View {
 
     private func powerChart(_ samples: [HistorySample], time: ClosedRange<Date>) -> some View {
         let series = [
-            PowerSeries(title: strings.dashboard.acPower, color: .cyan, dash: [6, 3], value: \.acPower),
-            PowerSeries(title: strings.dashboard.systemPower, color: .blue, dash: [], value: \.systemPower),
-            PowerSeries(title: strings.dashboard.batteryPower, color: .green, dash: [2, 3], value: \.batteryPower),
+            PowerSeries(title: strings.dashboard.acPower, color: Color(red: 0.22, green: 0.78, blue: 0.88), dash: [5, 3], value: \.acPower),
+            PowerSeries(title: strings.dashboard.systemPower, color: Color(red: 0.30, green: 0.64, blue: 0.98), dash: [], value: \.systemPower),
+            PowerSeries(title: strings.dashboard.batteryPower, color: Color(red: 0.20, green: 0.82, blue: 0.52), dash: [2, 3], value: \.batteryPower),
         ]
-        let domain = paddedDomain([0] + samples.flatMap { sample in series.map { sample[keyPath: $0.value] } },
-                                  minimumPadding: 1)
+        let domain = paddedDomain(
+            [0] + samples.flatMap { sample in series.map { sample[keyPath: $0.value] } },
+            minimumPadding: 1.5
+        )
 
-        return DashboardHistoryChart(title: strings.t("Power Flow History", "功率流向历史"), samples: samples, time: time,
-                                     range: range, yDomain: domain, unit: "W", strings: strings) { sample in
+        return DashboardHistoryChart(
+            title: strings.t("Power Flow History", "功率流向历史"),
+            samples: samples,
+            time: time,
+            range: range,
+            yDomain: domain,
+            unit: "W",
+            strings: strings
+        ) { sample in
             ForEach(series, id: \.title) { trace in
-                DashboardChartReading(trace.title, DashboardValue.reading(sample[keyPath: trace.value], unit: "W", digits: 2),
-                                      color: trace.color)
+                DashboardChartReading(
+                    trace.title,
+                    DashboardValue.reading(sample[keyPath: trace.value], unit: "W", digits: 1),
+                    color: trace.color
+                )
             }
         } marks: {
             RuleMark(y: .value(strings.t("Zero Power", "零功率"), 0.0))
-                .foregroundStyle(Color.secondary.opacity(0.55))
+                .foregroundStyle(Color.secondary.opacity(0.38))
             ForEach(series, id: \.title) { trace in
                 ForEach(samples) { sample in
                     let power = sample[keyPath: trace.value]
-                    LineMark(x: .value(timeLabel, sample.date), y: .value(trace.title, power),
-                             series: .value("Series", trace.title))
-                        .foregroundStyle(trace.color)
-                        .lineStyle(StrokeStyle(lineWidth: 1.7, dash: trace.dash))
+                    LineMark(
+                        x: .value(timeLabel, sample.date),
+                        y: .value(trace.title, power),
+                        series: .value("Series", trace.title)
+                    )
+                    .foregroundStyle(trace.color)
+                    .lineStyle(StrokeStyle(lineWidth: 1.8, dash: trace.dash))
                     if samples.count == 1 {
                         PointMark(x: .value(timeLabel, sample.date), y: .value(trace.title, power))
                             .foregroundStyle(trace.color)
+                            .symbolSize(30)
                     }
                 }
             }
@@ -139,11 +177,20 @@ struct DashboardCharts: View {
         let threshold = config?.heatProtectionEnabled == true ? config?.heatProtectionThresholdC : nil
         let readings = samples.filter { $0.temperatureC != nil }
         let celsius = readings.compactMap(\.temperatureC) + [threshold].compactMap { $0 }
-        let domain = paddedDomain(celsius.map(temperatureUnit.value(fromCelsius:)),
-                                  minimumPadding: temperatureUnit == .celsius ? 1 : 2)
+        let domain = paddedDomain(
+            celsius.map(temperatureUnit.value(fromCelsius:)),
+            minimumPadding: temperatureUnit == .celsius ? 1.5 : 3.0
+        )
 
-        return DashboardHistoryChart(title: strings.dashboard.temperature, samples: readings, time: time, range: range,
-                                     yDomain: domain, unit: temperatureUnit.symbol, strings: strings) { sample in
+        return DashboardHistoryChart(
+            title: strings.dashboard.temperature,
+            samples: readings,
+            time: time,
+            range: range,
+            yDomain: domain,
+            unit: temperatureUnit.symbol,
+            strings: strings
+        ) { sample in
             DashboardChartReading(temperature, DashboardValue.temperature(sample.temperatureC, unit: temperatureUnit), color: .orange)
             if let threshold {
                 DashboardChartReading(thresholdLabel, temperatureUnit.format(threshold), color: .red)
@@ -152,22 +199,32 @@ struct DashboardCharts: View {
             ForEach(readings) { sample in
                 if let celsius = sample.temperatureC {
                     let value = temperatureUnit.value(fromCelsius: celsius)
-                    AreaMark(x: .value(timeLabel, sample.date), yStart: .value(temperature, domain.lowerBound),
-                             yEnd: .value(temperature, value))
-                        .foregroundStyle(.linearGradient(colors: [.orange.opacity(0.24), .orange.opacity(0.02)],
-                                                        startPoint: .top, endPoint: .bottom))
-                        .alignsMarkStylesWithPlotArea()
+                    AreaMark(
+                        x: .value(timeLabel, sample.date),
+                        yStart: .value(temperature, domain.lowerBound),
+                        yEnd: .value(temperature, value)
+                    )
+                    .foregroundStyle(
+                        .linearGradient(
+                            colors: [.orange.opacity(0.22), .orange.opacity(0.01)],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        )
+                    )
+                    .alignsMarkStylesWithPlotArea()
                     LineMark(x: .value(timeLabel, sample.date), y: .value(temperature, value))
                         .foregroundStyle(Color.orange)
+                        .lineStyle(StrokeStyle(lineWidth: 1.8))
                     if readings.count == 1 {
                         PointMark(x: .value(timeLabel, sample.date), y: .value(temperature, value))
                             .foregroundStyle(Color.orange)
+                            .symbolSize(34)
                     }
                 }
             }
             if let threshold {
                 RuleMark(y: .value(thresholdLabel, temperatureUnit.value(fromCelsius: threshold)))
-                    .foregroundStyle(Color.red)
+                    .foregroundStyle(Color.red.opacity(0.85))
                     .lineStyle(StrokeStyle(lineWidth: 1, dash: [5, 3]))
             }
         }
@@ -177,19 +234,28 @@ struct DashboardCharts: View {
         let health = strings.dashboard.health
         let readings = samples.filter { $0.health != nil }
         let domain = paddedDomain(readings.compactMap(\.health).map(Double.init), minimumPadding: 2)
+        let healthColor = Color(red: 0.20, green: 0.82, blue: 0.56)
 
-        return DashboardHistoryChart(title: strings.t("Health & Capacity Trend", "健康度与容量趋势"), samples: readings,
-                                     time: time, range: range, yDomain: domain, unit: "%", strings: strings) { sample in
-            DashboardChartReading(health, DashboardValue.percent(sample.health), color: .purple)
+        return DashboardHistoryChart(
+            title: strings.t("Health & Capacity Trend", "健康度与容量趋势"),
+            samples: readings,
+            time: time,
+            range: range,
+            yDomain: domain,
+            unit: "%",
+            strings: strings
+        ) { sample in
+            DashboardChartReading(health, DashboardValue.percent(sample.health), color: healthColor)
         } marks: {
             ForEach(readings) { sample in
                 if let healthPercent = sample.health {
                     let value = Double(healthPercent)
                     LineMark(x: .value(timeLabel, sample.date), y: .value(health, value))
-                        .foregroundStyle(Color.purple)
+                        .foregroundStyle(healthColor)
+                        .lineStyle(StrokeStyle(lineWidth: 1.8))
                     PointMark(x: .value(timeLabel, sample.date), y: .value(health, value))
-                        .foregroundStyle(Color.purple)
-                        .symbolSize(12)
+                        .foregroundStyle(healthColor)
+                        .symbolSize(readings.count == 1 ? 34 : 14)
                 }
             }
         }
@@ -200,7 +266,7 @@ struct DashboardCharts: View {
     private func paddedDomain(_ values: [Double], minimumPadding: Double) -> ClosedRange<Double> {
         let minimum = values.min() ?? 0
         let maximum = values.max() ?? 0
-        let padding = max((maximum - minimum) * 0.08, minimumPadding)
+        let padding = max((maximum - minimum) * 0.12, minimumPadding)
         return (minimum - padding)...(maximum + padding)
     }
 
@@ -239,35 +305,47 @@ private struct DashboardHistoryChart<Readings: View, Marks: ChartContent>: View 
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(title).font(.headline).accessibilityAddTraits(.isHeader)
-            if let sample = selectedSample ?? samples.last {
-                readout(for: sample)
-                plot.frame(height: 150)
-            } else {
-                ContentUnavailableView(strings.dashboard.noData, systemImage: "chart.xyaxis.line",
-                                       description: Text(strings.t("No readings for this metric in the selected range.",
-                                                                   "所选时间范围内没有此项指标的记录。")))
-                    .frame(height: 211)
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(title)
+                    .font(.system(size: 13.5, weight: .semibold))
+                    .accessibilityAddTraits(.isHeader)
+                Spacer(minLength: 8)
+                if let sample = selectedSample ?? samples.last {
+                    Text(sample.date, format: .dateTime.month(.abbreviated).day().hour().minute().locale(dateLocale))
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(.tertiary)
+                        .monospacedDigit()
+                }
             }
-        }
-        .padding(14)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .dashboardSurface()
-    }
 
-    private func readout(for sample: HistorySample) -> some View {
-        VStack(alignment: .leading, spacing: 5) {
-            Text(sample.date, format: .dateTime.year().month(.abbreviated).day().hour().minute().second().locale(dateLocale))
-                .foregroundStyle(.secondary)
-            LazyVGrid(columns: [GridItem(.flexible(), spacing: 8, alignment: .leading),
-                                GridItem(.flexible(), alignment: .leading)], alignment: .leading, spacing: 3) {
-                readings(sample)
+            if let sample = selectedSample ?? samples.last {
+                HStack(spacing: 12) {
+                    readings(sample)
+                    Spacer(minLength: 0)
+                }
+                .font(.system(size: 11.5))
+                .monospacedDigit()
+
+                plot.frame(height: 156)
+
+                if samples.count < 2 {
+                    Text(strings.t("Collecting history every minute — trend lines appear as samples accumulate.",
+                                   "后台每分钟采集一次样本，曲线将随记录累积自动展开。"))
+                        .font(.system(size: 10))
+                        .foregroundStyle(.tertiary)
+                }
+            } else {
+                ContentUnavailableView(
+                    strings.dashboard.noData,
+                    systemImage: "chart.xyaxis.line",
+                    description: Text(strings.t("No readings for this metric in the selected range.",
+                                                "所选时间范围内暂无此指标记录。"))
+                )
+                .frame(height: 196)
             }
-            .frame(minHeight: 35, alignment: .topLeading)
         }
-        .font(.caption)
-        .monospacedDigit()
+        .brimGlassCard(horizontalPadding: 16, verticalPadding: 14)
     }
 
     private var plot: some View {
@@ -275,26 +353,33 @@ private struct DashboardHistoryChart<Readings: View, Marks: ChartContent>: View 
             marks()
             if let selectedSample {
                 RuleMark(x: .value(strings.t("Selected Time", "所选时间"), selectedSample.date))
-                    .foregroundStyle(Color.primary.opacity(0.55))
+                    .foregroundStyle(Color.primary.opacity(0.45))
                     .lineStyle(StrokeStyle(lineWidth: 1))
                     .accessibilityHidden(true)
             }
         }
-        .chartXScale(domain: time, range: .plotDimension(padding: 4))
-        .chartYScale(domain: yDomain, range: .plotDimension(padding: 4))
+        .chartXScale(domain: time, range: .plotDimension(startPadding: 12, endPadding: 18))
+        .chartYScale(domain: yDomain, range: .plotDimension(padding: 6))
         .chartXAxis {
             AxisMarks(values: .automatic(desiredCount: 4)) {
-                AxisGridLine()
-                AxisValueLabel(format: tickFormat)
+                AxisGridLine(stroke: StrokeStyle(lineWidth: 0.5, dash: [3, 3]))
+                    .foregroundStyle(Color.primary.opacity(0.08))
+                AxisValueLabel(format: tickFormat, collisionResolution: .greedy)
+                    .font(.system(size: 10))
+                    .foregroundStyle(.secondary)
             }
         }
         .chartYAxis {
             AxisMarks(position: .leading, values: .automatic(desiredCount: 4)) { tick in
-                AxisGridLine()
+                AxisGridLine(stroke: StrokeStyle(lineWidth: 0.5))
+                    .foregroundStyle(Color.primary.opacity(0.07))
                 AxisValueLabel {
                     if let value = tick.as(Double.self) {
                         let number = value.formatted(.number.precision(.fractionLength(0...1)).locale(dateLocale))
-                        Text(unit == "%" ? "\(number)%" : "\(number) \(unit)").monospacedDigit()
+                        Text(unit == "%" ? "\(number)%" : "\(number) \(unit)")
+                            .font(.system(size: 10))
+                            .foregroundStyle(.secondary)
+                            .monospacedDigit()
                     }
                 }
             }
@@ -340,14 +425,14 @@ private struct DashboardChartReading: View {
     }
 
     var body: some View {
-        HStack(spacing: 4) {
-            RoundedRectangle(cornerRadius: 1).fill(color).frame(width: 8, height: 2)
+        HStack(spacing: 5) {
+            Circle().fill(color).frame(width: 6, height: 6)
                 .accessibilityHidden(true)
             Text(label).foregroundStyle(.secondary)
-            Text(value).fontWeight(.medium)
+            Text(value).fontWeight(.semibold)
         }
         .lineLimit(1)
-        .minimumScaleFactor(0.8)
+        .minimumScaleFactor(0.85)
         .accessibilityElement(children: .combine)
     }
 }

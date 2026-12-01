@@ -42,32 +42,71 @@ struct SettingsView<DiagnosticsContent: View>: View {
     @ViewBuilder let diagnosticsContent: () -> DiagnosticsContent
 
     @State private var selection: SettingsSection? = .general
-    @State private var columnVisibility: NavigationSplitViewVisibility = .all
 
     var body: some View {
         let strings = preferences.strings
         let section = selection ?? .general
 
-        NavigationSplitView(columnVisibility: $columnVisibility) {
-            List(SettingsSection.allCases, selection: $selection) { section in
-                Label {
-                    Text(section.title(strings))
-                        .fixedSize(horizontal: false, vertical: true)
-                } icon: {
-                    Image(systemName: section.symbol)
-                }
-                .tag(section)
+        VStack(spacing: 0) {
+            BrimWindowHeader(
+                title: strings.settingsTitle,
+                subtitle: section.title(strings)
+            )
+            HStack(spacing: 0) {
+                sidebar(strings: strings)
+                    .frame(width: 210)
+                    .background(.ultraThinMaterial)
+                    .overlay(alignment: .trailing) {
+                        Rectangle().fill(Color.primary.opacity(0.08)).frame(width: 0.6)
+                    }
+
+                detail(section)
+                    .frame(minWidth: 540, maxWidth: .infinity, maxHeight: .infinity)
             }
-            .listStyle(.sidebar)
-            .navigationSplitViewColumnWidth(min: 190, ideal: 205, max: 240)
-            .accessibilityLabel(strings.t("Settings Sections", "设置分类"))
-        } detail: {
-            detail(section)
-                .navigationTitle(section.title(strings))
-                .frame(minWidth: 540, maxWidth: .infinity, maxHeight: .infinity)
         }
-        .navigationSplitViewStyle(.balanced)
-        .frame(minWidth: 730, idealWidth: 780, minHeight: 430, idealHeight: 560)
+        .frame(minWidth: 750, idealWidth: 840, minHeight: 480, idealHeight: 590)
+    }
+
+    private func sidebar(strings: BrimL10n) -> some View {
+        ScrollView {
+            VStack(spacing: 3) {
+                ForEach(SettingsSection.allCases) { item in
+                    let isSelected = (selection ?? .general) == item
+                    Button {
+                        selection = item
+                    } label: {
+                        HStack(spacing: 9) {
+                            Image(systemName: item.symbol)
+                                .font(.system(size: 12.5, weight: .medium))
+                                .foregroundStyle(isSelected ? Color.accentColor : .secondary)
+                                .frame(width: 18)
+                            Text(item.title(strings))
+                                .font(.system(size: 12.5, weight: isSelected ? .semibold : .regular))
+                                .foregroundStyle(isSelected ? .primary : .secondary)
+                                .lineLimit(1)
+                            Spacer(minLength: 0)
+                        }
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 7)
+                        .background {
+                            if isSelected {
+                                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                    .fill(Color.primary.opacity(0.09))
+                                    .overlay {
+                                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                            .strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5)
+                                    }
+                            }
+                        }
+                        .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    }
+                    .buttonStyle(.plain)
+                    .focusEffectDisabled()
+                }
+            }
+            .padding(10)
+        }
+        .accessibilityLabel(strings.t("Settings Sections", "设置分类"))
     }
 
     @ViewBuilder

@@ -27,9 +27,13 @@ final class WindowCoordinator: NSObject, NSWindowDelegate {
             show(dashboardWindow)
             return
         }
-        let window = makeWindow(title: preferences.strings.dashboardTitle, size: NSSize(width: 920, height: 660),
-                                minimum: NSSize(width: 760, height: 560))
-        host(DashboardView(store: store, preferences: preferences), in: window)
+        let window = makeGlassWindow(
+            title: preferences.strings.dashboardTitle,
+            size: NSSize(width: 960, height: 680),
+            minimum: NSSize(width: 760, height: 560),
+            material: .hudWindow
+        )
+        host(DashboardView(store: store, preferences: preferences), in: window, material: .hudWindow)
         dashboardWindow = window
         show(window)
     }
@@ -47,9 +51,13 @@ final class WindowCoordinator: NSObject, NSWindowDelegate {
                 self?.showOnboarding()
             }
         }
-        let window = makeWindow(title: preferences.strings.settingsTitle, size: NSSize(width: 820, height: 580),
-                                minimum: NSSize(width: 760, height: 520))
-        host(root, in: window)
+        let window = makeGlassWindow(
+            title: preferences.strings.settingsTitle,
+            size: NSSize(width: 840, height: 590),
+            minimum: NSSize(width: 760, height: 520),
+            material: .underWindowBackground
+        )
+        host(root, in: window, material: .underWindowBackground)
         settingsWindow = window
         show(window)
     }
@@ -59,12 +67,19 @@ final class WindowCoordinator: NSObject, NSWindowDelegate {
             show(onboardingWindow)
             return
         }
-        let window = onboardingWindow ?? makeWindow(title: preferences.strings.setupDaemonTitle,
-                                                    size: NSSize(width: 560, height: 490))
-        let root = OnboardingView(store: store, preferences: preferences) { [weak self] in
-            self?.closeOnboarding()
+        let window = onboardingWindow ?? makeGlassWindow(
+            title: preferences.strings.setupDaemonTitle,
+            size: NSSize(width: 560, height: 500),
+            material: .hudWindow
+        )
+        let root = VStack(spacing: 0) {
+            BrimWindowHeader(title: preferences.strings.setupDaemonTitle)
+            OnboardingView(store: store, preferences: preferences) { [weak self] in
+                self?.closeOnboarding()
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        host(root.frame(maxWidth: .infinity, maxHeight: .infinity), in: window)
+        host(root, in: window, material: .hudWindow)
         onboardingWindow = window
         show(window)
     }
@@ -85,12 +100,26 @@ final class WindowCoordinator: NSObject, NSWindowDelegate {
         onboardingWindow?.title = strings.setupDaemonTitle
     }
 
-    private func makeWindow(title: String, size: NSSize, minimum: NSSize? = nil) -> NSWindow {
-        var style: NSWindow.StyleMask = [.titled, .closable]
+    private func makeGlassWindow(
+        title: String,
+        size: NSSize,
+        minimum: NSSize? = nil,
+        material: NSVisualEffectView.Material
+    ) -> NSWindow {
+        var style: NSWindow.StyleMask = [.titled, .closable, .miniaturizable, .fullSizeContentView]
         if minimum != nil { style.insert(.resizable) }
-        let window = NSWindow(contentRect: NSRect(origin: .zero, size: size),
-                              styleMask: style, backing: .buffered, defer: false)
+        let window = NSWindow(
+            contentRect: NSRect(origin: .zero, size: size),
+            styleMask: style,
+            backing: .buffered,
+            defer: false
+        )
         window.title = title
+        window.titleVisibility = .hidden
+        window.titlebarAppearsTransparent = true
+        window.isMovableByWindowBackground = false
+        window.isOpaque = false
+        window.backgroundColor = .clear
         window.delegate = self
         window.isReleasedWhenClosed = false
         if let minimum { window.minSize = minimum }
@@ -103,20 +132,23 @@ final class WindowCoordinator: NSObject, NSWindowDelegate {
         NSApp.activate()
     }
 
-    private func host<Content: View>(_ root: Content, in window: NSWindow) {
-        // Keep SwiftUI's window sizing and navigation title separate from the NSWindow.
+    private func host<Content: View>(
+        _ root: Content,
+        in window: NSWindow,
+        material: NSVisualEffectView.Material
+    ) {
+        let backdrop = GlassWindowBackdrop(material: material, frame: window.contentLayoutRect)
         let hostingView = NSHostingView(rootView: root)
         hostingView.sizingOptions = []
         hostingView.translatesAutoresizingMaskIntoConstraints = false
-        let container = NSView(frame: window.contentLayoutRect)
-        container.addSubview(hostingView)
+        backdrop.addSubview(hostingView)
         NSLayoutConstraint.activate([
-            hostingView.topAnchor.constraint(equalTo: container.topAnchor),
-            hostingView.bottomAnchor.constraint(equalTo: container.bottomAnchor),
-            hostingView.leadingAnchor.constraint(equalTo: container.leadingAnchor),
-            hostingView.trailingAnchor.constraint(equalTo: container.trailingAnchor),
+            hostingView.topAnchor.constraint(equalTo: backdrop.topAnchor),
+            hostingView.bottomAnchor.constraint(equalTo: backdrop.bottomAnchor),
+            hostingView.leadingAnchor.constraint(equalTo: backdrop.leadingAnchor),
+            hostingView.trailingAnchor.constraint(equalTo: backdrop.trailingAnchor),
         ])
-        window.contentView = container
+        window.contentView = backdrop
     }
 }
 

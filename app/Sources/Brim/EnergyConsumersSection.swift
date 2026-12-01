@@ -41,7 +41,6 @@ final class EnergyMonitorViewModel {
             consumers = []
             isSampling = true
             resetTask = Task { [sampler] in
-                // A canceled task may still be finishing a sample on the actor.
                 await samplingTask.value
                 await sampler.reset()
             }
@@ -61,46 +60,50 @@ struct EnergyConsumersSection: View {
     private var expanded: Bool { panelState.isEnergyExpanded }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 8) {
             PopoverDisclosureButton(
-                title: strings.t("Significant Energy", "高耗能应用"), symbol: "bolt", isExpanded: expanded, strings: strings
+                title: strings.t("Significant Energy", "高耗能应用"),
+                symbol: "bolt",
+                isExpanded: expanded,
+                strings: strings
             ) {
-                if expanded {
+                if expanded && !monitor.consumers.isEmpty {
                     Text(monitor.consumers.count, format: .number)
-                        .font(.system(size: 10, weight: .medium))
+                        .font(.system(size: 10.5, weight: .medium))
                         .monospacedDigit()
                         .foregroundStyle(.secondary)
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2)
-                        .background(.primary.opacity(0.065), in: Capsule())
                         .accessibilityLabel(strings.t("\(monitor.consumers.count) apps", "\(monitor.consumers.count) 个应用"))
                 }
             } action: {
-                panelState.isEnergyExpanded.toggle()
+                withAnimation(.easeOut(duration: 0.16)) { panelState.isEnergyExpanded.toggle() }
             }
 
             if expanded {
+                BrimHairline()
                 if monitor.isSampling {
-                    emptyState(strings.t("Sampling…", "正在采样…"))
+                    emptyState(strings.t("Sampling running apps…", "正在采样运行中的应用…"))
                 } else if monitor.consumers.isEmpty {
-                    emptyState(strings.t("No apps using significant energy", "没有高耗能应用"))
+                    emptyState(strings.t("No apps using significant energy", "暂无高耗能应用"))
                 } else {
                     let peak = max(monitor.consumers.first?.energyScore ?? 1, 1)
-                    ForEach(monitor.consumers) { consumer in
-                        EnergyConsumerRow(consumer: consumer, peak: peak, strings: strings) { monitor.remove(consumer) }
+                    VStack(spacing: 6) {
+                        ForEach(monitor.consumers) { consumer in
+                            EnergyConsumerRow(consumer: consumer, peak: peak, strings: strings) {
+                                monitor.remove(consumer)
+                            }
+                        }
                     }
                 }
             }
         }
-        .padding(.horizontal, 2)
+        .brimGlassCard(horizontalPadding: 13, verticalPadding: 10)
     }
 
     private func emptyState(_ text: String) -> some View {
         Text(text)
-            .font(.caption)
+            .font(.system(size: 11.5))
             .foregroundStyle(.secondary)
-            .padding(.leading, 22)
-            .padding(.bottom, 2)
+            .padding(.vertical, 2)
     }
 }
 
@@ -109,6 +112,7 @@ private struct EnergyConsumerRow: View {
     let peak: Double
     let strings: BrimL10n
     let onQuit: () -> Void
+    @State private var hovered = false
 
     private var application: NSRunningApplication? {
         guard let application = NSRunningApplication(processIdentifier: consumer.pid),
@@ -120,7 +124,7 @@ private struct EnergyConsumerRow: View {
         let runningApp = application
         let cpuPercent = consumer.cpuPercent.formatted(.number.precision(.fractionLength(1)))
         let quitHelp = strings.t("Quit \(consumer.name)", "退出 \(consumer.name)")
-        HStack(spacing: 7) {
+        HStack(spacing: 8) {
             if let icon = runningApp?.icon {
                 Image(nsImage: icon).resizable().aspectRatio(contentMode: .fit)
                     .frame(width: 18, height: 18)
@@ -132,34 +136,38 @@ private struct EnergyConsumerRow: View {
                     .accessibilityHidden(true)
             }
             Text(consumer.name)
-                .font(.system(size: 11, weight: .medium))
+                .font(.system(size: 11.5, weight: .medium))
                 .lineLimit(1)
                 .help(consumer.name)
-            Spacer(minLength: 3)
+            Spacer(minLength: 4)
             Text("\(cpuPercent)%")
-                .font(.system(size: 10))
+                .font(.system(size: 10.5))
                 .monospacedDigit()
                 .foregroundStyle(.secondary)
-                .help(strings.t("CPU use", "CPU 使用率"))
-                .accessibilityLabel(strings.t("\(cpuPercent) percent CPU", "CPU 使用率 \(cpuPercent)%"))
             GeometryReader { geometry in
                 Capsule().fill(.primary.opacity(0.09))
                     .overlay(alignment: .leading) {
-                        Capsule().fill(Color.accentColor.opacity(0.65))
-                            .frame(width: geometry.size.width * min(1, consumer.energyScore / peak))
+                        Capsule().fill(Color.orange.opacity(0.80))
+                            .frame(width: max(4, geometry.size.width * min(1, consumer.energyScore / peak)))
                     }
             }
-            .frame(width: 32, height: 4)
+            .frame(width: 30, height: 4)
             .accessibilityHidden(true)
             Button(strings.t("Quit", "退出")) {
                 if let runningApp, !runningApp.isTerminated, runningApp.terminate() { onQuit() }
             }
-            .controlSize(.mini)
-            .buttonStyle(.borderless)
+            .font(.system(size: 10.5, weight: .medium))
+            .foregroundStyle(hovered ? Color.red : .secondary)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 2)
+            .background(Color.primary.opacity(hovered ? 0.08 : 0.04), in: Capsule())
+            .buttonStyle(.plain)
+            .focusEffectDisabled()
             .disabled(runningApp == nil)
             .help(quitHelp)
             .accessibilityLabel(quitHelp)
         }
         .frame(minHeight: 22)
+        .onHover { hovered = $0 }
     }
 }

@@ -13,20 +13,20 @@ struct PopoverRootView: View {
     let onOpenOnboarding: () -> Void
     let contentHeightChanged: (CGFloat) -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var colorScheme
     @State private var isCalibrationExpanded = true
 
     private var store: BrimStore { actions.store }
     private var strings: BrimL10n { preferences.strings }
     private let headerHeight: CGFloat = 46
-    private let footerHeight: CGFloat = 36
 
     var body: some View {
         VStack(spacing: 0) {
-            header
+            customHeader
 
             ScrollViewReader { scroll in
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 9) {
+                ScrollView(.vertical, showsIndicators: false) {
+                    VStack(alignment: .leading, spacing: 10) {
                         if store.connection == .connected {
                             connectedContent {
                                 isCalibrationExpanded = true
@@ -40,20 +40,28 @@ struct PopoverRootView: View {
                         }
                     }
                     .padding(.horizontal, 14)
-                    .padding(.vertical, 10)
+                    .padding(.top, 8)
+                    .padding(.bottom, 14)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .fixedSize(horizontal: false, vertical: true)
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
-                        contentHeightChanged(height + headerHeight + footerHeight)
+                        contentHeightChanged(height + headerHeight)
                     }
                 }
                 .defaultScrollAnchor(.top)
             }
-
-            PopoverUtilityFooter(connection: store.connection, version: store.snapshot?.state?.version,
-                                 strings: strings, openDashboard: onOpenDashboard, openSettings: onOpenSettings)
-                .frame(height: footerHeight)
-                .overlay(alignment: .top) { PopoverHairline() }
+        }
+        .background {
+            // Subtle top glass sheen so the entire panel feels translucent and crisp.
+            LinearGradient(
+                colors: [
+                    colorScheme == .dark ? Color.white.opacity(0.06) : Color.white.opacity(0.42),
+                    Color.clear,
+                ],
+                startPoint: .top,
+                endPoint: UnitPoint(x: 0.5, y: 0.35)
+            )
+            .allowsHitTesting(false)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .onChange(of: actions.hasCalibration) {
@@ -62,11 +70,19 @@ struct PopoverRootView: View {
         .onExitCommand(perform: close)
     }
 
-    private var header: some View {
+    private var customHeader: some View {
         HStack(spacing: 8) {
-            HStack(spacing: 6) {
+            HStack(spacing: 8) {
+                BrimGlyphMark(size: 16, accent: headerAccent)
                 Text("Brim")
-                    .font(.system(size: 16, weight: .semibold))
+                    .font(.system(size: 14.5, weight: .semibold))
+                    .tracking(-0.2)
+                if store.connection != .connected {
+                    Text(store.connection.badgeTitle(strings))
+                        .font(.system(size: 10.5, weight: .medium))
+                        .foregroundStyle(store.connection == .connecting ? .secondary : Color.orange)
+                        .lineLimit(1)
+                }
                 Spacer(minLength: 4)
             }
             .frame(maxHeight: .infinity)
@@ -74,45 +90,72 @@ struct PopoverRootView: View {
                 if panelState.isPinned { HeaderDragArea().accessibilityHidden(true) }
             }
 
-            Button(action: togglePin) {
-                Image(systemName: panelState.isPinned ? "pin.fill" : "pin")
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(panelState.isPinned ? Color.accentColor : .secondary)
-                    .frame(width: 26, height: 24)
-                    .background(.primary.opacity(panelState.isPinned ? 0.10 : 0.035),
-                                in: RoundedRectangle(cornerRadius: 6))
-                    .contentShape(Rectangle())
+            HStack(spacing: 4) {
+                BrimChromeIconButton(
+                    symbol: "chart.xyaxis.line",
+                    help: strings.t("Open Dashboard", "打开仪表盘"),
+                    action: onOpenDashboard
+                )
+                BrimChromeIconButton(
+                    symbol: "gearshape",
+                    help: strings.t("Open Settings", "打开设置"),
+                    action: onOpenSettings
+                )
+                BrimChromeIconButton(
+                    symbol: panelState.isPinned ? "pin.fill" : "pin",
+                    help: panelState.isPinned ? strings.app.unpinPanel : strings.app.pinPanel,
+                    active: panelState.isPinned,
+                    action: togglePin
+                )
             }
-            .buttonStyle(.plain)
-            .help(panelState.isPinned ? strings.app.unpinPanel : strings.app.pinPanel)
-            .accessibilityLabel(panelState.isPinned ? strings.app.unpinPanel : strings.app.pinPanel)
         }
         .padding(.horizontal, 14)
         .frame(height: headerHeight)
-        .overlay(alignment: .bottom) { PopoverHairline() }
+        .overlay(alignment: .bottom) { BrimHairline() }
+    }
+
+    private var headerAccent: Color {
+        guard store.connection == .connected, let state = store.snapshot?.state else {
+            return store.connection == .connecting ? .secondary : .orange
+        }
+        return state.presentation(
+            battery: store.snapshot?.power?.battery,
+            hasCalibration: actions.hasCalibration,
+            strings: strings
+        ).color
     }
 
     @ViewBuilder
     private func connectedContent(focusCalibration: @escaping () -> Void) -> some View {
         let snapshot = store.snapshot
         if let state = snapshot?.state {
-            ChargeHeroCard(state: state, battery: snapshot?.power?.battery, hasCalibration: actions.hasCalibration,
-                           preferences: preferences, isPopoverOpen: panelState.isOpen)
+            ChargeHeroCard(
+                state: state,
+                power: snapshot?.power,
+                hasCalibration: actions.hasCalibration,
+                preferences: preferences,
+                isPopoverOpen: panelState.isOpen
+            )
             ChargeLimitSliderView(actions: actions, state: state, battery: snapshot?.power?.battery, strings: strings)
             QuickActionsBar(actions: actions, state: state, strings: strings, focusCalibration: focusCalibration)
         } else {
             Label(strings.status.batteryStatusUnavailable, systemImage: "battery.0percent")
                 .font(.caption)
                 .foregroundStyle(.secondary)
-                .popoverSurface()
+                .brimGlassCard()
         }
         actionFeedback
 
         if let calibration = snapshot?.activeCalibration {
-            CalibrationProgressCard(calibration: calibration, actions: actions,
-                                    panelState: panelState, updatedAt: snapshot?.state?.updatedAt,
-                                    strings: strings, isExpanded: $isCalibrationExpanded)
-                .id("calibration")
+            CalibrationProgressCard(
+                calibration: calibration,
+                actions: actions,
+                panelState: panelState,
+                updatedAt: snapshot?.state?.updatedAt,
+                strings: strings,
+                isExpanded: $isCalibrationExpanded
+            )
+            .id("calibration")
         }
 
         if preferences.showPowerFlowInPopover {
@@ -122,35 +165,38 @@ struct PopoverRootView: View {
             EnergyConsumersSection(panelState: panelState, strings: strings)
         }
         if preferences.showMetricsFooterInPopover {
-            PopoverHairline()
-            LiveMetricsFooter(actions: actions, strings: strings)
+            LiveMetricsFooter(actions: actions, preferences: preferences)
         }
     }
 
     private var diagnostics: some View {
         let diagnostic = store.connection.diagnostic(strings)
         return VStack(alignment: .leading, spacing: 10) {
-            Label(diagnostic, systemImage: store.connection == .connecting
-                  ? "arrow.clockwise" : "exclamationmark.triangle")
-                .font(.system(size: 12, weight: .medium))
-                .textSelection(.enabled)
-                .lineLimit(6)
-                .help(diagnostic)
+            Label(
+                diagnostic,
+                systemImage: store.connection == .connecting ? "arrow.clockwise" : "exclamationmark.triangle"
+            )
+            .font(.system(size: 12, weight: .medium))
+            .textSelection(.enabled)
+            .lineLimit(6)
+            .help(diagnostic)
+
             Text(store.socketPath)
-                .font(.system(size: 11, design: .monospaced))
+                .font(.system(size: 10.5, design: .monospaced))
                 .foregroundStyle(.secondary)
                 .lineLimit(2)
                 .truncationMode(.middle)
                 .textSelection(.enabled)
-                .help(store.socketPath)
-            HStack {
+
+            HStack(spacing: 8) {
                 Button(strings.actions.retry, action: store.retry)
                     .disabled(store.connection == .connecting)
                 Button(strings.setupDaemonTitle + "…", action: onOpenOnboarding)
+                    .buttonStyle(.borderedProminent)
             }
             .controlSize(.small)
         }
-        .popoverSurface()
+        .brimGlassCard(elevated: true)
     }
 
     @ViewBuilder
@@ -184,14 +230,15 @@ private struct FeedbackBanner: View {
                 } label: {
                     Image(systemName: "xmark")
                         .font(.system(size: 9, weight: .semibold))
-                        .padding(2)
+                        .padding(3)
                 }
                 .foregroundStyle(.secondary)
                 .buttonStyle(.plain)
+                .focusEffectDisabled()
                 .accessibilityLabel(strings.t("Dismiss message", "关闭消息"))
             }
             .font(.caption)
-            .popoverSurface(verticalPadding: 6)
+            .brimGlassCard(cornerRadius: 10, horizontalPadding: 10, verticalPadding: 7, tint: isError ? .red : nil)
         }
     }
 }
@@ -206,46 +253,38 @@ struct PopoverDisclosureButton<Trailing: View>: View {
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 6) {
+            HStack(spacing: 7) {
                 Image(systemName: symbol)
+                    .font(.system(size: 11.5, weight: .medium))
                     .foregroundStyle(.secondary)
-                    .frame(width: 16)
+                    .frame(width: 15)
                 Text(title)
-                    .fontWeight(.semibold)
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(.primary)
                 Spacer(minLength: 4)
                 trailing()
-                Image(systemName: isExpanded ? "chevron.down" : "chevron.right")
-                    .font(.system(size: 8, weight: .semibold))
-                    .foregroundStyle(.secondary)
-                    .frame(width: 8)
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 9, weight: .semibold))
+                    .foregroundStyle(.tertiary)
+                    .rotationEffect(.degrees(isExpanded ? 90 : 0))
+                    .animation(.easeOut(duration: 0.15), value: isExpanded)
             }
-            .font(.system(size: 11))
             .frame(minHeight: 20)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .focusEffectDisabled()
         .accessibilityValue(isExpanded ? strings.t("Expanded", "已展开") : strings.t("Collapsed", "已折叠"))
     }
 }
 
 struct PopoverHairline: View {
-    @Environment(\.displayScale) private var displayScale
-
-    var body: some View {
-        Rectangle().fill(.primary.opacity(0.08))
-            .frame(height: 1 / displayScale)
-            .accessibilityHidden(true)
-    }
+    var body: some View { BrimHairline() }
 }
 
 extension View {
     func popoverSurface(verticalPadding: CGFloat = 11) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 10)
-        return self.padding(.horizontal, 11)
-            .padding(.vertical, verticalPadding)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(.primary.opacity(0.034), in: shape)
-            .overlay { shape.strokeBorder(.primary.opacity(0.08), lineWidth: 0.5).allowsHitTesting(false) }
+        brimGlassCard(horizontalPadding: 13, verticalPadding: verticalPadding)
     }
 }
 

@@ -24,10 +24,10 @@ final class MenuBarController: NSObject, NSWindowDelegate {
     private let windows: WindowCoordinator
     private let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     private let panelState = PanelState()
-    private static let panelWidth: CGFloat = 360
-    private static let minimumHeight: CGFloat = 260
-    private static let maximumHeight: CGFloat = 680
-    private var contentHeight: CGFloat = 460
+    private static let panelWidth: CGFloat = BrimGlass.panelWidth
+    private static let minimumHeight: CGFloat = 220
+    private static let maximumHeight: CGFloat = 660
+    private var contentHeight: CGFloat = 440
     private let actions: PopoverActions
     private let panel = BrimPanel(
         contentRect: NSRect(x: 0, y: 0, width: panelWidth, height: minimumHeight),
@@ -69,7 +69,7 @@ final class MenuBarController: NSObject, NSWindowDelegate {
         panel.animationBehavior = .utilityWindow
 
         let background = PanelBackground(frame: panel.contentLayoutRect)
-        background.material = .popover
+        background.material = .hudWindow
         background.blendingMode = .behindWindow
         background.state = .active
         let root = PopoverRootView(
@@ -323,7 +323,7 @@ private final class BrimPanel: NSPanel {
 private final class PanelBackground: NSVisualEffectView {
     func configureLayer() {
         wantsLayer = true
-        layer?.cornerRadius = 15
+        layer?.cornerRadius = BrimGlass.panelCornerRadius
         layer?.cornerCurve = .continuous
         layer?.masksToBounds = true
         layer?.borderWidth = 1 / (window?.backingScaleFactor ?? 2)
@@ -333,7 +333,9 @@ private final class PanelBackground: NSVisualEffectView {
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
         effectiveAppearance.performAsCurrentDrawingAppearance {
-            layer?.borderColor = NSColor.labelColor.withAlphaComponent(0.08).cgColor
+            let isDark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+            layer?.borderColor = (isDark ? NSColor.white.withAlphaComponent(0.18)
+                                         : NSColor.black.withAlphaComponent(0.11)).cgColor
         }
     }
 

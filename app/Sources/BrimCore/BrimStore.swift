@@ -27,6 +27,7 @@ public final class BrimStore {
     public private(set) var actionError: String?
     public private(set) var actionMessage: String?
     public private(set) var history: HistoryQueryResult?
+    public private(set) var recentEvents: [ActivityEvent] = []
     public private(set) var schedules: [ScheduleRule] = []
     public private(set) var lowPowerStatus: LowPowerStatus?
     public private(set) var isPerformingAction = false
@@ -223,6 +224,11 @@ public final class BrimStore {
 
     // MARK: - Phase 2 actions
 
+    @discardableResult
+    public func chargeOnce(target: Int) async -> String? {
+        await perform { try await $0.chargeOnce(target: target) }
+    }
+
     public func chargeOnceToLimit() {
         guard canQuickTopUp else { return }
         isToppingUp = true
@@ -292,6 +298,11 @@ public final class BrimStore {
     }
 
     @discardableResult
+    public func setAllowDisplaySleep(_ enabled: Bool) async -> String? {
+        await perform { try await $0.setAllowDisplaySleep(enabled) }
+    }
+
+    @discardableResult
     public func setPreventSleepOnAdapterDisable(_ enabled: Bool) async -> String? {
         await perform { try await $0.setPreventSleepOnAdapterDisable(enabled) }
     }
@@ -313,6 +324,11 @@ public final class BrimStore {
     @discardableResult
     public func setLowPowerMode(scope: String = "all", enabled: Bool) async -> String? {
         await perform { try await $0.setLowPowerMode(scope: scope, enabled: enabled) }
+    }
+
+    @discardableResult
+    public func setPowerMode(scope: String = "all", mode: PowerMode) async -> String? {
+        await perform { try await $0.setPowerMode(scope: scope, mode: mode) }
     }
 
     @discardableResult
@@ -352,6 +368,12 @@ public final class BrimStore {
 
     public func loadHistory(range: HistoryRange = .twentyFourHours, maxPoints: Int = 360) async {
         history = await performLookingUp { try await $0.fetchHistory(range: range, maxPoints: maxPoints) }
+    }
+
+    public func loadRecentEvents(limit: Int = 50) async {
+        if let events = await performLookingUp({ try await $0.fetchRecentEvents(limit: limit) }) {
+            recentEvents = events
+        }
     }
 
     public func loadSchedules() async {
@@ -446,5 +468,8 @@ public final class BrimStore {
         guard currentGeneration == generation, sequence > lastAppliedRefresh else { return }
         lastAppliedRefresh = sequence
         snapshot = telemetry
+        if let mode = telemetry.state?.lowPowerMode {
+            lowPowerStatus = mode
+        }
     }
 }

@@ -2,6 +2,7 @@ package daemon
 
 import (
 	"errors"
+	"fmt"
 	"log/slog"
 	"math"
 	"time"
@@ -45,6 +46,11 @@ func (d *Daemon) updateHeatProtection() {
 	}
 	if active != d.heatProtectionActive {
 		d.heatProtectionActive = active
+		title := "Heat protection released"
+		if active {
+			title = "Heat protection activated"
+		}
+		d.activity.record("heat_protection", title, fmt.Sprintf("Battery temperature %.1f °C", temp))
 		d.hub.Publish(events.HeatProtectionChanged, events.HeatProtectionEvent{
 			Active: active, TemperatureC: temp, ThresholdC: threshold, Ts: time.Now().Unix(),
 		})
@@ -92,10 +98,25 @@ func (d *Daemon) restoreAutoDischarge() error {
 	return nil
 }
 
+// setManualDischargeActive records transitions for explicit adapter requests.
+// Callers hold loopMu. Scheduled discharge uses the same adapter controls.
+func (d *Daemon) setManualDischargeActive(active bool) {
+	if d.manualDischargeActive == active {
+		return
+	}
+	d.manualDischargeActive = active
+	title := "Manual discharge stopped"
+	if active {
+		title = "Manual discharge started"
+	}
+	d.activity.record("discharge", title, "")
+}
+
 func (d *Daemon) clearAutoDischarge() {
 	if d.autoDischargeActive {
 		d.autoDischargeActive = false
 		d.autoDischargeLimit = 0
+		d.activity.record("discharge", "Automatic discharge stopped", "")
 		d.publishStateChanged("auto_discharge.updated")
 	}
 }
@@ -180,6 +201,7 @@ func (d *Daemon) maintainProtections(caps compatibility.Capabilities, startAutoD
 			}
 			d.autoDischargeActive = true
 			d.autoDischargeLimit = upper
+			d.activity.record("discharge", "Automatic discharge started", fmt.Sprintf("Target %d%%", upper))
 			d.publishStateChanged("auto_discharge.updated")
 			return true, nil
 		}
@@ -239,6 +261,11 @@ func (d *Daemon) syncLowPowerMode() error {
 		d.lowPowerManualOverride = true
 	}
 	if action != lowpower.ActionNone {
+		title := "Automatic Low Power Mode turned off"
+		if action == lowpower.ActionEnabled {
+			title = "Automatic Low Power Mode enabled"
+		}
+		d.activity.record("power_mode", title, "")
 		d.publishStateChanged("low_power_mode.updated")
 	}
 	return err

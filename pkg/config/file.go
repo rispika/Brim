@@ -36,6 +36,7 @@ var (
 		DisableChargingPreSleep:      ptr.To(true),
 		PreventSleepOnAdapterDisable: ptr.To(false),
 		PreventSystemSleep:           ptr.To(false),
+		AllowDisplaySleep:            ptr.To(true),
 		AllowNonRootAccess:           ptr.To(false),
 		AdapterMode:                  ptr.To(false),
 		NoDrain:                      ptr.To(false),
@@ -129,6 +130,7 @@ type RawFileConfig struct {
 	PreventIdleSleep        *bool               `json:"preventIdleSleep,omitempty"`
 	DisableChargingPreSleep *bool               `json:"disableChargingPreSleep,omitempty"`
 	PreventSystemSleep      *bool               `json:"preventSystemSleep,omitempty"`
+	AllowDisplaySleep       *bool               `json:"allowDisplaySleep,omitempty"`
 	AllowNonRootAccess      *bool               `json:"allowNonRootAccess,omitempty"`
 	AdapterMode             *bool               `json:"adapterMode,omitempty"`
 	NoDrain                 *bool               `json:"noDrain,omitempty"`
@@ -168,6 +170,7 @@ func NewRawFileConfigFromConfig(c Config) (*RawFileConfig, error) {
 		PreventIdleSleep:             ptr.To(c.PreventIdleSleep()),
 		DisableChargingPreSleep:      ptr.To(c.DisableChargingPreSleep()),
 		PreventSystemSleep:           ptr.To(c.PreventSystemSleep()),
+		AllowDisplaySleep:            ptr.To(c.AllowDisplaySleep()),
 		PreventSleepOnAdapterDisable: ptr.To(c.PreventSleepOnAdapterDisable()),
 		AllowNonRootAccess:           ptr.To(c.AllowNonRootAccess()),
 		AdapterMode:                  ptr.To(c.AdapterMode()),
@@ -404,6 +407,21 @@ func (f *File) PreventSleepOnAdapterDisable() bool {
 	}
 
 	return *defaultFileConfig.PreventSleepOnAdapterDisable
+}
+
+func (f *File) AllowDisplaySleep() bool {
+	f.mu.RLock()
+	defer f.mu.RUnlock()
+	if f.c.AllowDisplaySleep != nil {
+		return *f.c.AllowDisplaySleep
+	}
+	return *defaultFileConfig.AllowDisplaySleep
+}
+
+func (f *File) SetAllowDisplaySleep(b bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.c.AllowDisplaySleep = &b
 }
 
 func (f *File) SetPreventSystemSleep(b bool) {
@@ -840,6 +858,7 @@ func (f *File) LogValue() slog.Value {
 		slog.Bool("preventIdleSleep", f.PreventIdleSleep()),
 		slog.Bool("disableChargingPreSleep", f.DisableChargingPreSleep()),
 		slog.Bool("preventSystemSleep", f.PreventSystemSleep()),
+		slog.Bool("allowDisplaySleep", f.AllowDisplaySleep()),
 		slog.Bool("preventSleepOnAdapterDisable", f.PreventSleepOnAdapterDisable()),
 		slog.Bool("allowNonRootAccess", f.AllowNonRootAccess()),
 		slog.String("controlMagsafeLed", string(f.ControlMagSafeLED())),

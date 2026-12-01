@@ -2,6 +2,7 @@ package daemon
 
 import (
 	"errors"
+	"net/http"
 	"testing"
 	"time"
 
@@ -262,7 +263,7 @@ func TestSystemHasPoweredOnRunsTheLoopAtOnceWithPreventSystemSleep(t *testing.T)
 		t.Fatal("charging must start immediately after wake below the lower limit")
 	}
 	if !f.asserts.holdsSleepOnAC() {
-		t.Fatal("the dark-wake assertion must be held while charging")
+		t.Fatal("the idle-sleep assertion must be held while charging")
 	}
 	started := time.Now()
 	f.d.loopDelay.Wait()
@@ -324,7 +325,7 @@ func TestPreventSystemSleepHoldsAssertionWhileCharging(t *testing.T) {
 		t.Fatal("maintain loop failed")
 	}
 	if !f.smc.chargingEnabled(t) || !f.asserts.holdsSleepOnAC() {
-		t.Fatal("charging below the lower limit must hold the dark-wake assertion")
+		t.Fatal("charging below the lower limit must hold the idle-sleep assertion")
 	}
 
 	f.smc.setCharge(t, 85)
@@ -332,7 +333,7 @@ func TestPreventSystemSleepHoldsAssertionWhileCharging(t *testing.T) {
 		t.Fatal("maintain loop failed")
 	}
 	if f.smc.chargingEnabled(t) || f.asserts.holdsSleepOnAC() {
-		t.Fatal("stopping at the limit must release the dark-wake assertion")
+		t.Fatal("stopping at the limit must release the idle-sleep assertion")
 	}
 }
 
@@ -348,7 +349,7 @@ func TestDisablingTheLimitReleasesAssertion(t *testing.T) {
 		t.Fatal("maintain loop failed")
 	}
 	if f.asserts.holdsSleepOnAC() {
-		t.Fatal("a disabled limit must release the dark-wake assertion")
+		t.Fatal("a disabled limit must release the idle-sleep assertion")
 	}
 	if !f.smc.chargingEnabled(t) {
 		t.Fatal("a disabled limit must let the battery charge")
@@ -369,7 +370,7 @@ func TestWithoutPreventSystemSleepNoAssertionIsTaken(t *testing.T) {
 
 func TestShutdownReleasesAssertions(t *testing.T) {
 	f := newSleepHookFixture(t, withCharge(70), withCharging(false))
-	if err := f.asserts.PreventSleepOnAC(); err != nil {
+	if err := f.asserts.PreventSleepOnAC(true); err != nil {
 		t.Fatal(err)
 	}
 	if err := f.asserts.PreventCalibrationSleep(); err != nil {
@@ -383,4 +384,24 @@ func TestShutdownReleasesAssertions(t *testing.T) {
 		t.Fatal("shutdown must release every power assertion")
 	}
 	_ = compatibility.FeatureSleepHooks
+}
+
+func TestDisplaySleepPolicyUpdatesChargingAssertion(t *testing.T) {
+	f := newFixture(t, firmwareLegacy, withFileConfig(), withCharge(70), withCharging(false))
+	f.file.SetUpperLimit(80)
+	f.file.SetLowerLimit(75)
+	f.file.SetPreventSystemSleep(true)
+	if !f.d.maintainLoopForced() || !f.asserts.holdsSleepOnAC() || !f.asserts.allowDisplaySleep {
+		t.Fatal("maintained charging should allow display sleep by default")
+	}
+
+	f.mustServe(http.MethodPut, "/allow-display-sleep", "null", http.StatusBadRequest)
+	f.mustServe(http.MethodPut, "/allow-display-sleep", "false", http.StatusCreated)
+	if !f.asserts.holdsSleepOnAC() || f.asserts.allowDisplaySleep || f.reloadFile().AllowDisplaySleep() {
+		t.Fatal("display sleep policy was not applied and persisted")
+	}
+	f.mustServe(http.MethodPut, "/allow-display-sleep", "true", http.StatusCreated)
+	if !f.asserts.holdsSleepOnAC() || !f.asserts.allowDisplaySleep || !f.reloadFile().AllowDisplaySleep() {
+		t.Fatal("display sleep policy was not restored and persisted")
+	}
 }

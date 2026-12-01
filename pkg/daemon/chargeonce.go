@@ -252,6 +252,16 @@ func (d *Daemon) completeChargeOnce() bool {
 }
 
 func (d *Daemon) publishChargeOnceEvent(action string, target int, message string) {
+	var title string
+	switch action {
+	case chargeOnceActionStart:
+		title = "One-time charge started"
+	case chargeOnceActionCancel:
+		title = "One-time charge cancelled"
+	case chargeOnceActionComplete:
+		title = "One-time charge completed"
+	}
+	d.activity.record("top_up", title, message)
 	d.hub.Publish(events.ChargeOnceAction, events.ChargeOnceActionEvent{
 		Action:  action,
 		Target:  target,

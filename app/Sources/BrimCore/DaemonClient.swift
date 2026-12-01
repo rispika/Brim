@@ -33,6 +33,10 @@ public struct DaemonClient: Sendable {
         try await mutate(method: "POST", resource: "/charge-once/limit")
     }
 
+    public func chargeOnce(target: Int) async throws -> String {
+        try await mutate(method: "POST", resource: "/charge-once/target", body: encode(["target": target]))
+    }
+
     public func cancelChargeOnce() async throws -> String {
         try await mutate(method: "POST", resource: "/charge-once/cancel")
     }
@@ -80,6 +84,10 @@ public struct DaemonClient: Sendable {
         try await mutate(method: "PUT", resource: "/prevent-system-sleep", body: encode(enabled))
     }
 
+    public func setAllowDisplaySleep(_ enabled: Bool) async throws -> String {
+        try await mutate(method: "PUT", resource: "/allow-display-sleep", body: encode(enabled))
+    }
+
     public func setPreventSleepOnAdapterDisable(_ enabled: Bool) async throws -> String {
         try await mutate(method: "PUT", resource: "/prevent-sleep-on-adapter-disable", body: encode(enabled))
     }
@@ -99,6 +107,11 @@ public struct DaemonClient: Sendable {
 
     public func setLowPowerMode(scope: String = "all", enabled: Bool) async throws -> String {
         let body = LowPowerModeRequest(scope: scope, enabled: enabled)
+        return try await mutate(method: "PUT", resource: "/low-power-mode", body: encode(body))
+    }
+
+    public func setPowerMode(scope: String = "all", mode: PowerMode) async throws -> String {
+        let body = PowerModeRequest(scope: scope, mode: mode)
         return try await mutate(method: "PUT", resource: "/low-power-mode", body: encode(body))
     }
 
@@ -144,6 +157,11 @@ public struct DaemonClient: Sendable {
         }
         let data = try await socket.request(method: "GET", resource: resource, body: nil)
         return try decode(HistoryQueryResult.self, from: data)
+    }
+
+    public func fetchRecentEvents(limit: Int = 50) async throws -> [ActivityEvent] {
+        let data = try await socket.request(method: "GET", resource: "/events/recent?limit=\(limit)", body: nil)
+        return try decode([ActivityEvent].self, from: data)
     }
 
     public func fetchSchedules() async throws -> [ScheduleRule] {
@@ -208,6 +226,11 @@ private struct AutoDischargeRequest: Encodable {
 private struct LowPowerModeRequest: Encodable {
     let scope: String
     let enabled: Bool
+}
+
+private struct PowerModeRequest: Encodable {
+    let scope: String
+    let mode: PowerMode
 }
 
 private struct LowPowerAutoRequest: Encodable {

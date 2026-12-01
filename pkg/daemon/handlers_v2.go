@@ -178,15 +178,16 @@ func (d *Daemon) getLowPowerMode(w http.ResponseWriter, _ *http.Request) {
 
 func (d *Daemon) setLowPowerMode(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		Scope   string `json:"scope"`
-		Enabled *bool  `json:"enabled"`
+		Scope   string  `json:"scope"`
+		Enabled *bool   `json:"enabled"`
+		Mode    *string `json:"mode"`
 	}
 	if err := decodeJSON(r, &req); err != nil {
 		d.fail(w, http.StatusBadRequest, err)
 		return
 	}
-	if req.Enabled == nil {
-		d.fail(w, http.StatusBadRequest, errors.New("enabled is required"))
+	if (req.Enabled == nil) == (req.Mode == nil) {
+		d.fail(w, http.StatusBadRequest, errors.New("provide exactly one of enabled or mode"))
 		return
 	}
 	if req.Scope == "" {
@@ -197,10 +198,23 @@ func (d *Daemon) setLowPowerMode(w http.ResponseWriter, r *http.Request) {
 		d.fail(w, http.StatusBadRequest, err)
 		return
 	}
-	if err := d.applyLowPowerMode(scope, *req.Enabled); err != nil {
+	if req.Mode != nil {
+		mode, parseErr := lowpower.ParsePowerMode(*req.Mode)
+		if parseErr != nil {
+			d.fail(w, http.StatusBadRequest, parseErr)
+			return
+		}
+		err = d.applyPowerMode(scope, mode)
+	} else {
+		err = d.applyLowPowerMode(scope, *req.Enabled)
+	}
+	if err != nil {
 		status := http.StatusInternalServerError
-		if errors.Is(err, errLowPowerUnsupported) {
+		switch {
+		case errors.Is(err, errLowPowerUnsupported), errors.Is(err, lowpower.ErrHighPowerUnsupported):
 			status = http.StatusConflict
+		case errors.Is(err, errDaemonStopping):
+			status = http.StatusServiceUnavailable
 		}
 		d.fail(w, status, err)
 		return
@@ -209,6 +223,14 @@ func (d *Daemon) setLowPowerMode(w http.ResponseWriter, r *http.Request) {
 }
 
 func (d *Daemon) applyLowPowerMode(scope lowpower.Scope, enabled bool) error {
+	mode := lowpower.ModeAutomatic
+	if enabled {
+		mode = lowpower.ModeLow
+	}
+	return d.applyPowerMode(scope, mode)
+}
+
+func (d *Daemon) applyPowerMode(scope lowpower.Scope, mode lowpower.PowerMode) error {
 	d.loopMu.Lock()
 	defer d.loopMu.Unlock()
 	if d.chargeControlStopped {
@@ -224,7 +246,14 @@ func (d *Daemon) applyLowPowerMode(scope lowpower.Scope, enabled bool) error {
 	if !status.Supported {
 		return errLowPowerUnsupported
 	}
-	if err := d.lowPower.Set(scope, enabled); err != nil {
+	if controller, ok := d.lowPower.(lowpower.PowerModeController); ok {
+		err = controller.SetMode(scope, mode)
+	} else if mode == lowpower.ModeHigh {
+		return lowpower.ErrHighPowerUnsupported
+	} else {
+		err = d.lowPower.Set(scope, mode == lowpower.ModeLow)
+	}
+	if err != nil {
 		return err
 	}
 	if scope != lowpower.ScopeAC && d.lowPowerTracker != nil {
@@ -234,6 +263,7 @@ func (d *Daemon) applyLowPowerMode(scope lowpower.Scope, enabled bool) error {
 		desired, err := d.automaticLowPowerDesired()
 		d.lowPowerManualOverride = desired || err != nil
 	}
+	d.activity.record("power_mode", "Power mode set", fmt.Sprintf("%s for %s power", mode, scope))
 	d.publishStateChanged("low_power_mode.updated")
 	return nil
 }

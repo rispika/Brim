@@ -202,6 +202,7 @@ func (d *Daemon) startCalibration(threshold, holdMinutes int) error {
 		return fmt.Errorf("prevent sleep during calibration: %w", err)
 	}
 
+	d.activity.record("calibration", "Calibration started", fmt.Sprintf("Discharging to %d%%", threshold))
 	d.hub.Publish(events.CalibrationAction, events.CalibrationActionEvent{
 		Action:  string(calibration.ActionStart),
 		Message: fmt.Sprintf("Start calibration: discharging to %d%%", threshold),
@@ -376,7 +377,7 @@ func (d *Daemon) applyCalibrationWithinLoop(charge int) bool {
 
 	// Broadcast phase change if any
 	if st.Phase != prevPhase {
-		d.hub.Publish(events.CalibrationPhase, events.CalibrationPhaseEvent{
+		event := events.CalibrationPhaseEvent{
 			From: string(prevPhase),
 			To:   string(st.Phase),
 			Message: func() string {
@@ -392,13 +393,20 @@ func (d *Daemon) applyCalibrationWithinLoop(charge int) bool {
 					return fmt.Sprintf("Discharging to restore limits to %d%%", st.SnapshotUpperLimit)
 				case calibration.PhaseRestore:
 					return fmt.Sprintf("Calibration completed in %s", formatDuration(time.Since(st.StartedAt)))
-				case calibration.PhaseError:
-					return st.LastError
 				}
 				return ""
 			}(),
 			Ts: time.Now().Unix(),
-		})
+		}
+		title := "Calibration phase changed"
+		switch st.Phase {
+		case calibration.PhaseError:
+			title = "Calibration failed"
+		case calibration.PhaseIdle:
+			title = "Calibration finished"
+		}
+		d.activity.record("calibration", title, event.Message)
+		d.hub.Publish(events.CalibrationPhase, event)
 
 		slog.Debug("new event", "event", events.CalibrationPhase)
 	}
@@ -484,11 +492,15 @@ func (d *Daemon) cancelCalibration() error {
 	if adapterErr != nil {
 		slog.Error("failed to restore adapter while canceling calibration", "error", adapterErr)
 		st.LastError = adapterErr.Error()
+		if st.Phase != calibration.PhaseError {
+			d.activity.record("calibration", "Calibration failed", st.LastError)
+		}
 		st.Phase = calibration.PhaseError
 		d.persistCalibrationState()
 		return fmt.Errorf("failed to restore adapter while canceling calibration: %w", adapterErr)
 	}
 
+	d.activity.record("calibration", "Calibration cancelled", fmt.Sprintf("Stopped during %s", st.Phase))
 	d.hub.Publish(events.CalibrationAction, events.CalibrationActionEvent{
 		Action:  string(calibration.ActionCancel),
 		Message: fmt.Sprintf("Calibration canceled at phase %s and restored to previous state", st.Phase),
@@ -525,11 +537,15 @@ func (d *Daemon) cancelCalibrationNoRestoreNoError() {
 	if adapterErr != nil {
 		slog.Error("failed to restore adapter while canceling calibration", "error", adapterErr)
 		st.LastError = adapterErr.Error()
+		if st.Phase != calibration.PhaseError {
+			d.activity.record("calibration", "Calibration failed", st.LastError)
+		}
 		st.Phase = calibration.PhaseError
 		d.persistCalibrationState()
 		return
 	}
 
+	d.activity.record("calibration", "Calibration cancelled", fmt.Sprintf("Stopped during %s", st.Phase))
 	d.hub.Publish(events.CalibrationAction, events.CalibrationActionEvent{
 		Action:  string(calibration.ActionCancel),
 		Message: fmt.Sprintf("Calibration cancelled because at phase %s", st.Phase),
@@ -620,6 +636,7 @@ func (d *Daemon) notifyScheduleUpcoming(data any) {
 
 func (d *Daemon) notifyScheduleError(data any) {
 	err := data.(error)
+	d.activity.record("schedule", "Scheduled calibration failed", err.Error())
 	d.hub.Publish(events.CalibrationAction, events.CalibrationActionEvent{
 		Action:  string(calibration.ActionScheduleError),
 		Message: err.Error(),

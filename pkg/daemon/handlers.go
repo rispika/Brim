@@ -108,6 +108,9 @@ func (d *Daemon) applyLimit(l int) (string, int, error) {
 		return "", http.StatusInternalServerError, err
 	}
 	d.reportSupersededChargeOnce(superseded, fmt.Sprintf("charge limit set to %d%%", l))
+	if l != previousLimit {
+		d.activity.record("limit", "Charge limit changed", fmt.Sprintf("%d%% to %d%%", previousLimit, l))
+	}
 
 	slog.Info(fmt.Sprintf("set charging limit to %d", l))
 
@@ -236,6 +239,7 @@ func (d *Daemon) setDisableFor(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	d.reportSupersededChargeOnce(superseded, "charge limit temporarily disabled")
+	d.activity.record("limit", "Charge limit temporarily disabled", fmt.Sprintf("Restores to %d%% at %s", prevLimit, until.Format(time.RFC3339)))
 
 	slog.Info("disabled batt temporarily",
 		"until", until.Format(time.DateTime),
@@ -287,6 +291,37 @@ func (d *Daemon) setDisableChargingPreSleep(w http.ResponseWriter, r *http.Reque
 
 func (d *Daemon) setPreventSystemSleep(w http.ResponseWriter, r *http.Request) {
 	d.setBoolSetting(w, r, compatibility.FeatureSleepHooks, "prevent system sleep", d.conf.SetPreventSystemSleep)
+}
+
+func (d *Daemon) setAllowDisplaySleep(w http.ResponseWriter, r *http.Request) {
+	var enabled *bool
+	if err := decodeJSON(r, &enabled); err != nil {
+		d.fail(w, http.StatusBadRequest, err)
+		return
+	}
+	if enabled == nil {
+		d.fail(w, http.StatusBadRequest, errors.New("expected a boolean"))
+		return
+	}
+
+	d.transitionMu.Lock()
+	defer d.transitionMu.Unlock()
+	if d.chargeControlStopped {
+		d.fail(w, http.StatusServiceUnavailable, errDaemonStopping)
+		return
+	}
+	previous := d.conf.AllowDisplaySleep()
+	d.conf.SetAllowDisplaySleep(*enabled)
+	if err := d.conf.Save(); err != nil {
+		d.conf.SetAllowDisplaySleep(previous)
+		d.fail(w, http.StatusInternalServerError, err)
+		return
+	}
+	if d.conf.PreventSystemSleep() {
+		d.maintainLoopForced()
+	}
+	d.publishStateChanged(stateChangedSleepConfig)
+	writeJSON(w, http.StatusCreated, "ok")
 }
 
 func (d *Daemon) setPreventSleepOnAdapterDisable(w http.ResponseWriter, r *http.Request) {
@@ -427,6 +462,7 @@ func (d *Daemon) applyAdapter(enable bool, duration time.Duration, target *int) 
 		if err := d.enableAdapter(); err != nil {
 			return "", http.StatusInternalServerError, err
 		}
+		d.setManualDischargeActive(false)
 	}
 	previousUntil, previousTarget := conf.AdapterDisableUntil(), conf.AdapterDisableTarget()
 	var until time.Time
@@ -465,6 +501,9 @@ func (d *Daemon) applyAdapter(enable bool, duration time.Duration, target *int) 
 	}
 
 	d.clearAutoDischarge()
+	if !enable {
+		d.setManualDischargeActive(true)
+	}
 	if err := d.syncLowPowerMode(); err != nil {
 		slog.Error("failed to sync automatic Low Power Mode after changing the adapter", "error", err)
 	}
@@ -937,20 +976,35 @@ func (d *Daemon) getEventStream(w http.ResponseWriter, r *http.Request) {
 
 // ===== One-Time Charge Handlers =====
 
-func (d *Daemon) postChargeOnceToLimit(w http.ResponseWriter, r *http.Request) {
-	d.startChargeOnceRequest(w, r, false)
+func (d *Daemon) postChargeOnceToLimit(w http.ResponseWriter, _ *http.Request) {
+	d.startChargeOnceRequest(w, false, nil)
 }
 
-func (d *Daemon) postChargeOnceToFull(w http.ResponseWriter, r *http.Request) {
-	d.startChargeOnceRequest(w, r, true)
+func (d *Daemon) postChargeOnceToFull(w http.ResponseWriter, _ *http.Request) {
+	d.startChargeOnceRequest(w, true, nil)
 }
 
-func (d *Daemon) startChargeOnceRequest(w http.ResponseWriter, r *http.Request, full bool) {
+func (d *Daemon) postChargeOnceToTarget(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Target *int `json:"target"`
+	}
+	if err := decodeJSON(r, &req); err != nil {
+		d.fail(w, http.StatusBadRequest, err)
+		return
+	}
+	if req.Target == nil {
+		d.fail(w, http.StatusBadRequest, errors.New("target is required"))
+		return
+	}
+	d.startChargeOnceRequest(w, false, req.Target)
+}
+
+func (d *Daemon) startChargeOnceRequest(w http.ResponseWriter, full bool, customTarget *int) {
 	if !d.requireCapability(w, compatibility.FeatureChargingControl) {
 		return
 	}
 
-	message, status, err := d.applyChargeOnce(full)
+	message, status, err := d.applyChargeOnce(full, customTarget)
 	if err != nil {
 		d.fail(w, status, err)
 		return
@@ -958,7 +1012,7 @@ func (d *Daemon) startChargeOnceRequest(w http.ResponseWriter, r *http.Request, 
 	writeJSON(w, status, message)
 }
 
-func (d *Daemon) applyChargeOnce(full bool) (string, int, error) {
+func (d *Daemon) applyChargeOnce(full bool, customTarget *int) (string, int, error) {
 	d.transitionMu.Lock()
 	defer d.transitionMu.Unlock()
 
@@ -986,9 +1040,23 @@ func (d *Daemon) applyChargeOnce(full bool) (string, int, error) {
 	if err != nil {
 		return "", http.StatusBadRequest, err
 	}
+	if customTarget != nil {
+		minimum := max(conf.UpperLimit()+1, 11)
+		if *customTarget < minimum || *customTarget > 100 {
+			err := fmt.Errorf("target must be between %d and 100", minimum)
+			return "", http.StatusBadRequest, err
+		}
+		target = *customTarget
+	}
 	mode := d.getCapabilities().ChargeControlMode
-	if !full && mode == compatibility.ChargeControlNative {
-		return "", http.StatusConflict, ErrNativeChargeNow
+	if mode == compatibility.ChargeControlNative {
+		if customTarget != nil && target < 100 {
+			err := errors.New("a one-time charge below 100% is not available in native charge control mode")
+			return "", http.StatusConflict, err
+		}
+		if customTarget == nil && !full {
+			return "", http.StatusConflict, ErrNativeChargeNow
+		}
 	}
 
 	charge, err := d.smc.GetBatteryCharge()

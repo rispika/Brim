@@ -463,6 +463,7 @@ type fakeAssertions struct {
 	foreign            []SleepAssertion
 	foreignErr         error
 	onAC               bool
+	allowDisplaySleep  bool
 	calibration        bool
 	preventOnAC        int
 	allowOnAC          int
@@ -471,7 +472,7 @@ type fakeAssertions struct {
 	err                error
 }
 
-func (f *fakeAssertions) PreventSleepOnAC() error {
+func (f *fakeAssertions) PreventSleepOnAC(allowDisplaySleep bool) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.err != nil {
@@ -479,6 +480,7 @@ func (f *fakeAssertions) PreventSleepOnAC() error {
 	}
 	f.preventOnAC++
 	f.onAC = true
+	f.allowDisplaySleep = allowDisplaySleep
 	return nil
 }
 
@@ -755,6 +757,7 @@ type memConfigState struct {
 	preventIdleSleep             bool
 	disableChargingPreSleep      bool
 	preventSystemSleep           bool
+	allowDisplaySleep            bool
 	preventSleepOnAdapterDisable bool
 	allowNonRootAccess           bool
 	adapterMode                  bool
@@ -793,6 +796,7 @@ var _ config.Config = (*memConfig)(nil)
 func newMemConfig() *memConfig {
 	return &memConfig{memConfigState: memConfigState{
 		upper:                     80,
+		allowDisplaySleep:         true,
 		lower:                     78,
 		magSafe:                   config.ControlMagSafeModeDisabled,
 		calibrationThreshold:      15,
@@ -838,6 +842,12 @@ func (m *memConfig) DisableChargingPreSleep() bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return m.disableChargingPreSleep
+}
+
+func (m *memConfig) AllowDisplaySleep() bool { return m.snapshot().allowDisplaySleep }
+
+func (m *memConfig) SetAllowDisplaySleep(v bool) {
+	m.set(func(s *memConfigState) { s.allowDisplaySleep = v })
 }
 
 func (m *memConfig) PreventSystemSleep() bool {

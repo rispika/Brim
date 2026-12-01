@@ -53,9 +53,9 @@ type SleepSetting interface {
 // SleepAssertions are the process-scoped IOPM power assertions the daemon
 // takes. macOS drops them when the process exits.
 type SleepAssertions interface {
-	// PreventSleepOnAC keeps the system in dark wake while charging on AC.
-	// Taking it twice is a no-op.
-	PreventSleepOnAC() error
+	// PreventSleepOnAC prevents idle system sleep during maintained charging.
+	// Taking it twice with the same display policy is a no-op.
+	PreventSleepOnAC(allowDisplaySleep bool) error
 	// AllowSleepOnAC releases PreventSleepOnAC. Releasing twice is a no-op.
 	AllowSleepOnAC() error
 	// PreventCalibrationSleep prevents idle sleep on battery and AC while a

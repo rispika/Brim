@@ -26,6 +26,7 @@ public struct DaemonConfig: Codable, Sendable {
     public let preventIdleSleep: Bool?
     public let disableChargingPreSleep: Bool?
     public let preventSystemSleep: Bool?
+    public let allowDisplaySleep: Bool?
     public let preventSleepOnAdapterDisable: Bool?
     public let allowNonRootAccess: Bool?
     public let adapterMode: Bool?
@@ -48,20 +49,54 @@ public struct DaemonConfig: Codable, Sendable {
     public let lowPowerModeOnBattery: Bool?
 }
 
+public enum PowerMode: String, Codable, Sendable, CaseIterable {
+    case low, automatic, high, unknown
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        self = Self(rawValue: try container.decode(String.self)) ?? .unknown
+    }
+}
+
 public struct LowPowerStatus: Codable, Sendable {
     public let supported: Bool
     public let backendKey: String?
     public let batteryActive: Bool
     public let acActive: Bool
     public let active: Bool
+    public let supportsHighPower: Bool?
+    public let currentMode: PowerMode?
+    public let batteryMode: PowerMode?
+    public let acMode: PowerMode?
 
     public init(supported: Bool, backendKey: String? = nil, batteryActive: Bool = false,
-                acActive: Bool = false, active: Bool = false) {
+                acActive: Bool = false, active: Bool = false, supportsHighPower: Bool? = nil,
+                currentMode: PowerMode? = nil, batteryMode: PowerMode? = nil, acMode: PowerMode? = nil) {
         self.supported = supported
         self.backendKey = backendKey
         self.batteryActive = batteryActive
         self.acActive = acActive
         self.active = active
+        self.supportsHighPower = supportsHighPower
+        self.currentMode = currentMode
+        self.batteryMode = batteryMode
+        self.acMode = acMode
+    }
+}
+
+public struct ActivityEvent: Codable, Sendable, Identifiable, Equatable {
+    public let id: String
+    public let ts: Int64
+    public let category: String
+    public let title: String
+    public let detail: String?
+
+    public init(id: String, ts: Int64, category: String, title: String, detail: String? = nil) {
+        self.id = id
+        self.ts = ts
+        self.category = category
+        self.title = title
+        self.detail = detail
     }
 }
 

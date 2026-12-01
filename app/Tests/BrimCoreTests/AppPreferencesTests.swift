@@ -26,6 +26,11 @@ struct AppPreferencesTests {
         #expect(prefs.showPowerFlowInPopover == true)
         #expect(prefs.showEnergySectionInPopover == true)
         #expect(prefs.showMetricsFooterInPopover == true)
+        #expect(!prefs.showDockIcon)
+        #expect(!prefs.hideMenuBarIcon)
+        #expect(!prefs.compactPopoverMode)
+        #expect(prefs.showPowerModeInPopover)
+        #expect(prefs.popoverWidgetOrder == [.powerFlow, .powerMode, .energyConsumers, .specifications])
         #expect(prefs.notifications == NotificationPreferences())
         #expect(prefs.onboardingCompleted == false)
     }
@@ -55,6 +60,11 @@ struct AppPreferencesTests {
         first.showPowerFlowInPopover = false
         first.showEnergySectionInPopover = false
         first.showMetricsFooterInPopover = false
+        first.showDockIcon = true
+        first.hideMenuBarIcon = true
+        first.compactPopoverMode = true
+        first.showPowerModeInPopover = false
+        first.popoverWidgetOrder = [.powerMode, .energyConsumers, .specifications, .powerFlow]
         first.notifications = NotificationPreferences(
             enabled: false, onTopUpComplete: false, onHeatProtection: true,
             onCalibration: false, onSchedule: true, onDaemonDisconnect: false)
@@ -68,6 +78,11 @@ struct AppPreferencesTests {
         #expect(second.showPowerFlowInPopover == false)
         #expect(second.showEnergySectionInPopover == false)
         #expect(second.showMetricsFooterInPopover == false)
+        #expect(second.showDockIcon)
+        #expect(second.hideMenuBarIcon)
+        #expect(second.compactPopoverMode)
+        #expect(!second.showPowerModeInPopover)
+        #expect(second.popoverWidgetOrder == first.popoverWidgetOrder)
         #expect(second.notifications == first.notifications)
         #expect(second.onboardingCompleted == true)
     }
@@ -82,7 +97,7 @@ struct AppPreferencesTests {
         for key in AppPreferenceKey.allCases {
             #expect(key.rawValue.hasPrefix(AppPreferences.keyPrefix))
         }
-        #expect(AppPreferenceKey.allCases.count == 9)
+        #expect(AppPreferenceKey.allCases.count == 14)
     }
 
     // MARK: Reset
@@ -97,6 +112,11 @@ struct AppPreferencesTests {
         prefs.language = .english
         prefs.preferHardwareCharge = true
         prefs.showPowerFlowInPopover = false
+        prefs.showDockIcon = true
+        prefs.hideMenuBarIcon = true
+        prefs.compactPopoverMode = true
+        prefs.showPowerModeInPopover = false
+        prefs.popoverWidgetOrder = [.powerMode, .energyConsumers, .specifications, .powerFlow]
         prefs.notifications.enabled = false
         prefs.onboardingCompleted = true
 
@@ -109,6 +129,11 @@ struct AppPreferencesTests {
         #expect(prefs.showPowerFlowInPopover == true)
         #expect(prefs.showEnergySectionInPopover == true)
         #expect(prefs.showMetricsFooterInPopover == true)
+        #expect(!prefs.showDockIcon)
+        #expect(!prefs.hideMenuBarIcon)
+        #expect(!prefs.compactPopoverMode)
+        #expect(prefs.showPowerModeInPopover)
+        #expect(prefs.popoverWidgetOrder == [.powerFlow, .powerMode, .energyConsumers, .specifications])
         #expect(prefs.notifications == NotificationPreferences())
         #expect(prefs.onboardingCompleted == false)
 
@@ -142,6 +167,11 @@ struct AppPreferencesTests {
         #expect(prefs.language == .system)
         #expect(prefs.preferHardwareCharge == false)
         #expect(prefs.showPowerFlowInPopover == true)
+        #expect(!prefs.showDockIcon)
+        #expect(!prefs.hideMenuBarIcon)
+        #expect(!prefs.compactPopoverMode)
+        #expect(prefs.showPowerModeInPopover)
+        #expect(prefs.popoverWidgetOrder == [.powerFlow, .powerMode, .energyConsumers, .specifications])
         #expect(prefs.notifications == NotificationPreferences())
         #expect(prefs.onboardingCompleted == false)
     }

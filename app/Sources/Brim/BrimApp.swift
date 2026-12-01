@@ -1,5 +1,6 @@
 import AppKit
 import BrimCore
+import Observation
 
 @main
 enum BrimApp {
@@ -16,15 +17,104 @@ enum BrimApp {
 @MainActor
 private final class BrimAppDelegate: NSObject, NSApplicationDelegate {
     private let store = BrimStore()
-    private var menuBar: MenuBarController?
+    private let preferences = AppPreferences()
+    private let notificationService = NotificationService()
+    private let hotkeyService = GlobalHotkeyService()
+    private let loginItemService = LoginItemService()
+    private lazy var windowCoordinator = WindowCoordinator(
+        store: store, preferences: preferences, loginItemService: loginItemService,
+        notificationService: notificationService, hotkeyService: hotkeyService
+    )
+    private var menuBarController: MenuBarController?
+    private var lastConnection: DaemonConnectionState?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        menuBar = MenuBarController(store: store)
+        menuBarController = MenuBarController(store: store, preferences: preferences, windows: windowCoordinator)
+        observeLanguage()
+        observeConnection()
+        store.onDaemonEvent = { [weak self] event in
+            guard let self else { return }
+            notificationService.handleEvent(event, preferences: preferences)
+        }
+        hotkeyService.registerAll { [weak self] action in self?.handleHotkey(action) }
+        loginItemService.refresh()
+        Task { [notificationService] in await notificationService.refreshAuthorizationStatus() }
         store.start()
+
+        if !preferences.onboardingCompleted, ProcessInfo.processInfo.environment["BRIM_SKIP_ONBOARDING"] != "1" {
+            windowCoordinator.showOnboarding()
+        }
     }
 
     func applicationWillTerminate(_ notification: Notification) {
-        menuBar?.closePanel()
+        menuBarController?.shutdown()
+        menuBarController = nil
+        hotkeyService.unregisterAll()
+        store.onDaemonEvent = nil
         store.stop()
+    }
+
+    private func observeConnection() {
+        guard menuBarController != nil else { return }
+        let connection = withObservationTracking {
+            store.connection
+        } onChange: { [weak self] in
+            Task { @MainActor in self?.observeConnection() }
+        }
+        guard connection != lastConnection else { return }
+        lastConnection = connection
+        notificationService.handleConnectionChange(connection, preferences: preferences)
+    }
+
+    private func observeLanguage() {
+        guard menuBarController != nil else { return }
+        let strings = withObservationTracking {
+            preferences.strings
+        } onChange: { [weak self] in
+            Task { @MainActor in self?.observeLanguage() }
+        }
+        installMainMenu(strings)
+        windowCoordinator.updateTitles()
+    }
+
+    private func installMainMenu(_ strings: BrimL10n) {
+        let mainMenu = NSMenu()
+        let appMenu = NSMenu(title: strings.app.name)
+        let settings = appMenu.addItem(withTitle: strings.settingsTitle + "…",
+                                       action: #selector(openSettings), keyEquivalent: ",")
+        settings.target = self
+        appMenu.addItem(.separator())
+        appMenu.addItem(withTitle: strings.app.quit, action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+
+        let editMenu = NSMenu(title: strings.t("Edit", "编辑"))
+        editMenu.addItem(withTitle: strings.t("Cut", "剪切"), action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+        editMenu.addItem(withTitle: strings.t("Copy", "复制"), action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        editMenu.addItem(withTitle: strings.t("Paste", "粘贴"), action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        editMenu.addItem(withTitle: strings.t("Select All", "全选"), action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+
+        let windowMenu = NSMenu(title: strings.t("Window", "窗口"))
+        windowMenu.addItem(withTitle: strings.actions.close,
+                           action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+
+        for submenu in [appMenu, editMenu, windowMenu] {
+            let item = NSMenuItem(title: submenu.title, action: nil, keyEquivalent: "")
+            item.submenu = submenu
+            mainMenu.addItem(item)
+        }
+        NSApp.mainMenu = mainMenu
+        NSApp.windowsMenu = windowMenu
+    }
+
+    @objc private func openSettings() {
+        windowCoordinator.showSettings()
+    }
+
+    private func handleHotkey(_ action: GlobalHotkeyAction) {
+        switch action {
+        case .togglePopover: menuBarController?.togglePanel()
+        case .toggleTopUp: menuBarController?.toggleTopUp()
+        case .toggleDischarge: menuBarController?.toggleDischarge()
+        case .openDashboard: windowCoordinator.showDashboard()
+        }
     }
 }

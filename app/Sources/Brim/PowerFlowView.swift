@@ -5,6 +5,7 @@ struct PowerFlowView: View {
     let power: PowerTelemetry?
     let state: TelemetryState?
     let panelState: PanelState
+    let strings: BrimL10n
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var acPower: Double? { power?.calculations.acPower }
@@ -13,23 +14,16 @@ struct PowerFlowView: View {
     private var batteryFlow: Bool { abs(batteryPower ?? 0) >= 0.5 }
     private var hasActiveFlow: Bool { acFlow || batteryFlow }
     private var discharging: Bool { (batteryPower ?? 0) < 0 }
-    private var supplyWarning: Bool {
-        state?.pluggedIn == true && state?.adapterEnabled != false
-            && power?.adapter.externalConnected == true
-            && (acPower ?? 0) < 0.5
-            && (discharging || state?.statusMode == .discharging || state?.statusMode == .autoDischarging)
-    }
-
     var body: some View {
         VStack(alignment: .leading, spacing: 7) {
-            Text("Power Flow")
+            Text(strings.dashboard.powerFlow)
                 .font(.system(size: 12, weight: .semibold))
             HStack(alignment: .top, spacing: 0) {
-                node("Adapter", symbol: "powerplug", watts: watts(acPower), subtitle: adapterDetail,
-                     color: acFlow ? .cyan : .secondary, warning: supplyWarning)
-                node("System", symbol: "laptopcomputer", watts: watts(power?.calculations.systemPower),
+                node(strings.t("Adapter", "适配器"), symbol: "powerplug", watts: watts(acPower), subtitle: adapterDetail,
+                     color: acFlow ? .cyan : .secondary, warning: power?.hasSupplyWarning(state: state) == true)
+                node(strings.dashboard.systemPower, symbol: "laptopcomputer", watts: watts(power?.calculations.systemPower),
                      subtitle: nil, color: .secondary)
-                node("Battery", symbol: "battery.75percent", watts: batteryWatts, subtitle: nil,
+                node(strings.dashboard.batteryPower, symbol: "battery.75percent", watts: batteryWatts, subtitle: nil,
                      color: batteryFlow ? (discharging ? .orange : .green) : .secondary)
             }
             .background(alignment: .top) {
@@ -85,13 +79,14 @@ struct PowerFlowView: View {
                 .background(color.opacity(0.09), in: Circle())
                 .overlay(alignment: .topTrailing) {
                     if warning {
+                        let message = strings.t("Charger connected but delivering 0 W", "充电器已连接，输出功率为 0 W")
                         Image(systemName: "exclamationmark.triangle.fill")
                             .font(.system(size: 9, weight: .semibold))
                             .foregroundStyle(.orange)
                             .background(.regularMaterial, in: Circle())
                             .offset(x: 4, y: -1)
-                            .help("Charger connected but delivering 0 W")
-                            .accessibilityLabel("Charger connected but delivering 0 W")
+                            .help(message)
+                            .accessibilityLabel(message)
                     }
                 }
             Text(title)
@@ -134,5 +129,13 @@ struct PowerFlowView: View {
             path.addLine(to: CGPoint(x: tail, y: y + 3))
         }
         context.stroke(arrow, with: .color(color), style: StrokeStyle(lineWidth: 1.3, lineCap: .round, lineJoin: .round))
+    }
+}
+
+extension PowerTelemetry {
+    func hasSupplyWarning(state: TelemetryState?) -> Bool {
+        state?.pluggedIn == true && state?.adapterEnabled != false
+            && adapter.externalConnected == true && calculations.acPower < 0.5
+            && (calculations.batteryPower < 0 || state?.statusMode == .discharging || state?.statusMode == .autoDischarging)
     }
 }

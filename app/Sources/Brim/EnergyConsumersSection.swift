@@ -55,6 +55,7 @@ final class EnergyMonitorViewModel {
 
 struct EnergyConsumersSection: View {
     let panelState: PanelState
+    let strings: BrimL10n
 
     private var monitor: EnergyMonitorViewModel { panelState.energyMonitor }
     private var expanded: Bool { panelState.isEnergyExpanded }
@@ -62,7 +63,7 @@ struct EnergyConsumersSection: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             PopoverDisclosureButton(
-                title: "Significant Energy", symbol: "bolt", isExpanded: expanded
+                title: strings.t("Significant Energy", "高耗能应用"), symbol: "bolt", isExpanded: expanded, strings: strings
             ) {
                 if expanded {
                     Text(monitor.consumers.count, format: .number)
@@ -72,7 +73,7 @@ struct EnergyConsumersSection: View {
                         .padding(.horizontal, 6)
                         .padding(.vertical, 2)
                         .background(.primary.opacity(0.065), in: Capsule())
-                        .accessibilityLabel("\(monitor.consumers.count) apps")
+                        .accessibilityLabel(strings.t("\(monitor.consumers.count) apps", "\(monitor.consumers.count) 个应用"))
                 }
             } action: {
                 panelState.isEnergyExpanded.toggle()
@@ -80,13 +81,13 @@ struct EnergyConsumersSection: View {
 
             if expanded {
                 if monitor.isSampling {
-                    emptyState("Sampling…")
+                    emptyState(strings.t("Sampling…", "正在采样…"))
                 } else if monitor.consumers.isEmpty {
-                    emptyState("No apps using significant energy")
+                    emptyState(strings.t("No apps using significant energy", "没有高耗能应用"))
                 } else {
                     let peak = max(monitor.consumers.first?.energyScore ?? 1, 1)
                     ForEach(monitor.consumers) { consumer in
-                        EnergyConsumerRow(consumer: consumer, peak: peak) { monitor.remove(consumer) }
+                        EnergyConsumerRow(consumer: consumer, peak: peak, strings: strings) { monitor.remove(consumer) }
                     }
                 }
             }
@@ -106,6 +107,7 @@ struct EnergyConsumersSection: View {
 private struct EnergyConsumerRow: View {
     let consumer: EnergyConsumer
     let peak: Double
+    let strings: BrimL10n
     let onQuit: () -> Void
 
     private var application: NSRunningApplication? {
@@ -116,6 +118,8 @@ private struct EnergyConsumerRow: View {
 
     var body: some View {
         let runningApp = application
+        let cpuPercent = consumer.cpuPercent.formatted(.number.precision(.fractionLength(1)))
+        let quitHelp = strings.t("Quit \(consumer.name)", "退出 \(consumer.name)")
         HStack(spacing: 7) {
             if let icon = runningApp?.icon {
                 Image(nsImage: icon).resizable().aspectRatio(contentMode: .fit)
@@ -132,12 +136,12 @@ private struct EnergyConsumerRow: View {
                 .lineLimit(1)
                 .help(consumer.name)
             Spacer(minLength: 3)
-            Text("\(consumer.cpuPercent.formatted(.number.precision(.fractionLength(1))))%")
+            Text("\(cpuPercent)%")
                 .font(.system(size: 10))
                 .monospacedDigit()
                 .foregroundStyle(.secondary)
-                .help("CPU use")
-                .accessibilityLabel("\(consumer.cpuPercent.formatted(.number.precision(.fractionLength(1)))) percent CPU")
+                .help(strings.t("CPU use", "CPU 使用率"))
+                .accessibilityLabel(strings.t("\(cpuPercent) percent CPU", "CPU 使用率 \(cpuPercent)%"))
             GeometryReader { geometry in
                 Capsule().fill(.primary.opacity(0.09))
                     .overlay(alignment: .leading) {
@@ -147,14 +151,14 @@ private struct EnergyConsumerRow: View {
             }
             .frame(width: 32, height: 4)
             .accessibilityHidden(true)
-            Button("Quit") {
+            Button(strings.t("Quit", "退出")) {
                 if let runningApp, !runningApp.isTerminated, runningApp.terminate() { onQuit() }
             }
             .controlSize(.mini)
             .buttonStyle(.borderless)
             .disabled(runningApp == nil)
-            .help("Quit \(consumer.name)")
-            .accessibilityLabel("Quit \(consumer.name)")
+            .help(quitHelp)
+            .accessibilityLabel(quitHelp)
         }
         .frame(minHeight: 22)
     }

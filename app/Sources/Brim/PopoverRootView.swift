@@ -4,16 +4,19 @@ import SwiftUI
 
 struct PopoverRootView: View {
     let actions: PopoverActions
+    let preferences: AppPreferences
     let panelState: PanelState
     let togglePin: () -> Void
     let close: () -> Void
-    let openDashboard: () -> Void
-    let openSettings: () -> Void
+    let onOpenDashboard: () -> Void
+    let onOpenSettings: () -> Void
+    let onOpenOnboarding: () -> Void
     let contentHeightChanged: (CGFloat) -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var isCalibrationExpanded = true
 
     private var store: BrimStore { actions.store }
+    private var strings: BrimL10n { preferences.strings }
     private let headerHeight: CGFloat = 46
     private let footerHeight: CGFloat = 36
 
@@ -48,12 +51,11 @@ struct PopoverRootView: View {
             }
 
             PopoverUtilityFooter(connection: store.connection, version: store.snapshot?.state?.version,
-                                 openDashboard: openDashboard, openSettings: openSettings)
+                                 strings: strings, openDashboard: onOpenDashboard, openSettings: onOpenSettings)
                 .frame(height: footerHeight)
                 .overlay(alignment: .top) { PopoverHairline() }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .overlay(alignment: .bottom) { noticeOverlay }
         .onChange(of: actions.hasCalibration) {
             if actions.hasCalibration { isCalibrationExpanded = true }
         }
@@ -82,8 +84,8 @@ struct PopoverRootView: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .help(panelState.isPinned ? "Unpin panel" : "Pin panel")
-            .accessibilityLabel(panelState.isPinned ? "Unpin panel" : "Pin panel")
+            .help(panelState.isPinned ? strings.app.unpinPanel : strings.app.pinPanel)
+            .accessibilityLabel(panelState.isPinned ? strings.app.unpinPanel : strings.app.pinPanel)
         }
         .padding(.horizontal, 14)
         .frame(height: headerHeight)
@@ -94,11 +96,12 @@ struct PopoverRootView: View {
     private func connectedContent(focusCalibration: @escaping () -> Void) -> some View {
         let snapshot = store.snapshot
         if let state = snapshot?.state {
-            ChargeHeroCard(state: state, battery: snapshot?.power?.battery, hasCalibration: actions.hasCalibration)
-            ChargeLimitSliderView(actions: actions, state: state, battery: snapshot?.power?.battery)
-            QuickActionsBar(actions: actions, state: state, focusCalibration: focusCalibration)
+            ChargeHeroCard(state: state, battery: snapshot?.power?.battery, hasCalibration: actions.hasCalibration,
+                           preferences: preferences, isPopoverOpen: panelState.isOpen)
+            ChargeLimitSliderView(actions: actions, state: state, battery: snapshot?.power?.battery, strings: strings)
+            QuickActionsBar(actions: actions, state: state, strings: strings, focusCalibration: focusCalibration)
         } else {
-            Label("Battery status is unavailable", systemImage: "battery.0percent")
+            Label(strings.status.batteryStatusUnavailable, systemImage: "battery.0percent")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .popoverSurface()
@@ -108,24 +111,31 @@ struct PopoverRootView: View {
         if let calibration = snapshot?.activeCalibration {
             CalibrationProgressCard(calibration: calibration, actions: actions,
                                     panelState: panelState, updatedAt: snapshot?.state?.updatedAt,
-                                    isExpanded: $isCalibrationExpanded)
+                                    strings: strings, isExpanded: $isCalibrationExpanded)
                 .id("calibration")
         }
 
-        PowerFlowView(power: snapshot?.power, state: snapshot?.state, panelState: panelState)
-        EnergyConsumersSection(panelState: panelState)
-        PopoverHairline()
-        LiveMetricsFooter(actions: actions)
+        if preferences.showPowerFlowInPopover {
+            PowerFlowView(power: snapshot?.power, state: snapshot?.state, panelState: panelState, strings: strings)
+        }
+        if preferences.showEnergySectionInPopover {
+            EnergyConsumersSection(panelState: panelState, strings: strings)
+        }
+        if preferences.showMetricsFooterInPopover {
+            PopoverHairline()
+            LiveMetricsFooter(actions: actions, strings: strings)
+        }
     }
 
     private var diagnostics: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Label(store.connection.diagnostic, systemImage: store.connection == .connecting
+        let diagnostic = store.connection.diagnostic(strings)
+        return VStack(alignment: .leading, spacing: 10) {
+            Label(diagnostic, systemImage: store.connection == .connecting
                   ? "arrow.clockwise" : "exclamationmark.triangle")
                 .font(.system(size: 12, weight: .medium))
                 .textSelection(.enabled)
                 .lineLimit(6)
-                .help(store.connection.diagnostic)
+                .help(diagnostic)
             Text(store.socketPath)
                 .font(.system(size: 11, design: .monospaced))
                 .foregroundStyle(.secondary)
@@ -133,9 +143,12 @@ struct PopoverRootView: View {
                 .truncationMode(.middle)
                 .textSelection(.enabled)
                 .help(store.socketPath)
-            if store.connection != .connecting {
-                Button("Retry", action: store.retry).controlSize(.small)
+            HStack {
+                Button(strings.actions.retry, action: store.retry)
+                    .disabled(store.connection == .connecting)
+                Button(strings.setupDaemonTitle + "…", action: onOpenOnboarding)
             }
+            .controlSize(.small)
         }
         .popoverSurface()
     }
@@ -143,30 +156,11 @@ struct PopoverRootView: View {
     @ViewBuilder
     private var actionFeedback: some View {
         if let error = actions.actionError {
-            FeedbackBanner(text: error, isError: true)
+            FeedbackBanner(text: error, isError: true, strings: strings)
                 .id(error)
         } else if let message = actions.actionMessage {
-            FeedbackBanner(text: message, isError: false)
+            FeedbackBanner(text: message, isError: false, strings: strings)
                 .id(message)
-        }
-    }
-
-    @ViewBuilder
-    private var noticeOverlay: some View {
-        if let notice = panelState.notice {
-            FeedbackBanner(text: notice.message, isError: false) { panelState.notice = nil }
-                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10))
-                .padding(.horizontal, 14)
-                .padding(.bottom, footerHeight + 7)
-                .id(notice.id)
-                .task {
-                    do {
-                        try await Task.sleep(for: .seconds(3))
-                        if panelState.notice?.id == notice.id { panelState.notice = nil }
-                    } catch {
-                        return
-                    }
-                }
         }
     }
 }
@@ -174,7 +168,7 @@ struct PopoverRootView: View {
 private struct FeedbackBanner: View {
     let text: String
     let isError: Bool
-    var onDismiss: (() -> Void)?
+    let strings: BrimL10n
     @State private var isDismissed = false
 
     var body: some View {
@@ -187,7 +181,6 @@ private struct FeedbackBanner: View {
                 Spacer(minLength: 0)
                 Button {
                     isDismissed = true
-                    onDismiss?()
                 } label: {
                     Image(systemName: "xmark")
                         .font(.system(size: 9, weight: .semibold))
@@ -195,7 +188,7 @@ private struct FeedbackBanner: View {
                 }
                 .foregroundStyle(.secondary)
                 .buttonStyle(.plain)
-                .accessibilityLabel("Dismiss message")
+                .accessibilityLabel(strings.t("Dismiss message", "关闭消息"))
             }
             .font(.caption)
             .popoverSurface(verticalPadding: 6)
@@ -207,6 +200,7 @@ struct PopoverDisclosureButton<Trailing: View>: View {
     let title: String
     let symbol: String
     let isExpanded: Bool
+    let strings: BrimL10n
     @ViewBuilder let trailing: () -> Trailing
     let action: () -> Void
 
@@ -230,7 +224,7 @@ struct PopoverDisclosureButton<Trailing: View>: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityValue(isExpanded ? "Expanded" : "Collapsed")
+        .accessibilityValue(isExpanded ? strings.t("Expanded", "已展开") : strings.t("Collapsed", "已折叠"))
     }
 }
 
@@ -256,22 +250,22 @@ extension View {
 }
 
 extension DaemonConnectionState {
-    var badgeTitle: String {
+    func badgeTitle(_ strings: BrimL10n) -> String {
         switch self {
-        case .connecting: "Connecting"
-        case .connected: "Connected"
-        case .daemonNotRunning: "Daemon unavailable"
-        case .permissionDenied: "Permission denied"
-        case .error: "Connection error"
+        case .connecting: strings.status.connecting
+        case .connected: strings.status.connected
+        case .daemonNotRunning: strings.status.daemonUnavailable
+        case .permissionDenied: strings.status.permissionDenied
+        case .error: strings.status.connectionError
         }
     }
 
-    var diagnostic: String {
+    func diagnostic(_ strings: BrimL10n) -> String {
         switch self {
-        case .connecting: "Waiting for the Brim daemon to respond."
+        case .connecting: strings.t("Waiting for the Brim daemon to respond.", "正在等待 Brim 守护进程响应。")
         case .connected: ""
-        case .daemonNotRunning: DaemonConnectionError.daemonNotRunning.localizedDescription
-        case .permissionDenied: DaemonConnectionError.permissionDenied.localizedDescription
+        case .daemonNotRunning: strings.errors.daemonNotRunning
+        case .permissionDenied: strings.errors.permissionDenied
         case .error(let error): error
         }
     }

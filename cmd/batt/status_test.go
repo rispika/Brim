@@ -66,7 +66,7 @@ func TestComputeTimeToLimitFollowsTheOneTimeCharge(t *testing.T) {
 		},
 		{name: "one-time charge to the limit", limit: 80, chargeOnceTarget: 80, currentCharge: 70, want: ptr.To(30)},
 		{name: "target already reached", limit: 80, chargeOnceTarget: 80, currentCharge: 80},
-		{name: "batt is not limiting charging", limit: 100, currentCharge: 70},
+		{name: "brim is not limiting charging", limit: 100, currentCharge: 70},
 	}
 
 	for _, tt := range tests {
@@ -315,7 +315,7 @@ func TestChargingNarration(t *testing.T) {
 			want: "Your Mac will not charge",
 		},
 		{
-			name: "batt is not limiting charging", pluggedIn: true, adapter: true, currentCharge: 50, limit: 100,
+			name: "brim is not limiting charging", pluggedIn: true, adapter: true, currentCharge: 50, limit: 100,
 			want: "",
 		},
 		{

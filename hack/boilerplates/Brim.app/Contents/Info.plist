@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+    <dict>
+        <key>CFBundlePackageType</key>
+        <string>APPL</string>
+        <key>LSApplicationCategoryType</key>
+        <string>public.app-category.utilities</string>
+        <key>CFBundleName</key>
+        <string>Brim</string>
+        <key>CFBundleDisplayName</key>
+        <string>Brim</string>
+        <key>CFBundleVersion</key>
+        <string>BRIM_VERSION</string>
+        <key>CFBundleShortVersionString</key>
+        <string>BRIM_VERSION</string>
+        <key>CFBundleDevelopmentRegion</key>
+        <string>en</string>
+        <key>CFBundleLocalizations</key>
+        <array>
+            <string>en</string>
+            <string>zh-CN</string>
+        </array>
+        <key>LSMinimumSystemVersion</key>
+        <string>14.0</string>
+        <key>CFBundleInfoDictionaryVersion</key>
+        <string>6.0</string>
+        <key>CFBundleSupportedPlatforms</key>
+        <array>
+            <string>MacOSX</string>
+        </array>
+        <key>NSHumanReadableCopyright</key>
+        <string>Brim contributors GPL-2.0</string>
+        <key>CFBundleExecutable</key>
+        <string>Brim</string>
+        <key>CFBundleIdentifier</key>
+        <string>dev.brim.app</string>
+        <key>NSHighResolutionCapable</key>
+        <true/>
+        <key>LSUIElement</key>
+        <true/>
+    </dict>
+</plist>

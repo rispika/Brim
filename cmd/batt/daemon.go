@@ -10,7 +10,7 @@ import (
 )
 
 var (
-	// alwaysAllowNonRootAccess indicates whether to always allow non-root users to access the batt daemon.
+	// alwaysAllowNonRootAccess indicates whether to always allow non-root users to access the brim daemon.
 	alwaysAllowNonRootAccess = false
 )
 
@@ -19,10 +19,10 @@ func NewDaemonCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "daemon",
 		Hidden:  true,
-		Short:   "Run batt daemon in the foreground",
+		Short:   "Run brim daemon in the foreground",
 		GroupID: gAdvanced,
 		RunE: func(_ *cobra.Command, _ []string) error {
-			slog.Info("batt daemon starting",
+			slog.Info("brim daemon starting",
 				"version", version.Version,
 				"commit", version.GitCommit,
 			)

@@ -99,7 +99,7 @@ func printStatusJSON(cmd *cobra.Command, data *statusData, cfg *config.File) err
 	upperLimit := cfg.UpperLimit()
 	enabled := upperLimit < 100
 
-	// When batt is disabled (limit=100%), lower limit equals upper limit
+	// When brim is disabled (limit=100%), lower limit equals upper limit
 	// because the battery is always allowed to charge freely.
 	lowerLimit := cfg.LowerLimit()
 	if !enabled {

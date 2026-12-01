@@ -27,9 +27,9 @@ type statusData struct {
 	noDrain       *client.NoDrainStatus
 }
 
-// chargeTarget returns the percentage batt is charging the battery towards. A
+// chargeTarget returns the percentage brim is charging the battery towards. A
 // running one-time charge overrides the configured limit until it ends. The
-// second result is false when batt steers nothing: no limit and no one-time
+// second result is false when brim steers nothing: no limit and no one-time
 // charge.
 func chargeTarget(cfg *config.File) (int, bool) {
 	if target := cfg.ChargeOnceTarget(); target > 0 {
@@ -91,7 +91,7 @@ func chargingNarration(data *statusData, cfg *config.File) string {
 	}
 
 	// A one-time charge ignores the lower limit until it reaches its target, so
-	// the hysteresis explanation below would contradict what batt is doing.
+	// the hysteresis explanation below would contradict what brim is doing.
 	if target := cfg.ChargeOnceTarget(); target > 0 {
 		if data.capabilities.AdapterControl && data.pluggedIn && !data.adapter {
 			return fmt.Sprintf("Your Mac will not charge to its %d%% one-time target, because adapter is disabled.", target)
@@ -185,8 +185,8 @@ func NewStatusCommand() *cobra.Command {
 		Use:     "status",
 		Aliases: []string{"st"},
 		GroupID: gBasic,
-		Short:   "Get the current status of batt",
-		Long:    `Get batt status, battery info, and configuration.`,
+		Short:   "Get the current status of brim",
+		Long:    `Get brim status, battery info, and configuration.`,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			// Get various info first.
 			data, err := fetchStatusData()
@@ -216,7 +216,7 @@ func NewStatusCommand() *cobra.Command {
 					cmd.Println("    macOS decides when to charge and retains the target during sleep.")
 				} else {
 					cmd.Println("  Charge limit active: " + bool2Text(cfg.UpperLimit() < 100 && !data.batteryInfo.FullChargeOverrideActive()))
-					cmd.Println("    batt sets the limit built into macOS (System Settings -> Battery -> Charge Limit). macOS decides when to charge and retains the limit during sleep.")
+					cmd.Println("    brim sets the limit built into macOS (System Settings -> Battery -> Charge Limit). macOS decides when to charge and retains the limit during sleep.")
 				}
 				if cfg.UpperLimit() < 100 && data.batteryInfo.FullChargeOverrideActive() {
 					notice := powerinfo.FullChargeOverrideNotice
@@ -230,7 +230,7 @@ func NewStatusCommand() *cobra.Command {
 			case compatibility.ChargeControlAdapter:
 				cmd.Println("  Control mode: " + bold("adapter (wall power)"))
 				cmd.Println("  Charge limit active: " + bool2Text(cfg.UpperLimit() < 100))
-				cmd.Println("    batt holds the limit by cutting wall power at the upper limit and restoring it at the lower limit, so any limit works, including below 80%. See the battery state below for whether it is currently charging. The limit is only enforced while batt is awake; it is disabled just before sleep to avoid overcharging.")
+				cmd.Println("    brim holds the limit by cutting wall power at the upper limit and restoring it at the lower limit, so any limit works, including below 80%. See the battery state below for whether it is currently charging. The limit is only enforced while brim is awake; it is disabled just before sleep to avoid overcharging.")
 			case compatibility.ChargeControlUnsupported:
 				cmd.Println("  Control mode: " + bold("unsupported"))
 			default:
@@ -316,7 +316,7 @@ func NewStatusCommand() *cobra.Command {
 					cmd.Printf("  Lower limit: %s\n", bold("%d%%", cfg.LowerLimit()))
 				}
 			} else {
-				cmd.Printf("  Charge limit: %s\n", bold("100%% (batt disabled)"))
+				cmd.Printf("  Charge limit: %s\n", bold("100%% (brim disabled)"))
 				if until := cfg.DisableUntil(); !until.IsZero() {
 					cmd.Printf("  Restoring %d%% limit: %s\n", cfg.PreDisableLimit(), bold("in %s (%s)", formatRestoreDelay(time.Until(until)), until.Local().Format(time.DateTime)))
 				}

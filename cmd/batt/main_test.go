@@ -9,7 +9,7 @@ import (
 )
 
 func TestRequiredCapabilityInheritedFromParentCommand(t *testing.T) {
-	root := &cobra.Command{Use: "batt"}
+	root := &cobra.Command{Use: "brim"}
 	parent := annotateCapability(&cobra.Command{Use: "adapter"}, compatibility.FeatureAdapterControl)
 	child := &cobra.Command{Use: "disable"}
 	parent.AddCommand(child)

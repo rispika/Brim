@@ -13,7 +13,7 @@ func Uninstall() error {
 }
 
 func (d daemonInstallation) uninstall() error {
-	slog.Info("stopping batt")
+	slog.Info("stopping brim")
 	if err := d.stop(); err != nil {
 		return err
 	}

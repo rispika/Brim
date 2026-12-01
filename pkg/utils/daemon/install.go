@@ -14,10 +14,13 @@ import (
 )
 
 const (
-	daemonLabel         = "cc.chlc.batt"
+	daemonLabel         = "dev.brim.daemon"
 	serviceTarget       = "system/" + daemonLabel
 	InstalledBinaryPath = "/Library/PrivilegedHelperTools/" + daemonLabel
 	PlistPath           = "/Library/LaunchDaemons/" + daemonLabel + ".plist"
+	// tempFilePrefix keeps partially written files out of the way until they
+	// are atomically renamed into place.
+	tempFilePrefix = ".brim-*"
 )
 
 type daemonInstallation struct {
@@ -56,7 +59,7 @@ func (d daemonInstallation) install(exePath string) error {
 
 	var escapedPath strings.Builder
 	_ = xml.EscapeText(&escapedPath, []byte(d.binaryPath))
-	plist := strings.Replace(hack.LaunchDaemonPlistTemplate, "/path/to/batt", escapedPath.String(), 1)
+	plist := strings.Replace(hack.LaunchDaemonPlistTemplate, "/path/to/brim", escapedPath.String(), 1)
 	if err := d.writeFile(d.plistPath, strings.NewReader(plist), 0644); err != nil {
 		return err
 	}
@@ -66,7 +69,7 @@ func (d daemonInstallation) install(exePath string) error {
 	}
 
 	// Legacy launchctl load/unload can report failures with a zero exit status.
-	slog.Info("starting batt", "binary", d.binaryPath)
+	slog.Info("starting brim", "binary", d.binaryPath)
 	if output, err := d.launchctl("bootstrap", "system", d.plistPath); err != nil {
 		return launchctlError("bootstrap", d.plistPath, output, err)
 	}
@@ -105,7 +108,7 @@ func (d daemonInstallation) installBinary(exePath string) error {
 }
 
 func (d daemonInstallation) writeFile(path string, source io.Reader, mode os.FileMode) error {
-	temp, err := os.CreateTemp(filepath.Dir(path), ".batt-*")
+	temp, err := os.CreateTemp(filepath.Dir(path), tempFilePrefix)
 	if err != nil {
 		return fmt.Errorf("failed to create temporary file for %s: %w", path, err)
 	}

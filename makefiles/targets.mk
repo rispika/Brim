@@ -78,6 +78,7 @@ all-package: $(addprefix package-, $(subst /,_, $(BIN_PLATFORMS)))
 clean: # @HELP clean built binaries
 clean:
 	$(RM) -r $(DIST)/$(BIN)*
+	$(RM) -r $(DIST)/$(APP_BUNDLE_NAME)*
 
 all-clean: # @HELP clean built binaries, build cache, and helper tools
 all-clean: clean

@@ -29,13 +29,13 @@ func NewInstallCommand() *cobra.Command {
 
 	cmd := &cobra.Command{
 		Use:     "install",
-		Short:   "Install batt (system-wide)",
+		Short:   "Install brim (system-wide)",
 		GroupID: gInstallation,
-		Long: `Install batt daemon to launchd (system-wide).
+		Long: `Install brim daemon to launchd (system-wide).
 
-This makes batt run in the background and automatically start on boot. You must run this command as root.
+This makes brim run in the background and automatically start on boot. You must run this command as root.
 
-By default, only root user is allowed to access the batt daemon for security reasons. As a result, you will need to run batt client as root to control battery charging, e.g. setting charge limit. If you want to allow non-root users, i.e., you, to access the daemon, you can use the --allow-non-root-access flag, so you don't have to use sudo every time.`,
+By default, only root user is allowed to access the brim daemon for security reasons. As a result, you will need to run brim client as root to control battery charging, e.g. setting charge limit. If you want to allow non-root users, i.e., you, to access the daemon, you can use the --allow-non-root-access flag, so you don't have to use sudo every time.`,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			conf, err := config.NewFile(configPath)
 			if err != nil {
@@ -44,9 +44,9 @@ By default, only root user is allowed to access the batt daemon for security rea
 
 			conf.SetAllowNonRootAccess(allowNonRootAccess)
 			if allowNonRootAccess {
-				slog.Info("non-root users are allowed to access the batt daemon.")
+				slog.Info("non-root users are allowed to access the brim daemon.")
 			} else {
-				slog.Info("only root user is allowed to access the batt daemon.")
+				slog.Info("only root user is allowed to access the brim daemon.")
 			}
 
 			err = daemonutils.Install()
@@ -70,7 +70,7 @@ By default, only root user is allowed to access the batt daemon for security rea
 		},
 	}
 
-	cmd.Flags().BoolVar(&allowNonRootAccess, "allow-non-root-access", false, "Allow non-root users to access batt daemon.")
+	cmd.Flags().BoolVar(&allowNonRootAccess, "allow-non-root-access", false, "Allow non-root users to access brim daemon.")
 
 	return cmd
 }
@@ -115,11 +115,11 @@ func NewUninstallCommand() *cobra.Command {
 
 	cmd := &cobra.Command{
 		Use:     "uninstall",
-		Short:   "Uninstall batt (system-wide)",
+		Short:   "Uninstall brim (system-wide)",
 		GroupID: gInstallation,
-		Long: `Uninstall batt daemon from launchd (system-wide).
+		Long: `Uninstall brim daemon from launchd (system-wide).
 
-This stops batt and removes it from launchd.
+This stops brim and removes it from launchd.
 
 You must run this command as root.`,
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -140,7 +140,9 @@ You must run this command as root.`,
 			}
 			defer func() { _ = smcC.Close() }()
 
-			sleepStatePath := "/etc/batt.sleep.json"
+			// The daemon owns this file name (pkg/daemon writes batt.sleep.json
+			// next to the config file), so it must not be rebranded here.
+			sleepStatePath := filepath.Join("/etc", "batt.sleep.json")
 			if configPath != "" {
 				sleepStatePath = filepath.Join(filepath.Dir(configPath), "batt.sleep.json")
 			}
@@ -153,7 +155,7 @@ You must run this command as root.`,
 
 			fmt.Println("successfully uninstalled")
 
-			cmd.Printf("Your config is kept in %s, in case you want to use `batt' again. If you want a complete uninstall, you can remove both config file and batt itself manually.\n", configPath)
+			cmd.Printf("Your config is kept in %s, in case you want to use `brim' again. If you want a complete uninstall, you can remove both config file and brim itself manually.\n", configPath)
 
 			return nil
 		},

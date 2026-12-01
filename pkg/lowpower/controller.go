@@ -23,10 +23,7 @@ const (
 // older releases only have lowpowermode.
 var backends = []string{backendPowerMode, backendLowPowerMode}
 
-// powermode is a three-state setting; lowpowermode is a plain switch that only
-// uses the first two values. Turning Low Power Mode on writes Low Power and
-// turning it off writes Automatic: High Power is read but never selected,
-// because Brim must not override a user who chose it.
+// powermode is a three-state setting; lowpowermode only uses the first two values.
 const (
 	powerModeAutomatic = 0
 	powerModeLow       = 1
@@ -120,7 +117,7 @@ type Controller struct {
 	backend string
 }
 
-var _ LowPowerController = (*Controller)(nil)
+var _ PowerModeController = (*Controller)(nil)
 
 // New returns a Controller that runs the real pmset.
 func New() *Controller {
@@ -145,19 +142,26 @@ func (c *Controller) Status() (Status, error) {
 		return Status{Supported: false}, nil
 	}
 	status := Status{
-		Supported:     true,
-		BackendKey:    parsed.key,
-		BatteryActive: parsed.battery,
-		ACActive:      parsed.ac,
+		Supported:         true,
+		BackendKey:        parsed.key,
+		SupportsHighPower: parsed.key == backendPowerMode,
+		BatteryMode:       parsed.battery,
+		ACMode:            parsed.ac,
+		BatteryActive:     parsed.battery == ModeLow,
+		ACActive:          parsed.ac == ModeLow,
 	}
 	// `pmset -g` reports the settings in use on the current power source. A
 	// failure to read them must not turn a "Low Power Mode is on" answer into
 	// "off", so fall back to the stored per-source values.
-	if active, err := c.activeState(parsed.key); err == nil {
-		status.Active = active
+	if mode, err := c.currentMode(parsed.key); err == nil {
+		status.CurrentMode = mode
+		status.Active = mode == ModeLow
 	} else {
 		slog.Debug("falling back to the stored Low Power Mode settings", "error", err)
 		status.Active = status.BatteryActive || status.ACActive
+		if status.BatteryMode == status.ACMode {
+			status.CurrentMode = status.BatteryMode
+		}
 	}
 	return status, nil
 }
@@ -166,9 +170,30 @@ func (c *Controller) Status() (Status, error) {
 // enabling selects Low Power and disabling selects Automatic; High Power is
 // never selected.
 func (c *Controller) Set(scope Scope, enabled bool) error {
+	mode := ModeAutomatic
+	if enabled {
+		mode = ModeLow
+	}
+	return c.SetMode(scope, mode)
+}
+
+// SetMode selects a power profile for the given power source scope.
+func (c *Controller) SetMode(scope Scope, mode PowerMode) error {
 	flag, ok := scopeFlags[scope]
 	if !ok {
 		return fmt.Errorf("%w: %q", ErrInvalidScope, scope)
+	}
+	var value int
+	var description string
+	switch mode {
+	case ModeAutomatic:
+		value, description = powerModeAutomatic, "Low Power Mode off"
+	case ModeLow:
+		value, description = powerModeLow, "Low Power Mode on"
+	case ModeHigh:
+		value, description = powerModeHigh, "High Power Mode"
+	default:
+		return fmt.Errorf("%w: %q", ErrInvalidPowerMode, mode)
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -176,11 +201,10 @@ func (c *Controller) Set(scope Scope, enabled bool) error {
 	if err != nil {
 		return err
 	}
-	value := strconv.Itoa(powerModeAutomatic)
-	if enabled {
-		value = strconv.Itoa(powerModeLow)
+	if mode == ModeHigh && key != backendPowerMode {
+		return ErrHighPowerUnsupported
 	}
-	args := []string{flag, key, value}
+	args := []string{flag, key, strconv.Itoa(value)}
 	command := "pmset " + strings.Join(args, " ")
 	output, err := c.runner.Run(args...)
 	if err != nil {
@@ -190,18 +214,17 @@ func (c *Controller) Set(scope Scope, enabled bool) error {
 		if msg := strings.TrimSpace(string(output)); msg != "" && !strings.Contains(err.Error(), msg) {
 			err = fmt.Errorf("%w: %s", err, msg)
 		}
-		return fmt.Errorf("set Low Power Mode %s for %s power (%s): %w", enableWord(enabled), scope, command, err)
+		return fmt.Errorf("set %s for %s power (%s): %w", description, scope, command, err)
 	}
-	slog.Debug("set Low Power Mode", "scope", scope, "enabled", enabled, "backend", key)
+	slog.Debug("set power mode", "scope", scope, "mode", mode, "backend", key)
 	return nil
 }
 
 // powerSettings is the Low Power Mode state `pmset -g custom` reports for the
 // two power sources.
 type powerSettings struct {
-	key               string
-	battery, ac       bool
-	hasBattery, hasAC bool
+	key         string
+	battery, ac PowerMode
 }
 
 func (p powerSettings) supported() bool { return p.key != "" }
@@ -246,22 +269,20 @@ func (c *Controller) backendKey() (string, error) {
 	return settings.key, nil
 }
 
-// activeState reads the setting in effect right now from `pmset -g`.
-func (c *Controller) activeState(key string) (bool, error) {
+// currentMode reads the setting in effect right now from `pmset -g`.
+func (c *Controller) currentMode(key string) (PowerMode, error) {
 	output, err := c.runner.Run("-g")
 	if err != nil {
-		return false, fmt.Errorf("read the current power settings: %w", err)
+		return "", fmt.Errorf("read the current power settings: %w", err)
 	}
 	value, ok := findSetting(parseSettings(output), key)
 	if !ok {
-		return false, fmt.Errorf("%w: %s in the current power settings", errNoSetting, key)
+		return "", fmt.Errorf("%w: %s in the current power settings", errNoSetting, key)
 	}
-	return settingActive(key, value)
+	return settingMode(key, value)
 }
 
-// parsePowerSettings reads `pmset -g custom` output and reports the Low Power
-// Mode state of both power sources. A Mac whose output has neither backend
-// setting reports a zero powerSettings, not an error.
+// parsePowerSettings reads the power modes stored for each power source.
 func parsePowerSettings(output []byte) (powerSettings, error) {
 	sections, err := parseSections(output)
 	if err != nil {
@@ -269,35 +290,27 @@ func parsePowerSettings(output []byte) (powerSettings, error) {
 	}
 	battery, ac := sections["Battery Power"], sections["AC Power"]
 	for _, key := range backends {
-		batteryActive, hasBattery, err := sectionActive(battery, key)
+		batteryMode, err := sectionMode(battery, key)
 		if err != nil {
 			return powerSettings{}, err
 		}
-		acActive, hasAC, err := sectionActive(ac, key)
+		acMode, err := sectionMode(ac, key)
 		if err != nil {
 			return powerSettings{}, err
 		}
-		if hasBattery || hasAC {
-			return powerSettings{key: key, battery: batteryActive, ac: acActive, hasBattery: hasBattery, hasAC: hasAC}, nil
+		if batteryMode != "" || acMode != "" {
+			return powerSettings{key: key, battery: batteryMode, ac: acMode}, nil
 		}
 	}
 	return powerSettings{}, nil
 }
 
-// sectionActive reports the Low Power Mode state one power-source section
-// holds, or has=false when the section does not mention key. A value pmset
-// should never print is an error, not a missing setting: reporting damage as
-// absence would claim the Mac has no Low Power Mode when it does.
-func sectionActive(section []setting, key string) (active, has bool, err error) {
+func sectionMode(section []setting, key string) (PowerMode, error) {
 	value, ok := findSetting(section, key)
 	if !ok {
-		return false, false, nil
+		return "", nil
 	}
-	active, err = settingActive(key, value)
-	if err != nil {
-		return false, false, err
-	}
-	return active, true, nil
+	return settingMode(key, value)
 }
 
 // parseSections splits `pmset -g custom` output into its per-power-source
@@ -372,35 +385,21 @@ func findSetting(settings []setting, key string) (string, bool) {
 	return value, found
 }
 
-// settingActive reports whether a pmset value means Low Power Mode is on.
-// powermode's High Power (2) is not Low Power Mode.
-func settingActive(key, value string) (bool, error) {
+func settingMode(key, value string) (PowerMode, error) {
 	n, err := strconv.Atoi(strings.TrimSpace(value))
-	if err != nil {
-		return false, unrecognizedValue(key, value)
-	}
-	switch key {
-	case backendPowerMode:
-		if n >= powerModeAutomatic && n <= powerModeHigh {
-			return n == powerModeLow, nil
+	if err == nil {
+		switch n {
+		case powerModeAutomatic:
+			return ModeAutomatic, nil
+		case powerModeLow:
+			return ModeLow, nil
+		case powerModeHigh:
+			if key == backendPowerMode {
+				return ModeHigh, nil
+			}
 		}
-	case backendLowPowerMode:
-		if n == powerModeAutomatic || n == powerModeLow {
-			return n == powerModeLow, nil
-		}
 	}
-	return false, unrecognizedValue(key, value)
-}
-
-func unrecognizedValue(key, value string) error {
-	return fmt.Errorf("unrecognized %s value %q in pmset output", key, value)
-}
-
-func enableWord(enabled bool) string {
-	if enabled {
-		return "on"
-	}
-	return "off"
+	return "", fmt.Errorf("unrecognized %s value %q in pmset output", key, value)
 }
 
 // Action is what an AutoTracker did to Low Power Mode in one Sync.

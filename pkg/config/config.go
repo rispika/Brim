@@ -11,6 +11,7 @@ type Config interface {
 	PreventIdleSleep() bool
 	DisableChargingPreSleep() bool
 	PreventSystemSleep() bool
+	AllowDisplaySleep() bool
 	PreventSleepOnAdapterDisable() bool
 	AllowNonRootAccess() bool
 	AdapterMode() bool
@@ -38,6 +39,7 @@ type Config interface {
 	SetPreventIdleSleep(bool)
 	SetDisableChargingPreSleep(bool)
 	SetPreventSystemSleep(bool)
+	SetAllowDisplaySleep(bool)
 	SetPreventSleepOnAdapterDisable(bool)
 	SetAllowNonRootAccess(bool)
 	SetAdapterMode(bool)

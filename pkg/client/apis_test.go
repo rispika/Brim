@@ -623,3 +623,25 @@ func TestPhaseTwoMethodsMapNotFoundToErrNotFound(t *testing.T) {
 		t.Errorf("SetScheduleEnabled error = %v, want ErrNotFound", err)
 	}
 }
+
+func TestRecentEvents(t *testing.T) {
+	client := &Client{httpClient: &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		if r.Method != http.MethodGet || r.URL.RequestURI() != "/events/recent?limit=2" {
+			t.Fatalf("unexpected recent events request: %s %s", r.Method, r.URL.RequestURI())
+		}
+		return &http.Response{
+			StatusCode: http.StatusOK,
+			Body: io.NopCloser(strings.NewReader(
+				`[{"id":"first","ts":1700000000,"category":"top_up","title":"One-time charge started","detail":"92%"}]`)),
+		}, nil
+	})}}
+
+	events, err := client.GetRecentEvents(2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := ActivityEvent{ID: "first", Ts: 1700000000, Category: "top_up", Title: "One-time charge started", Detail: "92%"}
+	if len(events) != 1 || events[0] != want {
+		t.Fatalf("events = %+v, want %+v", events, want)
+	}
+}

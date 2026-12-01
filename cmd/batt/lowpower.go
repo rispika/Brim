@@ -23,6 +23,7 @@ unsupported.`,
   brim low-power enable
   brim low-power enable --scope battery
   brim low-power disable --scope ac
+  brim low-power mode high --scope ac
   brim low-power auto --on-discharge true --on-battery false`,
 	}
 
@@ -30,6 +31,7 @@ unsupported.`,
 		newLowPowerStatusCommand(),
 		newLowPowerSetCommand(true),
 		newLowPowerSetCommand(false),
+		newPowerModeCommand(),
 		newLowPowerAutoCommand(),
 	)
 
@@ -95,6 +97,32 @@ func newLowPowerSetCommand(enabled bool) *cobra.Command {
 				return explainUnsupported(fmt.Errorf("failed to %s Low Power Mode: %w", verb, err), "Low Power Mode control")
 			}
 			cmd.Printf("Low Power Mode %s for %s power.\n", action, scope)
+			return nil
+		},
+	}
+	cmd.Flags().StringVar(&scopeFlag, "scope", string(lowpower.ScopeAll), "power source to change: all, battery or ac")
+	return cmd
+}
+
+func newPowerModeCommand() *cobra.Command {
+	var scopeFlag string
+	cmd := &cobra.Command{
+		Use:   "mode <low|automatic|high>",
+		Short: "Select a macOS power mode",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			mode, err := lowpower.ParsePowerMode(args[0])
+			if err != nil {
+				return fmt.Errorf("%w (choose low, automatic or high)", err)
+			}
+			scope, err := lowpower.ParseScope(scopeFlag)
+			if err != nil {
+				return fmt.Errorf("%w (choose all, battery or ac)", err)
+			}
+			if _, err := apiClient.SetPowerMode(scope, mode); err != nil {
+				return explainUnsupported(err, "macOS power mode control")
+			}
+			cmd.Printf("Power mode set to %s for %s power.\n", mode, scope)
 			return nil
 		},
 	}

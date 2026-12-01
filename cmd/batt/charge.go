@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"log/slog"
+	"strconv"
 
 	"github.com/spf13/cobra"
 
@@ -23,6 +24,7 @@ func NewChargeCommand() *cobra.Command {
 Your charge limit and lower-limit delta stay as they are, so normal behavior resumes as soon as the battery reaches the target. A one-time charge survives a daemon restart or reboot. Cancel it with "brim charge cancel"; setting a limit with "brim limit" cancels it too. Native mode does not support "brim charge now"; "brim charge full" remains available.`,
 		Example: `  brim charge now
   brim charge full
+  brim charge target 90
   brim charge cancel`,
 	}
 
@@ -54,6 +56,22 @@ Your charge limit is restored automatically as soon as the battery reaches 100%.
 					apiClient.ChargeOnceToFull,
 					"failed to start charging to 100%",
 					"successfully started charging to 100%. The charge limit will be restored automatically",
+				)
+			},
+		},
+		&cobra.Command{
+			Use:   "target <percent>",
+			Short: "Charge once to a custom percentage above the configured limit",
+			Args:  cobra.ExactArgs(1),
+			RunE: func(_ *cobra.Command, args []string) error {
+				target, err := strconv.Atoi(args[0])
+				if err != nil || target < 11 || target > 100 {
+					return fmt.Errorf("target must be an integer between 11 and 100, got %q", args[0])
+				}
+				return runChargeOnce(
+					func() (string, error) { return apiClient.ChargeOnceToTarget(target) },
+					fmt.Sprintf("failed to start charging to %d%%", target),
+					fmt.Sprintf("successfully started charging to %d%%", target),
 				)
 			},
 		},

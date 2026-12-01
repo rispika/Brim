@@ -45,6 +45,31 @@ func ParseScope(value string) (Scope, error) {
 	}
 }
 
+// PowerMode is the power profile selected in macOS.
+type PowerMode string
+
+const (
+	ModeAutomatic PowerMode = "automatic"
+	ModeLow       PowerMode = "low"
+	ModeHigh      PowerMode = "high"
+)
+
+var (
+	ErrInvalidPowerMode     = errors.New("invalid power mode")
+	ErrHighPowerUnsupported = errors.New("High Power Mode is not supported on this Mac")
+)
+
+// ParsePowerMode parses a power profile name, ignoring case and whitespace.
+func ParsePowerMode(value string) (PowerMode, error) {
+	mode := PowerMode(strings.ToLower(strings.TrimSpace(value)))
+	switch mode {
+	case ModeAutomatic, ModeLow, ModeHigh:
+		return mode, nil
+	default:
+		return "", fmt.Errorf("%w: %q", ErrInvalidPowerMode, value)
+	}
+}
+
 // Status is the Low Power Mode state macOS reports.
 type Status struct {
 	// Supported is false on a Mac whose pmset has neither backend setting.
@@ -61,7 +86,11 @@ type Status struct {
 	ACActive bool `json:"acActive"`
 	// Active is the state in effect right now, from `pmset -g`. It falls back
 	// to BatteryActive || ACActive when that reading is unavailable.
-	Active bool `json:"active"`
+	Active            bool      `json:"active"`
+	SupportsHighPower bool      `json:"supportsHighPower"`
+	CurrentMode       PowerMode `json:"currentMode,omitempty"`
+	BatteryMode       PowerMode `json:"batteryMode,omitempty"`
+	ACMode            PowerMode `json:"acMode,omitempty"`
 }
 
 // activeFor reports the stored state for one scope. ScopeAll asks for the
@@ -87,4 +116,10 @@ type LowPowerController interface {
 	// Power, not High Power, on macOS 15 and later; disabling returns to
 	// Automatic.
 	Set(scope Scope, enabled bool) error
+}
+
+// PowerModeController supports explicit selection of all available macOS profiles.
+type PowerModeController interface {
+	LowPowerController
+	SetMode(scope Scope, mode PowerMode) error
 }

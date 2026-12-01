@@ -42,6 +42,11 @@ func (c *Client) ChargeOnceToFull() (string, error) {
 	return c.Send("POST", "/charge-once/full", "")
 }
 
+// ChargeOnceToTarget starts a one-time charge to a custom percentage.
+func (c *Client) ChargeOnceToTarget(target int) (string, error) {
+	return c.Send("POST", "/charge-once/target", fmt.Sprintf(`{"target":%d}`, target))
+}
+
 // CancelChargeOnce stops a running one-time charge.
 func (c *Client) CancelChargeOnce() (string, error) {
 	return c.Send("POST", "/charge-once/cancel", "")
@@ -77,6 +82,11 @@ func (c *Client) SetDisableChargingPreSleep(enabled bool) (string, error) {
 
 func (c *Client) SetPreventSystemSleep(enabled bool) (string, error) {
 	return c.Put("/prevent-system-sleep", strconv.FormatBool(enabled))
+}
+
+// SetAllowDisplaySleep sets whether the display can sleep during maintained charging.
+func (c *Client) SetAllowDisplaySleep(enabled bool) (string, error) {
+	return c.Put("/allow-display-sleep", strconv.FormatBool(enabled))
 }
 
 func (c *Client) SetPreventSleepOnAdapterDisable(enabled bool) (string, error) {
@@ -487,6 +497,21 @@ func (c *Client) SetLowPowerMode(scope lowpower.Scope, enabled bool) (string, er
 	return c.Put("/low-power-mode", string(payload))
 }
 
+// SetPowerMode selects a macOS power profile for one power source scope.
+func (c *Client) SetPowerMode(scope lowpower.Scope, mode lowpower.PowerMode) (string, error) {
+	if scope == "" {
+		scope = lowpower.ScopeAll
+	}
+	payload, err := json.Marshal(struct {
+		Scope lowpower.Scope     `json:"scope"`
+		Mode  lowpower.PowerMode `json:"mode"`
+	}{Scope: scope, Mode: mode})
+	if err != nil {
+		return "", pkgerrors.Wrap(err, "failed to encode power mode request")
+	}
+	return c.Put("/low-power-mode", string(payload))
+}
+
 // SetLowPowerModeAuto configures automatic Low Power Mode. Nil optionals keep
 // the configured rule.
 func (c *Client) SetLowPowerModeAuto(onDischarge, onBattery *bool) (string, error) {
@@ -520,6 +545,33 @@ func (c *Client) GetHistory(rangeSpec string, maxPoints int) (*history.QueryResu
 		return nil, pkgerrors.Wrap(err, "failed to unmarshal battery history")
 	}
 	return &result, nil
+}
+
+// ActivityEvent describes a change recorded by the daemon.
+type ActivityEvent struct {
+	ID       string `json:"id"`
+	Ts       int64  `json:"ts"`
+	Category string `json:"category"`
+	Title    string `json:"title"`
+	Detail   string `json:"detail,omitempty"`
+}
+
+// GetRecentEvents reads activity in newest-first order. A non-positive
+// limit uses the daemon's default.
+func (c *Client) GetRecentEvents(limit int) ([]ActivityEvent, error) {
+	path := "/events/recent"
+	if limit > 0 {
+		path += "?limit=" + strconv.Itoa(limit)
+	}
+	ret, err := c.Get(path)
+	if err != nil {
+		return nil, pkgerrors.Wrap(err, "failed to get recent events")
+	}
+	var events []ActivityEvent
+	if err := json.Unmarshal([]byte(ret), &events); err != nil {
+		return nil, pkgerrors.Wrap(err, "failed to unmarshal recent events")
+	}
+	return events, nil
 }
 
 // ListSchedules returns every automation rule, sorted by name.

@@ -41,6 +41,7 @@ type Daemon struct {
 	notifier   SleepNotifier
 	battery    BatteryInfo
 
+	activity  activityLog
 	hub       *events.EventHub
 	scheduler *Scheduler
 
@@ -70,6 +71,7 @@ type Daemon struct {
 	maintainedChargingInProgress bool
 	heatProtectionActive         bool
 	heatPausedMode               compatibility.ChargeControlMode
+	manualDischargeActive        bool
 	autoDischargeActive          bool
 	autoDischargeLimit           int
 	magSafeSleepOff              bool
@@ -160,11 +162,13 @@ func (d *Daemon) routes() http.Handler {
 	mux.HandleFunc("PUT /disable", d.setDisableFor)
 	mux.HandleFunc("POST /charge-once/limit", d.postChargeOnceToLimit)
 	mux.HandleFunc("POST /charge-once/full", d.postChargeOnceToFull)
+	mux.HandleFunc("POST /charge-once/target", d.postChargeOnceToTarget)
 	mux.HandleFunc("POST /charge-once/cancel", d.postCancelChargeOnce)
 	mux.HandleFunc("PUT /lower-limit-delta", d.setLowerLimitDelta)
 	mux.HandleFunc("PUT /prevent-idle-sleep", d.setPreventIdleSleep)
 	mux.HandleFunc("PUT /disable-charging-pre-sleep", d.setDisableChargingPreSleep)
 	mux.HandleFunc("PUT /prevent-system-sleep", d.setPreventSystemSleep)
+	mux.HandleFunc("PUT /allow-display-sleep", d.setAllowDisplaySleep)
 	mux.HandleFunc("PUT /prevent-sleep-on-adapter-disable", d.setPreventSleepOnAdapterDisable)
 	mux.HandleFunc("PUT /adapter", d.setAdapter)
 	mux.HandleFunc("PUT /adapter/disable", d.setAdapterDisableFor)
@@ -184,6 +188,7 @@ func (d *Daemon) routes() http.Handler {
 	mux.HandleFunc("GET /power-telemetry", d.getPowerTelemetry)
 	mux.HandleFunc("GET /telemetry", d.getUnifiedTelemetry)
 	mux.HandleFunc("GET /event", d.getEventStream)
+	mux.HandleFunc("GET /events/recent", d.getRecentEvents)
 
 	// Calibration endpoints (status folded into /telemetry)
 	mux.HandleFunc("POST /calibration/start", d.postStartCalibration)
@@ -422,16 +427,25 @@ func (d *Daemon) Run(stateDir string, unixSocketPath string, allowNonRoot bool) 
 func (d *Daemon) reload() error {
 	d.transitionMu.Lock()
 	defer d.transitionMu.Unlock()
+	previousLimit := d.conf.UpperLimit()
+	previousTarget := d.conf.ChargeOnceTarget()
+	previousPreventSleep := d.conf.PreventSystemSleep()
 	if err := d.conf.Load(); err != nil {
 		return err
 	}
 	d.disableUnsupportedConfiguredFeatures()
+	if limit := d.conf.UpperLimit(); limit != previousLimit {
+		d.activity.record("limit", "Charge limit changed", fmt.Sprintf("%d%% to %d%%", previousLimit, limit))
+	}
+	if previousTarget != 0 && d.conf.ChargeOnceTarget() == 0 {
+		d.reportSupersededChargeOnce(previousTarget, "configuration reloaded")
+	}
 	if err := d.reconcileReloadedSleepPolicy(); err != nil {
 		return err
 	}
 	// A config reload can disable protection while it owns a hardware switch.
 	d.loopMu.Lock()
-	enforce := d.heatProtectionActive || d.autoDischargeActive || d.conf.HeatProtectionEnabled() ||
+	enforce := previousPreventSleep || d.conf.PreventSystemSleep() || d.heatProtectionActive || d.autoDischargeActive || d.conf.HeatProtectionEnabled() ||
 		d.conf.AutoDischarge() || (d.lowPowerTracker != nil && (d.lowPowerTracker.Owned() ||
 		d.conf.LowPowerModeOnDischarge() || d.conf.LowPowerModeOnBattery()))
 	d.loopMu.Unlock()

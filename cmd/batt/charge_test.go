@@ -86,3 +86,16 @@ func TestChargeCommandsCallTheExpectedEndpoint(t *testing.T) {
 		})
 	}
 }
+
+func TestCustomChargeTargetCommand(t *testing.T) {
+	daemon := newFakeDaemon(t)
+	daemon.handle(http.MethodPost, "/charge-once/target", http.StatusCreated, "ok")
+
+	if _, err := runCommand(t, daemon, "charge", "target", "92"); err != nil {
+		t.Fatal(err)
+	}
+	call := daemon.onlyCall()
+	if call.Method != http.MethodPost || call.Path != "/charge-once/target" || call.Body != `{"target":92}` {
+		t.Fatalf("unexpected charge target request: %+v", call)
+	}
+}

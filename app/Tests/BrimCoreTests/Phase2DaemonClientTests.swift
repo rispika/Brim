@@ -101,6 +101,63 @@ struct Phase2DaemonClientTests {
     }
 
     @Test
+    func powerModeAndDisplaySleepDecodeAdditively() throws {
+        let legacy = #"{"supported":true,"batteryActive":true,"acActive":false,"active":true}"#
+        let legacyResult = try JSONDecoder().decode(LowPowerStatus.self, from: Data(legacy.utf8))
+        #expect(legacyResult.currentMode == nil)
+        #expect(legacyResult.supportsHighPower == nil)
+        #expect(legacyResult.active)
+
+        let modern = """
+        {"supported":true,"backendKey":"powermode","batteryActive":true,"acActive":false,"active":false,
+        "supportsHighPower":true,"currentMode":"future","batteryMode":"low","acMode":"high"}
+        """
+        let modernResult = try JSONDecoder().decode(LowPowerStatus.self, from: Data(modern.utf8))
+        #expect(modernResult.supportsHighPower == true)
+        #expect(modernResult.currentMode == .unknown)
+        #expect(modernResult.batteryMode == .low)
+        #expect(modernResult.acMode == .high)
+
+        let config = try JSONDecoder().decode(DaemonConfig.self, from: Data(#"{"allowDisplaySleep":false}"#.utf8))
+        #expect(config.allowDisplaySleep == false)
+    }
+
+    @Test
+    func customChargingPowerAndActivityUseDaemonContracts() async throws {
+        let path = temporarySocketPath()
+        let requests = OSAllocatedUnfairLock(initialState: [String]())
+        let server = try MockUnixServer(path: path) { connection in
+            let request = try connection.readRequest()
+            let body = String(decoding: request.body, as: UTF8.self)
+            requests.withLock { $0.append("\(request.startLine) | \(body)") }
+            if request.startLine == "GET /events/recent?limit=3 HTTP/1.1" {
+                try connection.writeResponse(#"[{"id":"a","ts":1700000000,"category":"top_up","title":"Started"}]"#)
+            } else {
+                try connection.writeResponse(#""ok""#, status: "201 Created")
+            }
+        }
+        defer { server.stop() }
+
+        let client = DaemonClient(socketPath: path)
+        #expect(try await client.setPowerMode(mode: .high) == "ok")
+        #expect(try await client.chargeOnce(target: 92) == "ok")
+        #expect(try await client.setAllowDisplaySleep(false) == "ok")
+        #expect(try await client.fetchRecentEvents(limit: 3) == [
+            ActivityEvent(id: "a", ts: 1_700_000_000, category: "top_up", title: "Started"),
+        ])
+
+        let recorded = requests.withLock { $0 }
+        #expect(recorded.count == 4)
+        #expect(recorded[0].hasPrefix("PUT /low-power-mode HTTP/1.1 | "))
+        #expect(recorded[0].contains(#""scope":"all""#))
+        #expect(recorded[0].contains(#""mode":"high""#))
+        #expect(!recorded[0].contains("enabled"))
+        #expect(recorded[1] == #"POST /charge-once/target HTTP/1.1 | {"target":92}"#)
+        #expect(recorded[2] == "PUT /allow-display-sleep HTTP/1.1 | false")
+        #expect(recorded[3] == "GET /events/recent?limit=3 HTTP/1.1 | ")
+    }
+
+    @Test
     func historyQueryEncodesRangeAndDecodesSamples() async throws {
         let path = temporarySocketPath()
         let requests = OSAllocatedUnfairLock(initialState: [String]())

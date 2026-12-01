@@ -94,7 +94,9 @@ func (d *Daemon) maintainAdapterDisable(now time.Time) bool {
 	if !reachedTarget && (until.IsZero() || now.Before(until)) {
 		if err := d.disableAdapter(); err != nil {
 			slog.Error("failed to maintain temporary power adapter disable", "error", err)
+			return false
 		}
+		d.setManualDischargeActive(true)
 		return false
 	}
 
@@ -109,6 +111,7 @@ func (d *Daemon) maintainAdapterDisable(now time.Time) bool {
 			return false
 		}
 	}
+	d.setManualDischargeActive(false)
 	conf.SetAdapterDisableTarget(nil)
 	conf.ClearAdapterDisableTimer()
 	if err := conf.Save(); err != nil {
@@ -178,6 +181,7 @@ func (d *Daemon) restoreDisabledLimitLocked(now time.Time) (bool, error) {
 		return false, err
 	}
 
+	d.activity.record("limit", "Charge limit restored", fmt.Sprintf("%d%%", limit))
 	slog.Info("disable duration elapsed, charge limit restored", "limit", limit)
 
 	d.publishStateChanged(stateChangedTimerElapsed)
@@ -449,18 +453,12 @@ func (d *Daemon) handleChargingLogic(ignoreMissedLoops, isChargingEnabled, isPlu
 		// nothing
 	}
 
-	if d.conf.PreventSystemSleep() {
-		if isChargingEnabled {
-			err := d.assertions.PreventSleepOnAC()
-			if err != nil {
-				slog.Error("PreventSleepOnAC failed", "error", err)
-			}
-		} else {
-			err := d.assertions.AllowSleepOnAC()
-			if err != nil {
-				slog.Error("AllowSleepOnAC failed", "error", err)
-			}
+	if d.conf.PreventSystemSleep() && isChargingEnabled && isPluggedIn {
+		if err := d.assertions.PreventSleepOnAC(d.conf.AllowDisplaySleep()); err != nil {
+			slog.Error("PreventSleepOnAC failed", "error", err)
 		}
+	} else if err := d.assertions.AllowSleepOnAC(); err != nil {
+		slog.Error("AllowSleepOnAC failed", "error", err)
 	}
 
 	// batteryCharge >= upper - delta && batteryCharge < upper
@@ -793,7 +791,11 @@ type liveStatus struct {
 // a client that just connected reads the full snapshot from /telemetry.
 // The caller holds loopMu, which guards the observation.
 func (d *Daemon) observeLiveTelemetry() {
-	current := d.liveStatus().mergedWith(d.lastLiveStatus)
+	current := d.liveStatus()
+	if d.manualDischargeActive && current.adapterEnabled != nil && *current.adapterEnabled && !d.calibrationOwnsChargeLimit() {
+		d.setManualDischargeActive(false)
+	}
+	current = current.mergedWith(d.lastLiveStatus)
 	if !d.liveObserved {
 		d.liveObserved, d.lastLiveStatus = true, current
 		return

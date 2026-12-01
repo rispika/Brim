@@ -7,8 +7,8 @@ package daemon
 #include <IOKit/pwr_mgt/IOPMLib.h>
 
 // Expose the macro
-const CFStringRef AssertionTypePreventSystemSleep = kIOPMAssertionTypePreventSystemSleep;
-const CFStringRef AssertionTypePreventUserIdleSystemSleep = kIOPMAssertPreventUserIdleSystemSleep;
+const CFStringRef AssertionTypePreventUserIdleSystemSleep = kIOPMAssertionTypePreventUserIdleSystemSleep;
+const CFStringRef AssertionTypePreventUserIdleDisplaySleep = kIOPMAssertionTypePreventUserIdleDisplaySleep;
 const IOPMAssertionID NullAssertionID = kIOPMNullAssertionID;
 */
 import "C"
@@ -68,25 +68,36 @@ func releaseAssertion(assertionID C.IOPMAssertionID) error {
 type iokitAssertions struct {
 	mu          sync.Mutex
 	onAC        C.IOPMAssertionID
+	onACType    C.CFStringRef
 	calibration C.IOPMAssertionID
 }
 
-// PreventSleepOnAC keeps the system in dark wake. It has an effect on AC only.
-func (a *iokitAssertions) PreventSleepOnAC() error {
+// PreventSleepOnAC prevents idle sleep, optionally including display sleep.
+func (a *iokitAssertions) PreventSleepOnAC(allowDisplaySleep bool) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if a.onAC != C.NullAssertionID {
+	assertionType := C.AssertionTypePreventUserIdleSystemSleep
+	if !allowDisplaySleep {
+		assertionType = C.AssertionTypePreventUserIdleDisplaySleep
+	}
+	if a.onAC != C.NullAssertionID && a.onACType == assertionType {
 		return nil
 	}
-	id, err := createSleepAssertion(C.AssertionTypePreventSystemSleep, "batt", "Maintained charging by batt is in progress")
+	id, err := createSleepAssertion(assertionType, "batt", "Maintained charging by batt is in progress")
 	if err != nil {
 		return err
 	}
-	a.onAC = id
+	if a.onAC != C.NullAssertionID {
+		if err := releaseAssertion(a.onAC); err != nil {
+			_ = releaseAssertion(id)
+			return err
+		}
+	}
+	a.onAC, a.onACType = id, assertionType
 	return nil
 }
 
-// AllowSleepOnAC releases the dark-wake assertion, allowing sleep on AC.
+// AllowSleepOnAC releases the maintained charging sleep assertion.
 func (a *iokitAssertions) AllowSleepOnAC() error {
 	a.mu.Lock()
 	defer a.mu.Unlock()

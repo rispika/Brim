@@ -23,7 +23,7 @@ func (d *Daemon) executeScheduleRule(ctx context.Context, rule schedule.Rule) er
 		_, _, err := d.applyLimit(*rule.TargetLimit)
 		return err
 	case schedule.ActionTopUp:
-		_, _, err := d.applyChargeOnce(true)
+		_, _, err := d.applyChargeOnce(true, nil)
 		return err
 	case schedule.ActionDischarge:
 		var duration time.Duration
@@ -89,6 +89,7 @@ func (d *Daemon) restoreScheduledAdapter() error {
 		return err
 	}
 	d.clearAutoDischarge()
+	d.setManualDischargeActive(false)
 
 	conf := d.conf
 	until, target := conf.AdapterDisableUntil(), conf.AdapterDisableTarget()
@@ -113,6 +114,13 @@ func (d *Daemon) handleScheduleEngineEvent(eventType string, rule schedule.Rule,
 	}
 	if err != nil {
 		event.Error = err.Error()
+	}
+	detail := fmt.Sprintf("%s (%s)", rule.Name, rule.Action)
+	switch eventType {
+	case schedule.EventTriggered:
+		d.activity.record("schedule", "Schedule rule ran", detail)
+	case schedule.EventError:
+		d.activity.record("schedule", "Schedule rule failed", detail+": "+event.Error)
 	}
 	d.hub.Publish(events.ScheduleEvent, event)
 	d.publishStateChanged("schedule.updated")

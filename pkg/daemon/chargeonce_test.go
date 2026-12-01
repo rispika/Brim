@@ -852,3 +852,30 @@ func TestStartChargeOnceRejectsATargetAlreadyReached(t *testing.T) {
 		})
 	}
 }
+
+func TestCustomChargeOnceTargetValidationAndPersistence(t *testing.T) {
+	f := newFixture(t, firmwareLegacy, withFileConfig(), withCharge(70), withCharging(false))
+	f.file.SetUpperLimit(80)
+	for _, body := range []string{`{}`, `{"target":80}`, `{"target":101}`, `{"target":90.5}`} {
+		f.mustServe(http.MethodPost, "/charge-once/target", body, http.StatusBadRequest)
+	}
+	f.mustServe(http.MethodPost, "/charge-once/target", `{"target":92}`, http.StatusCreated)
+	if cfg := f.reloadFile(); cfg.ChargeOnceTarget() != 92 || cfg.UpperLimit() != 80 || !f.smc.chargingEnabled(t) {
+		t.Fatalf("charge target was not persisted or enforced: %d%% with a %d%% limit", cfg.ChargeOnceTarget(), cfg.UpperLimit())
+	}
+	f.mustServe(http.MethodPost, "/charge-once/target", `{"target":93}`, http.StatusBadRequest)
+}
+
+func TestNativeCustomChargeOnceTargetRequiresFullCharge(t *testing.T) {
+	f := newExactNativeFixture(t, withCharge(70))
+	f.file.SetUpperLimit(80)
+
+	f.mustServe(http.MethodPost, "/charge-once/target", `{"target":90}`, http.StatusConflict)
+	if f.file.ChargeOnceTarget() != 0 || f.native.disables != 0 {
+		t.Fatal("a rejected custom target changed native charging")
+	}
+	f.mustServe(http.MethodPost, "/charge-once/target", `{"target":100}`, http.StatusCreated)
+	if f.file.ChargeOnceTarget() != 100 || f.native.enabled {
+		t.Fatal("targeting 100% did not follow the native full-charge path")
+	}
+}

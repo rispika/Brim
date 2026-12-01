@@ -266,11 +266,16 @@ func TestStatusParsesPowerMode(t *testing.T) {
 			if err != nil {
 				t.Fatalf("Status() error = %v", err)
 			}
+			modes := map[string]PowerMode{"0": ModeAutomatic, "1": ModeLow, "2": ModeHigh}
 			want := Status{
-				Supported:     true,
-				BackendKey:    backendPowerMode,
-				BatteryActive: tc.wantBattery,
-				ACActive:      tc.wantAC,
+				Supported:         true,
+				BackendKey:        backendPowerMode,
+				SupportsHighPower: true,
+				CurrentMode:       modes[tc.ac],
+				BatteryMode:       modes[tc.battery],
+				ACMode:            modes[tc.ac],
+				BatteryActive:     tc.wantBattery,
+				ACActive:          tc.wantAC,
 				// The fake is on AC power, so the state in effect is ACActive.
 				Active: tc.wantAC,
 			}
@@ -290,7 +295,8 @@ func TestStatusParsesRealMacOS27Output(t *testing.T) {
 		t.Fatalf("Status() error = %v", err)
 	}
 	// powermode 0 is Automatic: supported, and nothing is active.
-	want := Status{Supported: true, BackendKey: backendPowerMode}
+	want := Status{Supported: true, BackendKey: backendPowerMode, SupportsHighPower: true,
+		CurrentMode: ModeAutomatic, BatteryMode: ModeAutomatic, ACMode: ModeAutomatic}
 	if got != want {
 		t.Fatalf("Status() = %+v, want %+v", got, want)
 	}
@@ -303,6 +309,7 @@ func TestStatusParsesRealMacOS27Output(t *testing.T) {
 		t.Fatalf("Status() error = %v", err)
 	}
 	want.Active = true
+	want.CurrentMode = ModeLow
 	if got != want {
 		t.Fatalf("Status() = %+v, want %+v", got, want)
 	}
@@ -333,19 +340,19 @@ func TestStatusParsesLowPowerMode(t *testing.T) {
 	}{
 		{
 			name: "off", battery: "0", ac: "0",
-			want: Status{Supported: true, BackendKey: backendLowPowerMode},
+			want: Status{Supported: true, BackendKey: backendLowPowerMode, BatteryMode: ModeAutomatic, ACMode: ModeAutomatic, CurrentMode: ModeAutomatic},
 		},
 		{
 			name: "battery on", battery: "1", ac: "0",
-			want: Status{Supported: true, BackendKey: backendLowPowerMode, BatteryActive: true},
+			want: Status{Supported: true, BackendKey: backendLowPowerMode, BatteryActive: true, BatteryMode: ModeLow, ACMode: ModeAutomatic, CurrentMode: ModeAutomatic},
 		},
 		{
 			name: "ac on", battery: "0", ac: "1",
-			want: Status{Supported: true, BackendKey: backendLowPowerMode, ACActive: true, Active: true},
+			want: Status{Supported: true, BackendKey: backendLowPowerMode, ACActive: true, Active: true, BatteryMode: ModeAutomatic, ACMode: ModeLow, CurrentMode: ModeLow},
 		},
 		{
 			name: "both on", battery: "1", ac: "1",
-			want: Status{Supported: true, BackendKey: backendLowPowerMode, BatteryActive: true, ACActive: true, Active: true},
+			want: Status{Supported: true, BackendKey: backendLowPowerMode, BatteryActive: true, ACActive: true, Active: true, BatteryMode: ModeLow, ACMode: ModeLow, CurrentMode: ModeLow},
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -366,7 +373,7 @@ func TestStatusParsesRealMacOS14Output(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Status() error = %v", err)
 	}
-	want := Status{Supported: true, BackendKey: backendLowPowerMode, Active: true}
+	want := Status{Supported: true, BackendKey: backendLowPowerMode, Active: true, BatteryMode: ModeAutomatic, ACMode: ModeAutomatic, CurrentMode: ModeLow}
 	if got != want {
 		t.Fatalf("Status() = %+v, want %+v", got, want)
 	}
@@ -488,6 +495,29 @@ func TestSetArguments(t *testing.T) {
 	}
 }
 
+func TestSetModeHigh(t *testing.T) {
+	fake := newFakePMSet(backendPowerMode, "1", "0")
+	controller := NewWithRunner(fake)
+	if err := controller.SetMode(ScopeAC, ModeHigh); err != nil {
+		t.Fatal(err)
+	}
+	if got := fake.lastWrite(); got != "-c powermode 2" {
+		t.Fatalf("pmset called with %q, want -c powermode 2", got)
+	}
+	status, err := controller.Status()
+	if err != nil || status.BatteryMode != ModeLow || status.CurrentMode != ModeHigh || status.Active {
+		t.Fatalf("status after selecting High Power on AC = %+v, err = %v", status, err)
+	}
+
+	legacy := newFakePMSet(backendLowPowerMode, "0", "0")
+	if err := NewWithRunner(legacy).SetMode(ScopeAll, ModeHigh); !errors.Is(err, ErrHighPowerUnsupported) {
+		t.Fatalf("legacy SetMode(high) returned %v", err)
+	}
+	if write := legacy.lastWrite(); write != "" {
+		t.Fatalf("legacy SetMode(high) wrote %q", write)
+	}
+}
+
 func TestSetAppliesScope(t *testing.T) {
 	// The write must land on the selected power sources only: -b leaves the AC
 	// setting alone, -c leaves the battery setting alone, -a does both.
@@ -508,8 +538,8 @@ func TestSetAppliesScope(t *testing.T) {
 			if err != nil {
 				t.Fatalf("parsePowerSettings() error = %v", err)
 			}
-			if settings.battery != tc.wantBattery || settings.ac != tc.wantAC {
-				t.Fatalf("battery=%t ac=%t, want battery=%t ac=%t", settings.battery, settings.ac, tc.wantBattery, tc.wantAC)
+			if battery, ac := settings.battery == ModeLow, settings.ac == ModeLow; battery != tc.wantBattery || ac != tc.wantAC {
+				t.Fatalf("battery=%t ac=%t, want battery=%t ac=%t", battery, ac, tc.wantBattery, tc.wantAC)
 			}
 		})
 	}
@@ -858,16 +888,21 @@ func TestAutoTrackerConcurrentUse(t *testing.T) {
 func TestStatusJSON(t *testing.T) {
 	// The daemon exposes this over HTTP and SSE; the field names are a wire
 	// contract the menu bar app reads.
-	got, err := jsonValue(Status{Supported: true, BackendKey: backendPowerMode, BatteryActive: true})
+	got, err := jsonValue(Status{Supported: true, BackendKey: backendPowerMode, BatteryActive: true,
+		SupportsHighPower: true, CurrentMode: ModeHigh, BatteryMode: ModeLow, ACMode: ModeHigh})
 	if err != nil {
 		t.Fatalf("marshal Status: %v", err)
 	}
 	want := map[string]any{
-		"supported":     true,
-		"backendKey":    "powermode",
-		"batteryActive": true,
-		"acActive":      false,
-		"active":        false,
+		"supported":         true,
+		"backendKey":        "powermode",
+		"supportsHighPower": true,
+		"currentMode":       "high",
+		"batteryMode":       "low",
+		"acMode":            "high",
+		"batteryActive":     true,
+		"acActive":          false,
+		"active":            false,
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("Status JSON = %v, want %v", got, want)
@@ -905,8 +940,8 @@ func TestStatusOnOffSetting(t *testing.T) {
 	if !ok {
 		t.Fatal("findSetting() did not find a bare backend setting")
 	}
-	if active, err := settingActive(backendPowerMode, value); err != nil || !active {
-		t.Fatalf("bare powermode active=%t, err=%v, want true", active, err)
+	if mode, err := settingMode(backendPowerMode, value); err != nil || mode != ModeLow {
+		t.Fatalf("bare powermode mode=%s, err=%v, want low", mode, err)
 	}
 }
 

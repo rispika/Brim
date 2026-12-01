@@ -24,6 +24,12 @@ public enum MenuBarIconStyle: String, Codable, Sendable, CaseIterable, Identifia
     }
 }
 
+public enum PopoverWidgetID: String, Codable, Sendable, CaseIterable, Identifiable {
+    case powerFlow, powerMode, energyConsumers, specifications
+
+    public var id: String { rawValue }
+}
+
 // MARK: - Temperature
 
 public enum TemperatureUnit: String, Codable, Sendable, CaseIterable, Identifiable {
@@ -149,6 +155,11 @@ public enum AppPreferenceKey: String, CaseIterable, Sendable {
     case showPowerFlowInPopover = "dev.brim.pref.showPowerFlowInPopover"
     case showEnergySectionInPopover = "dev.brim.pref.showEnergySectionInPopover"
     case showMetricsFooterInPopover = "dev.brim.pref.showMetricsFooterInPopover"
+    case showDockIcon = "dev.brim.pref.showDockIcon"
+    case hideMenuBarIcon = "dev.brim.pref.hideMenuBarIcon"
+    case compactPopoverMode = "dev.brim.pref.compactPopoverMode"
+    case showPowerModeInPopover = "dev.brim.pref.showPowerModeInPopover"
+    case popoverWidgetOrder = "dev.brim.pref.popoverWidgetOrder"
     case notifications = "dev.brim.pref.notifications"
     case onboardingCompleted = "dev.brim.pref.onboardingCompleted"
 }
@@ -212,6 +223,41 @@ public final class AppPreferences {
         }
     }
 
+    public var showDockIcon: Bool {
+        didSet {
+            guard showDockIcon != oldValue else { return }
+            store(showDockIcon, for: .showDockIcon)
+        }
+    }
+
+    public var hideMenuBarIcon: Bool {
+        didSet {
+            guard hideMenuBarIcon != oldValue else { return }
+            store(hideMenuBarIcon, for: .hideMenuBarIcon)
+        }
+    }
+
+    public var compactPopoverMode: Bool {
+        didSet {
+            guard compactPopoverMode != oldValue else { return }
+            store(compactPopoverMode, for: .compactPopoverMode)
+        }
+    }
+
+    public var showPowerModeInPopover: Bool {
+        didSet {
+            guard showPowerModeInPopover != oldValue else { return }
+            store(showPowerModeInPopover, for: .showPowerModeInPopover)
+        }
+    }
+
+    public var popoverWidgetOrder: [PopoverWidgetID] {
+        didSet {
+            guard popoverWidgetOrder != oldValue else { return }
+            store(popoverWidgetOrder.map(\.rawValue), for: .popoverWidgetOrder)
+        }
+    }
+
     public var notifications: NotificationPreferences {
         didSet {
             guard notifications != oldValue, !isResetting else { return }
@@ -239,6 +285,12 @@ public final class AppPreferences {
             from: defaults, for: .showEnergySectionInPopover, default: true)
         showMetricsFooterInPopover = Self.boolValue(
             from: defaults, for: .showMetricsFooterInPopover, default: true)
+        showDockIcon = Self.boolValue(from: defaults, for: .showDockIcon, default: false)
+        hideMenuBarIcon = Self.boolValue(from: defaults, for: .hideMenuBarIcon, default: false)
+        compactPopoverMode = Self.boolValue(from: defaults, for: .compactPopoverMode, default: false)
+        showPowerModeInPopover = Self.boolValue(from: defaults, for: .showPowerModeInPopover, default: true)
+        popoverWidgetOrder = defaults.stringArray(forKey: AppPreferenceKey.popoverWidgetOrder.rawValue)?
+            .compactMap(PopoverWidgetID.init(rawValue:)) ?? PopoverWidgetID.allCases
         notifications = Self.notificationsValue(from: defaults)
         onboardingCompleted = Self.boolValue(from: defaults, for: .onboardingCompleted, default: false)
     }
@@ -256,6 +308,11 @@ public final class AppPreferences {
         showPowerFlowInPopover = true
         showEnergySectionInPopover = true
         showMetricsFooterInPopover = true
+        showDockIcon = false
+        hideMenuBarIcon = false
+        compactPopoverMode = false
+        showPowerModeInPopover = true
+        popoverWidgetOrder = PopoverWidgetID.allCases
         notifications = NotificationPreferences()
         onboardingCompleted = false
         isResetting = false

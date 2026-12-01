@@ -1212,3 +1212,18 @@ func TestAutomationRulesListKeepsDistinctActions(t *testing.T) {
 		t.Fatalf("a rule that never ran lists a last run:\n%s", &out)
 	}
 }
+
+func TestPowerModeCommand(t *testing.T) {
+	daemon := newFakeDaemon(t)
+	daemon.handle(http.MethodPut, "/low-power-mode", http.StatusCreated, "ok")
+
+	if _, err := runCommand(t, daemon, "low-power", "mode", "high", "--scope", "ac"); err != nil {
+		t.Fatal(err)
+	}
+	call := daemon.onlyCall()
+	body := decodeJSONBody[map[string]string](t, call.Body)
+	if call.Method != http.MethodPut || call.Path != "/low-power-mode" || len(body) != 2 ||
+		body["scope"] != "ac" || body["mode"] != "high" {
+		t.Fatalf("unexpected power mode request: %+v", call)
+	}
+}

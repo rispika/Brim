@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -17,7 +18,10 @@ import (
 	"github.com/charlie0129/batt/pkg/compatibility"
 	"github.com/charlie0129/batt/pkg/config"
 	"github.com/charlie0129/batt/pkg/events"
+	"github.com/charlie0129/batt/pkg/history"
+	"github.com/charlie0129/batt/pkg/lowpower"
 	"github.com/charlie0129/batt/pkg/powerinfo"
+	"github.com/charlie0129/batt/pkg/schedule"
 )
 
 func (c *Client) SetLimit(l int) (string, error) {
@@ -396,6 +400,186 @@ func (c *Client) SetCalibrationDischargeThreshold(threshold int) (string, error)
 
 func (c *Client) SetCalibrationHoldDurationMinutes(minutes int) (string, error) {
 	return c.Put("/calibration/hold-duration", strconv.Itoa(minutes))
+}
+
+// HeatProtectionRequest is the body of PUT /heat-protection. Nil optionals are
+// omitted so the daemon keeps its current value.
+type HeatProtectionRequest struct {
+	Enabled     bool     `json:"enabled"`
+	ThresholdC  *float64 `json:"thresholdC,omitempty"`
+	HysteresisC *float64 `json:"hysteresisC,omitempty"`
+}
+
+// AutoDischargeRequest is the body of PUT /auto-discharge.
+type AutoDischargeRequest struct {
+	Enabled    bool `json:"enabled"`
+	MinBattery *int `json:"minBattery,omitempty"`
+}
+
+// LowPowerModeRequest is the body of PUT /low-power-mode.
+type LowPowerModeRequest struct {
+	Scope   lowpower.Scope `json:"scope"`
+	Enabled bool           `json:"enabled"`
+}
+
+// LowPowerModeAutoRequest is the body of PUT /low-power-mode/auto.
+type LowPowerModeAutoRequest struct {
+	OnDischarge *bool `json:"onDischarge,omitempty"`
+	OnBattery   *bool `json:"onBattery,omitempty"`
+}
+
+// SetHeatProtection enables or disables heat protection. A nil threshold or
+// hysteresis keeps the configured value.
+func (c *Client) SetHeatProtection(enabled bool, thresholdC, hysteresisC *float64) (string, error) {
+	payload, err := json.Marshal(HeatProtectionRequest{
+		Enabled:     enabled,
+		ThresholdC:  thresholdC,
+		HysteresisC: hysteresisC,
+	})
+	if err != nil {
+		return "", pkgerrors.Wrap(err, "failed to encode heat protection request")
+	}
+	return c.Put("/heat-protection", string(payload))
+}
+
+// SetAutoDischarge enables or disables automatic discharge. A nil minBattery
+// keeps the configured battery floor.
+func (c *Client) SetAutoDischarge(enabled bool, minBattery *int) (string, error) {
+	payload, err := json.Marshal(AutoDischargeRequest{Enabled: enabled, MinBattery: minBattery})
+	if err != nil {
+		return "", pkgerrors.Wrap(err, "failed to encode auto-discharge request")
+	}
+	return c.Put("/auto-discharge", string(payload))
+}
+
+// SetMagSafeLEDSleepOff controls whether the MagSafe LED is turned off during
+// sleep.
+func (c *Client) SetMagSafeLEDSleepOff(enabled bool) (string, error) {
+	payload, err := json.Marshal(enabled)
+	if err != nil {
+		return "", pkgerrors.Wrap(err, "failed to encode MagSafe LED sleep request")
+	}
+	return c.Put("/magsafe-led/sleep-off", string(payload))
+}
+
+// GetLowPowerMode reports the Low Power Mode state macOS holds.
+func (c *Client) GetLowPowerMode() (*lowpower.Status, error) {
+	ret, err := c.Get("/low-power-mode")
+	if err != nil {
+		return nil, pkgerrors.Wrap(err, "failed to get Low Power Mode status")
+	}
+	var status lowpower.Status
+	if err := json.Unmarshal([]byte(ret), &status); err != nil {
+		return nil, pkgerrors.Wrap(err, "failed to unmarshal Low Power Mode status")
+	}
+	return &status, nil
+}
+
+// SetLowPowerMode turns Low Power Mode on or off for one power source scope.
+func (c *Client) SetLowPowerMode(scope lowpower.Scope, enabled bool) (string, error) {
+	if scope == "" {
+		scope = lowpower.ScopeAll
+	}
+	payload, err := json.Marshal(LowPowerModeRequest{Scope: scope, Enabled: enabled})
+	if err != nil {
+		return "", pkgerrors.Wrap(err, "failed to encode Low Power Mode request")
+	}
+	return c.Put("/low-power-mode", string(payload))
+}
+
+// SetLowPowerModeAuto configures automatic Low Power Mode. Nil optionals keep
+// the configured rule.
+func (c *Client) SetLowPowerModeAuto(onDischarge, onBattery *bool) (string, error) {
+	payload, err := json.Marshal(LowPowerModeAutoRequest{OnDischarge: onDischarge, OnBattery: onBattery})
+	if err != nil {
+		return "", pkgerrors.Wrap(err, "failed to encode automatic Low Power Mode request")
+	}
+	return c.Put("/low-power-mode/auto", string(payload))
+}
+
+// GetHistory queries the battery history. An empty range defaults to 24h and a
+// non-positive maxPoints defaults to the daemon's own default.
+func (c *Client) GetHistory(rangeSpec string, maxPoints int) (*history.QueryResult, error) {
+	query := url.Values{}
+	if rangeSpec != "" {
+		query.Set("range", rangeSpec)
+	}
+	if maxPoints > 0 {
+		query.Set("maxPoints", strconv.Itoa(maxPoints))
+	}
+	path := "/history"
+	if encoded := query.Encode(); encoded != "" {
+		path += "?" + encoded
+	}
+	ret, err := c.Get(path)
+	if err != nil {
+		return nil, pkgerrors.Wrap(err, "failed to get battery history")
+	}
+	var result history.QueryResult
+	if err := json.Unmarshal([]byte(ret), &result); err != nil {
+		return nil, pkgerrors.Wrap(err, "failed to unmarshal battery history")
+	}
+	return &result, nil
+}
+
+// ListSchedules returns every automation rule, sorted by name.
+func (c *Client) ListSchedules() ([]schedule.Rule, error) {
+	ret, err := c.Get("/schedules")
+	if err != nil {
+		return nil, pkgerrors.Wrap(err, "failed to list automation schedules")
+	}
+	var rules []schedule.Rule
+	if err := json.Unmarshal([]byte(ret), &rules); err != nil {
+		return nil, pkgerrors.Wrap(err, "failed to unmarshal automation schedules")
+	}
+	return rules, nil
+}
+
+// UpsertSchedule creates a rule when its ID is empty and updates it otherwise.
+func (c *Client) UpsertSchedule(rule schedule.Rule) (*schedule.Rule, error) {
+	payload, err := json.Marshal(rule)
+	if err != nil {
+		return nil, pkgerrors.Wrap(err, "failed to encode automation schedule")
+	}
+	method, path := "POST", "/schedules"
+	if rule.ID != "" {
+		method, path = "PUT", "/schedules/"+url.PathEscape(rule.ID)
+	}
+	ret, err := c.Send(method, path, string(payload))
+	if err != nil {
+		return nil, pkgerrors.Wrap(err, "failed to save automation schedule")
+	}
+	var saved schedule.Rule
+	if err := json.Unmarshal([]byte(ret), &saved); err != nil {
+		return nil, pkgerrors.Wrap(err, "failed to unmarshal automation schedule")
+	}
+	return &saved, nil
+}
+
+// DeleteSchedule removes one automation rule.
+func (c *Client) DeleteSchedule(id string) error {
+	if _, err := c.Delete("/schedules/" + url.PathEscape(id)); err != nil {
+		return pkgerrors.Wrapf(err, "failed to delete automation schedule %q", id)
+	}
+	return nil
+}
+
+// SetScheduleEnabled enables or disables one automation rule and returns the
+// updated rule.
+func (c *Client) SetScheduleEnabled(id string, enabled bool) (*schedule.Rule, error) {
+	payload, err := json.Marshal(enabled)
+	if err != nil {
+		return nil, pkgerrors.Wrap(err, "failed to encode schedule enabled state")
+	}
+	ret, err := c.Put("/schedules/"+url.PathEscape(id)+"/enabled", string(payload))
+	if err != nil {
+		return nil, pkgerrors.Wrapf(err, "failed to set automation schedule %q enabled state", id)
+	}
+	var saved schedule.Rule
+	if err := json.Unmarshal([]byte(ret), &saved); err != nil {
+		return nil, pkgerrors.Wrap(err, "failed to unmarshal automation schedule")
+	}
+	return &saved, nil
 }
 
 func parseBoolResponse(resp string) (bool, error) {

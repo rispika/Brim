@@ -25,6 +25,26 @@ type statusData struct {
 	config        *config.RawFileConfig
 	capabilities  compatibility.Capabilities
 	noDrain       *client.NoDrainStatus
+	// power is the deep telemetry snapshot. It is nil when the daemon does not
+	// report it, which is why every field read from it is guarded.
+	power *powerinfo.PowerTelemetry
+}
+
+// adapterRatedWatts reports what the attached power adapter is rated for.
+// Zero means the daemon or the hardware did not report it.
+func (d *statusData) adapterRatedWatts() int {
+	if d.power == nil {
+		return 0
+	}
+	return d.power.Adapter.RatedWatts
+}
+
+// batteryTemperatureC reports the battery temperature. Zero means unknown.
+func (d *statusData) batteryTemperatureC() float64 {
+	if d.power == nil {
+		return 0
+	}
+	return d.power.Battery.TemperatureC
 }
 
 // chargeTarget returns the percentage brim is charging the battery towards. A
@@ -171,6 +191,7 @@ func fetchStatusData() (*statusData, error) {
 	if tr, err := apiClient.GetTelemetry(true, capabilities.Calibration); err == nil {
 		if tr.Power != nil {
 			data.cycleCount = &tr.Power.Battery.CycleCount
+			data.power = tr.Power
 		}
 		data.calibration = tr.Calibration
 	}
@@ -292,6 +313,14 @@ func NewStatusCommand() *cobra.Command {
 			if data.cycleCount != nil {
 				cmd.Printf("  Cycle count: %s\n", bold("%d", *data.cycleCount))
 			}
+			if temperature := data.batteryTemperatureC(); temperature > 0 {
+				cmd.Printf("  Temperature: %s\n", bold("%.1f °C", temperature))
+			}
+			// Only shown when the adapter reports a rating; USB-C cables that do
+			// not carry it leave the field empty rather than showing "0 W".
+			if rated := data.adapterRatedWatts(); rated > 0 {
+				cmd.Printf("  Adapter rated power: %s\n", bold("%d W", rated))
+			}
 			// Show charge rate in Watts with sign (+ charging, - discharging) and bright color (bold)
 			watts := float64(data.batteryInfo.ChargeRate) / 1e3
 			var rateStr string
@@ -307,6 +336,30 @@ func NewStatusCommand() *cobra.Command {
 			cmd.Printf("  Voltage: %s\n", bold("%.2f V", data.batteryInfo.DesignVoltage))
 
 			cmd.Println()
+
+			// Protection and automation. Both settings belong to the daemon and
+			// are only meaningful where the hardware supports them.
+			if data.capabilities.ChargingControl || data.capabilities.AdapterControl {
+				cmd.Println(bold("Protection:"))
+				if data.capabilities.ChargingControl {
+					if cfg.HeatProtectionEnabled() {
+						threshold, hysteresis := cfg.HeatProtectionThresholdC(), cfg.HeatProtectionHysteresisC()
+						cmd.Printf("  Heat protection: %s (pauses at %.1f °C, resumes at %.1f °C)\n",
+							bold("enabled"), threshold, threshold-hysteresis)
+					} else {
+						cmd.Printf("  Heat protection: %s\n", bold("disabled"))
+					}
+				}
+				if data.capabilities.AdapterControl {
+					if cfg.AutoDischarge() {
+						cmd.Printf("  Auto-discharge: %s (battery floor %d%%)\n",
+							bold("enabled"), cfg.AutoDischargeMinBattery())
+					} else {
+						cmd.Printf("  Auto-discharge: %s\n", bold("disabled"))
+					}
+				}
+				cmd.Println()
+			}
 
 			// Config.
 			cmd.Println(bold("Battery configuration:"))

@@ -1,0 +1,175 @@
+package main
+
+import (
+	"fmt"
+
+	"github.com/spf13/cobra"
+
+	"github.com/charlie0129/batt/pkg/lowpower"
+)
+
+func NewLowPowerCommand() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:     "low-power",
+		Short:   "Inspect and control macOS Low Power Mode",
+		GroupID: gAdvanced,
+		Long: `Inspect and control macOS Low Power Mode.
+
+Low Power Mode is a macOS setting, not a brim-owned one. brim can switch it for
+the power sources you choose and can also automate it based on how your Mac is
+powered. Some Macs do not offer Low Power Mode; their status reports it as
+unsupported.`,
+		Example: `  brim low-power status
+  brim low-power enable
+  brim low-power enable --scope battery
+  brim low-power disable --scope ac
+  brim low-power auto --on-discharge true --on-battery false`,
+	}
+
+	cmd.AddCommand(
+		newLowPowerStatusCommand(),
+		newLowPowerSetCommand(true),
+		newLowPowerSetCommand(false),
+		newLowPowerAutoCommand(),
+	)
+
+	return cmd
+}
+
+func newLowPowerStatusCommand() *cobra.Command {
+	return &cobra.Command{
+		Use:   "status",
+		Short: "Show the Low Power Mode state",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			status, err := apiClient.GetLowPowerMode()
+			if err != nil {
+				return explainUnsupported(err, "Low Power Mode control")
+			}
+			if !status.Supported {
+				cmd.Println("Low Power Mode is not supported on this Mac.")
+				return nil
+			}
+			onOff := func(v bool) string {
+				if v {
+					return "on"
+				}
+				return "off"
+			}
+			cmd.Printf("Low Power Mode: %s\n", onOff(status.Active))
+			cmd.Printf("  On battery: %s\n", onOff(status.BatteryActive))
+			cmd.Printf("  On AC power: %s\n", onOff(status.ACActive))
+			if cfg, err := apiClient.GetConfig(); err == nil && cfg != nil {
+				onDischarge, onBattery := false, false
+				if cfg.LowPowerModeOnDischarge != nil {
+					onDischarge = *cfg.LowPowerModeOnDischarge
+				}
+				if cfg.LowPowerModeOnBattery != nil {
+					onBattery = *cfg.LowPowerModeOnBattery
+				}
+				cmd.Printf("  Automatic on discharge: %s\n", onOff(onDischarge))
+				cmd.Printf("  Automatic on battery power: %s\n", onOff(onBattery))
+			}
+			return nil
+		},
+	}
+}
+
+func newLowPowerSetCommand(enabled bool) *cobra.Command {
+	var scopeFlag string
+	verb, action, short := "enable", "enabled", "Turn Low Power Mode on"
+	if !enabled {
+		verb, action, short = "disable", "disabled", "Turn Low Power Mode off"
+	}
+
+	cmd := &cobra.Command{
+		Use:   verb,
+		Short: short,
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			scope, err := lowpower.ParseScope(scopeFlag)
+			if err != nil {
+				return fmt.Errorf("%w (choose all, battery or ac)", err)
+			}
+			if _, err := apiClient.SetLowPowerMode(scope, enabled); err != nil {
+				return explainUnsupported(fmt.Errorf("failed to %s Low Power Mode: %w", verb, err), "Low Power Mode control")
+			}
+			cmd.Printf("Low Power Mode %s for %s power.\n", action, scope)
+			return nil
+		},
+	}
+	cmd.Flags().StringVar(&scopeFlag, "scope", string(lowpower.ScopeAll), "power source to change: all, battery or ac")
+	return cmd
+}
+
+func newLowPowerAutoCommand() *cobra.Command {
+	var onDischarge, onBattery string
+
+	cmd := &cobra.Command{
+		Use:   "auto",
+		Short: "Automatically switch Low Power Mode based on the power source",
+		Long: `Automatically switch Low Power Mode based on the power source.
+
+With "on discharge", brim turns Low Power Mode on while the battery is draining
+and off while the Mac is on wall power. With "on battery", Low Power Mode is
+switched based on the power source setting macOS keeps, which is what enables it
+on battery. Only the flags you pass are changed.`,
+		Example: `  brim low-power auto --on-discharge true
+  brim low-power auto --on-battery false
+  brim low-power auto --on-discharge true --on-battery false`,
+		Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			onDischargeSet := cmd.Flags().Changed("on-discharge")
+			onBatterySet := cmd.Flags().Changed("on-battery")
+			if !onDischargeSet && !onBatterySet {
+				return fmt.Errorf("nothing to change: pass --on-discharge and/or --on-battery")
+			}
+			var dischargePtr, batteryPtr *bool
+			if onDischargeSet {
+				value, err := parseBoolFlag("--on-discharge", onDischarge)
+				if err != nil {
+					return err
+				}
+				dischargePtr = &value
+			}
+			if onBatterySet {
+				value, err := parseBoolFlag("--on-battery", onBattery)
+				if err != nil {
+					return err
+				}
+				batteryPtr = &value
+			}
+			if _, err := apiClient.SetLowPowerModeAuto(dischargePtr, batteryPtr); err != nil {
+				return explainUnsupported(fmt.Errorf("failed to configure automatic Low Power Mode: %w", err), "Low Power Mode control")
+			}
+			// Report what the daemon now enforces, not just the flags.
+			onOff := func(v bool) string {
+				if v {
+					return "on"
+				}
+				return "off"
+			}
+			dischargeValue, batteryValue := false, false
+			if dischargePtr != nil {
+				dischargeValue = *dischargePtr
+			}
+			if batteryPtr != nil {
+				batteryValue = *batteryPtr
+			}
+			if cfg, err := apiClient.GetConfig(); err == nil && cfg != nil {
+				if cfg.LowPowerModeOnDischarge != nil {
+					dischargeValue = *cfg.LowPowerModeOnDischarge
+				}
+				if cfg.LowPowerModeOnBattery != nil {
+					batteryValue = *cfg.LowPowerModeOnBattery
+				}
+			}
+			cmd.Printf("Automatic Low Power Mode: on discharge %s, on battery power %s.\n",
+				onOff(dischargeValue), onOff(batteryValue))
+			return nil
+		},
+	}
+	cmd.Flags().StringVar(&onDischarge, "on-discharge", "", "turn Low Power Mode on while discharging, true or false")
+	cmd.Flags().StringVar(&onBattery, "on-battery", "", "turn Low Power Mode on for battery power, true or false")
+	return cmd
+}

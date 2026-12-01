@@ -231,6 +231,11 @@ Report issues: https://github.com/rispika/Brim/issues`,
 		NewInstallCommand(),
 		NewUninstallCommand(),
 		NewScheduleCommand(),
+		NewAutomationCommand(),
+		NewHeatProtectionCommand(),
+		NewAutoDischargeCommand(),
+		NewLowPowerCommand(),
+		NewHistoryCommand(),
 		gui.NewGUICommand(""),
 	)
 

@@ -20,10 +20,10 @@ func NewChargeCommand() *cobra.Command {
 		GroupID: gBasic,
 		Long: `Charge the battery once, then let the configured charge limit apply again.
 
-Your charge limit and lower-limit delta stay as they are, so normal behavior resumes as soon as the battery reaches the target. A one-time charge survives a daemon restart or reboot. Cancel it with "batt charge cancel"; setting a limit with "batt limit" cancels it too. Native mode does not support "batt charge now"; "batt charge full" remains available.`,
-		Example: `  batt charge now
-  batt charge full
-  batt charge cancel`,
+Your charge limit and lower-limit delta stay as they are, so normal behavior resumes as soon as the battery reaches the target. A one-time charge survives a daemon restart or reboot. Cancel it with "brim charge cancel"; setting a limit with "brim limit" cancels it too. Native mode does not support "brim charge now"; "brim charge full" remains available.`,
+		Example: `  brim charge now
+  brim charge full
+  brim charge cancel`,
 	}
 
 	cmd.AddCommand(
@@ -32,7 +32,7 @@ Your charge limit and lower-limit delta stay as they are, so normal behavior res
 			Short: "Charge to the configured limit now",
 			Long: `Charge to the configured upper limit now.
 
-In modes with a lower limit, this starts charging without waiting for the charge to fall below that threshold. The lower limit is not changed. Native mode does not support this action because macOS controls when charging resumes. Use "batt charge full" instead.`,
+In modes with a lower limit, this starts charging without waiting for the charge to fall below that threshold. The lower limit is not changed. Native mode does not support this action because macOS controls when charging resumes. Use "brim charge full" instead.`,
 			Args: cobra.NoArgs,
 			RunE: func(_ *cobra.Command, _ []string) error {
 				return runChargeOnce(
@@ -62,7 +62,7 @@ Your charge limit is restored automatically as soon as the battery reaches 100%.
 			Short: "Cancel the one-time charge",
 			Long: `Cancel a running one-time charge.
 
-batt restores the configured charge limit immediately. In native mode, macOS can take a few minutes to apply it while the battery is charging, and the battery can take a minute or more to respond.`,
+brim restores the configured charge limit immediately. In native mode, macOS can take a few minutes to apply it while the battery is charging, and the battery can take a minute or more to respond.`,
 			Args: cobra.NoArgs,
 			RunE: func(_ *cobra.Command, _ []string) error {
 				return runChargeOnce(

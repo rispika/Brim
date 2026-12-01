@@ -17,15 +17,15 @@ func NewScheduleCommand() *cobra.Command {
 		Long: `Manage automatic calibration schedule.
 
 The schedule command can be used in multiple ways:
-  batt schedule 'minute hour day month weekday' Set schedule with cron expression
-  batt schedule disable                         Disable the schedule
-  batt schedule postpone [duration]             Postpone next run
-  batt schedule skip                            Skip next run
-  batt schedule show                            Show current schedule`,
-		Example: `  batt schedule '0 10 * * 0' (At 10:00 on Sunday)
-  batt schedule '0 10 1 * *' (At 10:00 on the first day of every month)
-  batt schedule '0 10 1 */2 *' (At 10:00 on the first day of every two months)
-  batt schedule '0 10 1 */3 *' (At 10:00 on the first day of every three months)`,
+  brim schedule 'minute hour day month weekday' Set schedule with cron expression
+  brim schedule disable                         Disable the schedule
+  brim schedule postpone [duration]             Postpone next run
+  brim schedule skip                            Skip next run
+  brim schedule show                            Show current schedule`,
+		Example: `  brim schedule '0 10 * * 0' (At 10:00 on Sunday)
+  brim schedule '0 10 1 * *' (At 10:00 on the first day of every month)
+  brim schedule '0 10 1 */2 *' (At 10:00 on the first day of every two months)
+  brim schedule '0 10 1 */3 *' (At 10:00 on the first day of every three months)`,
 		GroupID: gAdvanced,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			// If no arguments, show the current schedule
@@ -67,9 +67,9 @@ func newSchedulePostponeCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "postpone [duration]",
 		Short: "Postpone the next scheduled calibration run",
-		Example: `  batt schedule postpone      (Postpone by 1 hour)
-  batt schedule postpone 90m  (Postpone by 90 minutes)
-  batt schedule postpone 2h   (Postpone by 2 hours)`,
+		Example: `  brim schedule postpone      (Postpone by 1 hour)
+  brim schedule postpone 90m  (Postpone by 90 minutes)
+  brim schedule postpone 2h   (Postpone by 2 hours)`,
 		Long: `Postpone the next scheduled calibration run by a specified duration.
 If no duration is provided, defaults to 1 hour.`,
 		Args: cobra.MaximumNArgs(1),

@@ -21,9 +21,9 @@ ENTRY           := ./cmd/batt
 # All supported platforms for binary distribution
 BIN_PLATFORMS   := darwin/arm64
 # Binary basename (.exe will be automatically added when building for Windows)
-BIN             := batt
+BIN             := brim
 # macOS specific settings
-MACOSX_DEPLOYMENT_TARGET ?= 13.0
+MACOSX_DEPLOYMENT_TARGET ?= 14.0
 
 # Setup make variables
 include makefiles/consts.mk
@@ -31,19 +31,42 @@ include makefiles/consts.mk
 # Setup common targets
 include makefiles/targets.mk
 
+# Swift app sources (built by `make swift-app` / `make app`)
+SWIFT_APP_DIR       := app
+SWIFT_APP_BIN       := $(SWIFT_APP_DIR)/.build/release/Brim
+# App bundle assembled by `make app`
+APP_BUNDLE_NAME     := Brim
+APP_BUNDLE          := $(DIST)/$(APP_BUNDLE_NAME).app
+APP_BUNDLE_TEMPLATE := hack/boilerplates/$(APP_BUNDLE_NAME).app
+
+lint: # @HELP run golangci-lint
 lint:
 	bash build/lint.sh
 
-app: build
-	rm -rf bin/batt.app
-	cp -r hack/boilerplates/batt.app bin
-	export version=$$(echo "$(VERSION)" | sed 's/v//g') && sed -i '' "s|BATT_VERSION|$$version|g" bin/batt.app/Contents/Info.plist
-	mkdir -p bin/batt.app/Contents/MacOS
-	cp bin/batt bin/batt.app/Contents/MacOS/batt
-	mkdir -p bin/batt.app/Contents/Resources/vi.lproj
-	cp pkg/gui/vi.lproj/Localizable.strings bin/batt.app/Contents/Resources/vi.lproj/Localizable.strings
-	mkdir -p bin/batt.app/Contents/Resources/zh-CN.lproj
-	cp pkg/gui/zh-CN.lproj/Localizable.strings bin/batt.app/Contents/Resources/zh-CN.lproj/Localizable.strings
+test: # @HELP run all Go tests
+test:
+	go test -race ./...
 
+swift-app: # @HELP build the Swift menu bar app (requires app/Package.swift)
+swift-app:
+	@if [ ! -f "$(SWIFT_APP_DIR)/Package.swift" ]; then \
+		echo "error: $(SWIFT_APP_DIR)/Package.swift is missing; the Swift app sources are not present in this checkout" >&2; \
+		echo "error: copy the app/ directory next to the Go sources, or run 'make build' for the CLI only" >&2; \
+		exit 1; \
+	fi
+	cd "$(SWIFT_APP_DIR)" && swift build -c release
+
+app: # @HELP build the Brim.app bundle (Go daemon + Swift app)
+app: build swift-app
+	rm -rf "$(APP_BUNDLE)"
+	cp -r "$(APP_BUNDLE_TEMPLATE)" "$(APP_BUNDLE)"
+	export version=$$(echo "$(VERSION)" | sed 's/v//g') && sed -i '' "s|BRIM_VERSION|$$version|g" "$(APP_BUNDLE)/Contents/Info.plist"
+	mkdir -p "$(APP_BUNDLE)/Contents/MacOS"
+	cp "$(SWIFT_APP_BIN)" "$(APP_BUNDLE)/Contents/MacOS/$(APP_BUNDLE_NAME)"
+	mkdir -p "$(APP_BUNDLE)/Contents/Helpers"
+	cp "$(DIST)/$(BIN_BASENAME)" "$(APP_BUNDLE)/Contents/Helpers/brim-daemon"
+	chmod 755 "$(APP_BUNDLE)/Contents/Helpers/brim-daemon"
+
+dmg: # @HELP build a distributable Brim-<version>.dmg
 dmg: app
-	cd bin && create-dmg --volname batt --app-drop-link 360 130 --icon batt 130 130 --format ULMO "batt-$(VERSION).dmg" batt.app
+	cd "$(DIST)" && create-dmg --volname "$(APP_BUNDLE_NAME)" --app-drop-link 360 130 --icon "$(APP_BUNDLE_NAME)" 130 130 --format ULMO "$(APP_BUNDLE_NAME)-$(VERSION).dmg" "$(APP_BUNDLE_NAME).app"

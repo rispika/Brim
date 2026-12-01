@@ -3,6 +3,6 @@ package hack
 import _ "embed"
 
 var (
-	//go:embed cc.chlc.batt.plist
+	//go:embed dev.brim.daemon.plist
 	LaunchDaemonPlistTemplate string
 )

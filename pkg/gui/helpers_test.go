@@ -80,7 +80,7 @@ func TestInstallDaemonStagesExecutable(t *testing.T) {
 				}
 				want += fmt.Sprintf("'%s' install --allow-non-root-access\n", staged)
 				want += "/bin/mkdir -p '/usr/local/bin'\n"
-				want += "/bin/ln -sfn '/Library/PrivilegedHelperTools/cc.chlc.batt' '/usr/local/bin/batt'\n"
+				want += fmt.Sprintf("/bin/ln -sfn '%s' '/usr/local/bin/batt'\n", daemon.InstalledBinaryPath)
 				if script != want || strings.Contains(script, exe) {
 					t.Errorf("install script = %q, want %q", script, want)
 				}

@@ -14,11 +14,11 @@ func NewInstallCommand() *cobra.Command {
 		Use:    "install",
 		Hidden: true,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			return errors.New("install command is not available on Homebrew-installed batt. Use `sudo brew services start batt` instead.")
+			return errors.New("install command is not available on Homebrew-installed brim. Use `sudo brew services start brim` instead.")
 		},
 	}
 
-	cmd.Flags().Bool("allow-non-root-access", false, "Allow non-root users to access batt daemon.")
+	cmd.Flags().Bool("allow-non-root-access", false, "Allow non-root users to access brim daemon.")
 
 	return cmd
 }
@@ -29,7 +29,7 @@ func NewUninstallCommand() *cobra.Command {
 		Use:    "uninstall",
 		Hidden: true,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			return errors.New("uninstall command is not available on Homebrew-installed batt. Use `sudo brew services stop batt` instead.")
+			return errors.New("uninstall command is not available on Homebrew-installed brim. Use `sudo brew services stop brim` instead.")
 		},
 	}
 }

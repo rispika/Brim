@@ -22,7 +22,16 @@ type Config interface {
 	DisableUntil() time.Time
 	PreDisableLimit() int
 	AdapterDisableUntil() time.Time
+	AdapterDisableTarget() *int
 	ChargeOnceTarget() int
+	HeatProtectionEnabled() bool
+	HeatProtectionThresholdC() float64
+	HeatProtectionHysteresisC() float64
+	AutoDischarge() bool
+	AutoDischargeMinBattery() int
+	TurnOffMagSafeLEDOnSleep() bool
+	LowPowerModeOnDischarge() bool
+	LowPowerModeOnBattery() bool
 
 	SetUpperLimit(int)
 	SetLowerLimit(int)
@@ -41,8 +50,17 @@ type Config interface {
 	ClearDisableTimer()
 	SetAdapterDisableTimer(time.Time)
 	ClearAdapterDisableTimer()
+	SetAdapterDisableTarget(*int)
 	SetChargeOnceTarget(int)
 	ClearChargeOnceTarget()
+	SetHeatProtectionEnabled(bool)
+	SetHeatProtectionThresholdC(float64)
+	SetHeatProtectionHysteresisC(float64)
+	SetAutoDischarge(bool)
+	SetAutoDischargeMinBattery(int)
+	SetTurnOffMagSafeLEDOnSleep(bool)
+	SetLowPowerModeOnDischarge(bool)
+	SetLowPowerModeOnBattery(bool)
 
 	// LogValue renders the settings for a log line.
 	LogValue() slog.Value
@@ -52,3 +70,12 @@ type Config interface {
 	// Save saves the configuration to the source.
 	Save() error
 }
+
+const (
+	MinHeatProtectionThresholdC  = 25
+	MaxHeatProtectionThresholdC  = 50
+	MinHeatProtectionHysteresisC = 1
+	MaxHeatProtectionHysteresisC = 10
+	MinAutoDischargeMinBattery   = 5
+	MaxAutoDischargeMinBattery   = 50
+)

@@ -40,15 +40,16 @@ func (d *Daemon) runLoop(ctx context.Context) {
 // maintenance pass.
 func (d *Daemon) loopOnce(now time.Time) {
 	if d.restoreDisabledLimit(now) {
-		d.maintainLoopForced()
+		d.maintainLoopInTransition(true)
 	}
 	if d.completeChargeOnce() {
-		d.maintainLoopForced()
+		d.maintainLoopInTransition(true)
 	}
 	if d.adapterSleepPolicyCapable() {
 		d.maintainAdapterDisable(now)
 	}
 	d.maintainLoop()
+	d.sampleHistory(now)
 }
 
 // maintainAdapterDisable keeps a temporary adapter disable active across
@@ -58,13 +59,19 @@ func (d *Daemon) maintainAdapterDisable(now time.Time) bool {
 	d.transitionMu.Lock()
 	defer d.transitionMu.Unlock()
 
+	d.loopMu.Lock()
+	defer d.loopMu.Unlock()
+	if d.chargeControlStopped {
+		return false
+	}
+
 	if err := d.reconcileAdapterSleepPolicy(); err != nil {
 		slog.Error("failed to reconcile adapter sleep policy", "error", err)
 	}
 
 	conf := d.conf
-	until := conf.AdapterDisableUntil()
-	if until.IsZero() {
+	until, target := conf.AdapterDisableUntil(), conf.AdapterDisableTarget()
+	if until.IsZero() && target == nil {
 		return false
 	}
 	// Calibration owns the adapter throughout its workflow and restores its
@@ -79,7 +86,12 @@ func (d *Daemon) maintainAdapterDisable(now time.Time) bool {
 		return false
 	}
 
-	if now.Before(until) {
+	reachedTarget := false
+	if target != nil {
+		charge, err := d.smc.GetBatteryCharge()
+		reachedTarget = err == nil && charge <= *target
+	}
+	if !reachedTarget && (until.IsZero() || now.Before(until)) {
 		if err := d.disableAdapter(); err != nil {
 			slog.Error("failed to maintain temporary power adapter disable", "error", err)
 		}
@@ -97,12 +109,17 @@ func (d *Daemon) maintainAdapterDisable(now time.Time) bool {
 			return false
 		}
 	}
+	conf.SetAdapterDisableTarget(nil)
 	conf.ClearAdapterDisableTimer()
 	if err := conf.Save(); err != nil {
+		if !until.IsZero() {
+			conf.SetAdapterDisableTimer(until)
+		}
+		conf.SetAdapterDisableTarget(target)
 		slog.Error("saveConfig failed", "error", err)
 		return false
 	}
-	slog.Info("adapter disable duration elapsed, power adapter enabled")
+	slog.Info("adapter disable completed, power adapter enabled")
 	d.publishStateChanged(stateChangedTimerElapsed)
 	return true
 }
@@ -113,10 +130,21 @@ func (d *Daemon) restoreDisabledLimit(now time.Time) bool {
 	d.transitionMu.Lock()
 	defer d.transitionMu.Unlock()
 
+	if d.chargeControlStopped {
+		return false
+	}
+	restored, err := d.restoreDisabledLimitLocked(now)
+	if err != nil {
+		slog.Error("failed to restore charge limit", "error", err)
+	}
+	return restored
+}
+
+func (d *Daemon) restoreDisabledLimitLocked(now time.Time) (bool, error) {
 	conf := d.conf
 	until := conf.DisableUntil()
 	if until.IsZero() || now.Before(until) {
-		return false
+		return false, nil
 	}
 
 	// Calibration force-writes the upper limit it snapshotted when it finishes,
@@ -124,18 +152,16 @@ func (d *Daemon) restoreDisabledLimit(now time.Time) bool {
 	// conflicts after a daemon restart: calibration keeps ownership and the
 	// timer remains pending until calibration finishes or is cancelled.
 	if d.calibrationOwnsChargeLimit() {
-		return false
+		return false, nil
 	}
 
-	limit := conf.PreDisableLimit()
+	savedLimit := conf.PreDisableLimit()
+	limit := savedLimit
 	conf.ClearDisableTimer()
 
 	if limit < 10 || limit > 100 {
 		slog.Warn(fmt.Sprintf("invalid saved charge limit %d%%, not restoring", limit))
-		if err := conf.Save(); err != nil {
-			slog.Error("saveConfig failed", "error", err)
-		}
-		return false
+		return false, conf.Save()
 	}
 	caps := d.getCapabilities()
 	if !caps.SupportsLimit(limit) {
@@ -144,15 +170,18 @@ func (d *Daemon) restoreDisabledLimit(now time.Time) bool {
 		limit = snapped
 	}
 
+	previousLimit := conf.UpperLimit()
 	conf.SetUpperLimit(limit)
 	if err := conf.Save(); err != nil {
-		slog.Error("saveConfig failed", "error", err)
+		conf.SetUpperLimit(previousLimit)
+		conf.SetDisableTimer(until, savedLimit)
+		return false, err
 	}
 
 	slog.Info("disable duration elapsed, charge limit restored", "limit", limit)
 
 	d.publishStateChanged(stateChangedTimerElapsed)
-	return true
+	return true, nil
 }
 
 // checkMissedMaintainLoops checks if there are too many missed maintain loops,
@@ -201,8 +230,11 @@ func (d *Daemon) checkMissedMaintainLoops(logStatus bool) bool {
 // prevent parallel runs. So if one maintain loop is already running,
 // the next one will need to wait until the first one finishes.
 func (d *Daemon) maintainLoop() bool {
-	if d.isManagedChargeControl() {
-		return d.maintainLoopForced()
+	d.loopMu.Lock()
+	autoDischarging := d.autoDischargeActive
+	d.loopMu.Unlock()
+	if autoDischarging || d.isManagedChargeControl() {
+		return d.maintainLoopInTransition(true)
 	}
 
 	defer d.loopRecorder.AddRecordNow()
@@ -210,7 +242,7 @@ func (d *Daemon) maintainLoop() bool {
 	if d.conf.PreventSystemSleep() {
 		// No need to keep track missed loops and wait post/before sleep delays, since
 		// prevent-system-sleep would prevent unexpected sleep during charging.
-		return d.maintainLoopInner(true)
+		return d.maintainLoopInTransition(true)
 	}
 
 	// See holdMaintainLoop in sleepcallback.go for why we need to wait.
@@ -228,7 +260,13 @@ func (d *Daemon) maintainLoop() bool {
 	// did not deliver a sleep notification. Disabling charging in that case is
 	// part of DisableChargingPreSleep's behavior, so honor the user's choice to
 	// let charging continue while the system is asleep.
-	return d.maintainLoopInner(!d.conf.DisableChargingPreSleep())
+	return d.maintainLoopInTransition(!d.conf.DisableChargingPreSleep())
+}
+
+func (d *Daemon) maintainLoopInTransition(ignoreMissedLoops bool) bool {
+	d.transitionMu.Lock()
+	defer d.transitionMu.Unlock()
+	return d.maintainLoopInner(ignoreMissedLoops)
 }
 
 // maintainLoopForced maintains the battery charge. It runs without waiting
@@ -255,7 +293,7 @@ func (d *Daemon) handleNoMaintain(isChargingEnabled bool) bool {
 			return false
 		}
 
-		if d.smc.CheckMagSafeExistence() {
+		if !d.magSafeSleepOff && d.smc.CheckMagSafeExistence() {
 			switch d.conf.ControlMagSafeLED() {
 			case config.ControlMagSafeModeAlwaysOff:
 				err := d.smc.DisableMagSafeLed()
@@ -274,7 +312,7 @@ func (d *Daemon) handleNoMaintain(isChargingEnabled bool) bool {
 		}
 	}
 
-	if d.smc.CheckMagSafeExistence() {
+	if !d.magSafeSleepOff && d.smc.CheckMagSafeExistence() {
 		// Set MagSafe LED according to config.
 		currentMagSafeLEDState, err := d.smc.GetMagSafeLedState()
 		if err != nil {
@@ -401,10 +439,11 @@ func (d *Daemon) handleChargingLogic(ignoreMissedLoops, isChargingEnabled, isPlu
 		d.maintainedChargingInProgress = false
 	}
 
-	switch d.conf.ControlMagSafeLED() {
-	case config.ControlMagSafeModeAlwaysOff:
+	switch {
+	case d.magSafeSleepOff:
+	case d.conf.ControlMagSafeLED() == config.ControlMagSafeModeAlwaysOff:
 		_ = d.smc.DisableMagSafeLed()
-	case config.ControlMagSafeModeEnabled:
+	case d.conf.ControlMagSafeLED() == config.ControlMagSafeModeEnabled:
 		d.updateMagSafeLed(isChargingEnabled)
 	default:
 		// nothing
@@ -431,16 +470,37 @@ func (d *Daemon) handleChargingLogic(ignoreMissedLoops, isChargingEnabled, isPlu
 }
 
 func (d *Daemon) maintainLoopInner(ignoreMissedLoops bool) bool {
+	return d.maintainLoopWithProtection(ignoreMissedLoops, true)
+}
+
+func (d *Daemon) maintainLoopWithProtection(ignoreMissedLoops, startAutoDischarge bool) bool {
 	d.loopMu.Lock()
 	defer d.loopMu.Unlock()
-	// The live tuple is observed under loopMu, so a pass that changed the
-	// battery, the adapter or charging announces exactly one event.
-	defer d.observeLiveTelemetry()
 	if d.chargeControlStopped {
 		return true
 	}
+	defer d.observeLiveTelemetry()
+	defer func() {
+		if err := d.syncLowPowerMode(); err != nil {
+			slog.Error("failed to sync automatic Low Power Mode", "error", err)
+		}
+	}()
 
-	switch d.getCapabilities().ChargeControlMode {
+	caps := d.getCapabilities()
+	handled, err := d.maintainProtections(caps, startAutoDischarge)
+	if handled {
+		d.maintainedChargingInProgress = false
+		if err != nil {
+			slog.Error("failed to enforce charge protection", "error", err)
+		}
+		if err := d.assertions.AllowSleepOnAC(); err != nil {
+			slog.Error("failed to release charging sleep assertion", "error", err)
+		}
+		d.maintainProtectionMagSafeLED()
+		return err == nil
+	}
+
+	switch caps.ChargeControlMode {
 	case compatibility.ChargeControlFirmware, compatibility.ChargeControlNative:
 		ok := d.maintainManagedChargeLimit()
 		d.maintainManagedMagSafeLED()
@@ -471,7 +531,7 @@ func (d *Daemon) maintainManagedChargeLimit() bool {
 		}
 	}
 
-	if target := d.activeChargeOnceTarget(); target > 0 {
+	if target := d.activeChargeOnceTarget(); target > 0 && !d.heatProtectionActive {
 		return d.maintainManagedChargeOnce(target)
 	}
 
@@ -608,10 +668,11 @@ func (d *Daemon) maintainActiveCharging(ignoreMissedLoops bool) bool {
 
 	// If calibration is active, advance it and skip normal maintain logic.
 	if d.applyCalibrationWithinLoop(batteryCharge) {
-		switch conf.ControlMagSafeLED() {
-		case config.ControlMagSafeModeAlwaysOff:
+		switch {
+		case d.magSafeSleepOff:
+		case conf.ControlMagSafeLED() == config.ControlMagSafeModeAlwaysOff:
 			_ = d.smc.DisableMagSafeLed()
-		case config.ControlMagSafeModeEnabled:
+		case conf.ControlMagSafeLED() == config.ControlMagSafeModeEnabled:
 			d.updateMagSafeLed(isChargingEnabled)
 		default:
 			// nothing

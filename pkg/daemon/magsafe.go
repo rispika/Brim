@@ -20,7 +20,7 @@ func (d *Daemon) systemIsCharging() (bool, error) {
 // maintainManagedMagSafeLED reflects actual charging in firmware and native
 // modes, independent of whether macOS is currently enforcing a charge limit.
 func (d *Daemon) maintainManagedMagSafeLED() {
-	if !d.getCapabilities().MagSafeLED {
+	if d.magSafeSleepOff || !d.getCapabilities().MagSafeLED {
 		return
 	}
 
@@ -64,8 +64,24 @@ func (d *Daemon) maintainManagedMagSafeLED() {
 func (d *Daemon) releaseMagSafeLEDOnExit() error {
 	d.loopMu.Lock()
 	defer d.loopMu.Unlock()
-	if !d.getCapabilities().MagSafeLED || d.conf.ControlMagSafeLED() == config.ControlMagSafeModeDisabled {
+	if !d.getCapabilities().MagSafeLED || (!d.magSafeSleepOff && d.conf.ControlMagSafeLED() == config.ControlMagSafeModeDisabled) {
 		return nil
 	}
 	return d.smc.SetMagSafeLedState(smc.LEDSystem)
+}
+
+// The active protection paths have just paused charging or cut the adapter.
+// Use their current decision rather than a potentially delayed battery read.
+func (d *Daemon) maintainProtectionMagSafeLED() {
+	if d.magSafeSleepOff || !d.getCapabilities().MagSafeLED {
+		return
+	}
+	switch d.conf.ControlMagSafeLED() {
+	case config.ControlMagSafeModeAlwaysOff:
+		if err := d.smc.DisableMagSafeLed(); err != nil {
+			slog.Error("failed to turn off the MagSafe LED", "error", err)
+		}
+	case config.ControlMagSafeModeEnabled:
+		d.updateMagSafeLed(false)
+	}
 }

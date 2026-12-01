@@ -68,3 +68,24 @@ func DecodeAs[T any](e Event) (T, error) {
 	}
 	return v, nil
 }
+
+const (
+	HeatProtectionChanged = "heat_protection.changed"
+	ScheduleEvent         = "schedule.event"
+)
+
+type HeatProtectionEvent struct {
+	Active       bool    `json:"active"`
+	TemperatureC float64 `json:"temperatureC"`
+	ThresholdC   float64 `json:"thresholdC"`
+	Ts           int64   `json:"ts"`
+}
+
+type ScheduleEventPayload struct {
+	Type     string `json:"type"`
+	RuleID   string `json:"ruleId"`
+	RuleName string `json:"ruleName"`
+	Action   string `json:"action"`
+	Error    string `json:"error,omitempty"`
+	Ts       int64  `json:"ts"`
+}

@@ -70,9 +70,7 @@ func TestPreventSleepOnAdapterDisablePersists(t *testing.T) {
 // The /config endpoint serves NewRawFileConfigFromConfig, not the stored struct.
 // A setting missing here is writable but not readable by any client.
 func TestRawFileConfigExposesPreventSleepOnAdapterDisable(t *testing.T) {
-	// Not NewFileFromConfig(nil, ...): that aliases the shared defaultFileConfig,
-	// and the setter below would mutate the process-wide defaults.
-	configured := NewFileFromConfig(&RawFileConfig{}, filepath.Join(t.TempDir(), "batt.json"))
+	configured := NewFileFromConfig(nil, filepath.Join(t.TempDir(), "batt.json"))
 	configured.SetPreventSleepOnAdapterDisable(true)
 
 	raw, err := NewRawFileConfigFromConfig(configured)
@@ -161,5 +159,86 @@ func TestRawConfigCarriesChargeOnceTarget(t *testing.T) {
 	}
 	if raw.ChargeOnceTarget == nil || *raw.ChargeOnceTarget != 100 {
 		t.Fatalf("ChargeOnceTarget = %v, want 100", raw.ChargeOnceTarget)
+	}
+}
+
+func TestAutomationSettingsDefaultsAndRoundTrip(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "batt.json")
+	if err := os.WriteFile(path, []byte(`{"limit":70}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := NewFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.HeatProtectionEnabled() || cfg.AutoDischarge() || cfg.TurnOffMagSafeLEDOnSleep() ||
+		cfg.LowPowerModeOnDischarge() || cfg.LowPowerModeOnBattery() {
+		t.Fatal("new features should default to off when opening an older file")
+	}
+	if cfg.HeatProtectionThresholdC() != 35 || cfg.HeatProtectionHysteresisC() != 3 || cfg.AutoDischargeMinBattery() != 15 {
+		t.Fatal("unexpected automation defaults")
+	}
+
+	cfg.SetHeatProtectionEnabled(true)
+	cfg.SetHeatProtectionThresholdC(42.5)
+	cfg.SetHeatProtectionHysteresisC(5.5)
+	cfg.SetAutoDischarge(true)
+	cfg.SetAutoDischargeMinBattery(25)
+	cfg.SetTurnOffMagSafeLEDOnSleep(true)
+	cfg.SetLowPowerModeOnDischarge(true)
+	cfg.SetLowPowerModeOnBattery(true)
+	if err := cfg.Save(); err != nil {
+		t.Fatal(err)
+	}
+	reloaded, err := NewFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := NewRawFileConfigFromConfig(reloaded)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !*raw.HeatProtectionEnabled || !*raw.AutoDischarge || !*raw.TurnOffMagSafeLEDOnSleep ||
+		!*raw.LowPowerModeOnDischarge || !*raw.LowPowerModeOnBattery ||
+		*raw.HeatProtectionThresholdC != 42.5 || *raw.HeatProtectionHysteresisC != 5.5 || *raw.AutoDischargeMinBattery != 25 ||
+		*raw.Limit != 70 {
+		t.Fatalf("settings changed on round trip: %+v", raw)
+	}
+}
+
+func TestAutomationSettingsValidateBounds(t *testing.T) {
+	cfg := NewFileFromConfig(&RawFileConfig{
+		HeatProtectionThresholdC:  ptr.To(51.0),
+		HeatProtectionHysteresisC: ptr.To(0.5),
+		AutoDischargeMinBattery:   ptr.To(4),
+	}, "")
+	if cfg.HeatProtectionThresholdC() != 35 || cfg.HeatProtectionHysteresisC() != 3 || cfg.AutoDischargeMinBattery() != 15 {
+		t.Fatal("invalid stored settings must fall back to safe defaults")
+	}
+	for _, tt := range []struct {
+		name string
+		set  func()
+	}{
+		{"threshold low", func() { cfg.SetHeatProtectionThresholdC(24.9) }},
+		{"threshold high", func() { cfg.SetHeatProtectionThresholdC(50.1) }},
+		{"hysteresis low", func() { cfg.SetHeatProtectionHysteresisC(0.9) }},
+		{"hysteresis high", func() { cfg.SetHeatProtectionHysteresisC(10.1) }},
+		{"battery low", func() { cfg.SetAutoDischargeMinBattery(4) }},
+		{"battery high", func() { cfg.SetAutoDischargeMinBattery(51) }},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			defer func() {
+				if recover() == nil {
+					t.Fatal("setter accepted invalid value")
+				}
+			}()
+			tt.set()
+		})
+	}
+	cfg.SetHeatProtectionThresholdC(MinHeatProtectionThresholdC)
+	cfg.SetHeatProtectionHysteresisC(MaxHeatProtectionHysteresisC)
+	cfg.SetAutoDischargeMinBattery(MaxAutoDischargeMinBattery)
+	if cfg.HeatProtectionThresholdC() != 25 || cfg.HeatProtectionHysteresisC() != 10 || cfg.AutoDischargeMinBattery() != 50 {
+		t.Fatal("valid endpoints were rejected")
 	}
 }

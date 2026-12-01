@@ -12,6 +12,7 @@ import (
 	"github.com/charlie0129/batt/pkg/calibration"
 	"github.com/charlie0129/batt/pkg/compatibility"
 	"github.com/charlie0129/batt/pkg/config"
+	"github.com/charlie0129/batt/pkg/lowpower"
 	"github.com/charlie0129/batt/pkg/powerinfo"
 	"github.com/charlie0129/batt/pkg/powerui"
 	"github.com/charlie0129/batt/pkg/smc"
@@ -41,25 +42,36 @@ func (d *Daemon) setLimit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	message, status, err := d.applyLimit(l)
+	if err != nil {
+		d.fail(w, status, err)
+		return
+	}
+	writeJSON(w, status, message)
+}
+
+func (d *Daemon) applyLimit(l int) (string, int, error) {
 	if l < 10 || l > 100 {
 		err := fmt.Errorf("limit must be between 10 and 100, got %d", l)
-		d.fail(w, http.StatusBadRequest, err)
-		return
+		return "", http.StatusBadRequest, err
 	}
-	caps := d.getCapabilities()
-	if !caps.SupportsLimit(l) {
-		err := fmt.Errorf("this Mac only offers charge limits of %s, got %d", compatibility.FormatLimits(caps.SupportedLimits), l)
-		d.fail(w, http.StatusBadRequest, err)
-		return
-	}
-
 	d.transitionMu.Lock()
 	defer d.transitionMu.Unlock()
+	if d.chargeControlStopped {
+		return "", http.StatusServiceUnavailable, errDaemonStopping
+	}
+	caps := d.getCapabilities()
+	if !caps.Supports(compatibility.FeatureChargingControl) {
+		return "", http.StatusConflict, unsupportedFeature(compatibility.FeatureChargingControl)
+	}
+	if !caps.SupportsLimit(l) {
+		err := fmt.Errorf("this Mac only offers charge limits of %s, got %d", compatibility.FormatLimits(caps.SupportedLimits), l)
+		return "", http.StatusBadRequest, err
+	}
 
 	if d.calibrationOwnsChargeLimit() {
 		err := ErrCalibrationControlsChargeLimit
-		d.fail(w, http.StatusBadRequest, err)
-		return
+		return "", http.StatusBadRequest, err
 	}
 
 	conf := d.conf
@@ -67,8 +79,7 @@ func (d *Daemon) setLimit(w http.ResponseWriter, r *http.Request) {
 	delta := previousLimit - previousLower
 	if caps.ChargeControlMode != compatibility.ChargeControlNative && l-delta < 11 {
 		err := fmt.Errorf("upper limit must be greater than lower limit + 10, got %d", l-delta)
-		d.fail(w, http.StatusBadRequest, err)
-		return
+		return "", http.StatusBadRequest, err
 	}
 	// Native control ignores the saved delta, but the shared config still
 	// requires a nonnegative lower limit when changing the upper limit.
@@ -94,8 +105,7 @@ func (d *Daemon) setLimit(w http.ResponseWriter, r *http.Request) {
 			conf.SetChargeOnceTarget(superseded)
 		}
 		slog.Error("saveConfig failed", "error", err)
-		d.fail(w, http.StatusInternalServerError, err)
-		return
+		return "", http.StatusInternalServerError, err
 	}
 	d.reportSupersededChargeOnce(superseded, fmt.Sprintf("charge limit set to %d%%", l))
 
@@ -136,15 +146,14 @@ func (d *Daemon) setLimit(w http.ResponseWriter, r *http.Request) {
 	// Immediate single maintain loop, to avoid waiting for the next loop
 	if applied := d.maintainLoopForced(); !applied && caps.NativeExactTargets {
 		err := fmt.Errorf("limit %d%% was saved, but applying it failed; inspect the daemon log and battery status", l)
-		d.fail(w, http.StatusInternalServerError, err)
-		return
+		return "", http.StatusInternalServerError, err
 	}
 	if notice := d.pendingNativeLimitNotice(l); notice != "" {
 		msg += " " + notice
 	}
 
 	d.publishStateChanged(stateChangedLimitUpdated)
-	writeJSON(w, http.StatusCreated, msg)
+	return msg, http.StatusCreated, nil
 }
 
 // resolveDisableLimit returns the limit to restore once a temporary disable
@@ -355,50 +364,12 @@ func (d *Daemon) setAdapter(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	d.transitionMu.Lock()
-	defer d.transitionMu.Unlock()
-
-	if d.calibrationOwnsChargeLimit() {
-		err := ErrCalibrationControlsAdapter
-		d.fail(w, http.StatusBadRequest, err)
+	message, status, err := d.applyAdapter(enable, 0, nil)
+	if err != nil {
+		d.fail(w, status, err)
 		return
 	}
-
-	conf := d.conf
-	// Cutting power stops a one-time charge from making any progress, and an
-	// indefinite adapter disable records no deadline that could resume it.
-	if !enable && conf.ChargeOnceTarget() != 0 {
-		err := ErrChargeOnceInProgress
-		d.fail(w, http.StatusBadRequest, err)
-		return
-	}
-
-	if enable {
-		if err := d.enableAdapter(); err != nil {
-			slog.Error("enablePowerAdapter failed", "error", err)
-			d.fail(w, http.StatusInternalServerError, err)
-			return
-		}
-		slog.Info("enabled power adapter")
-	} else {
-		if err := d.disableAdapter(); err != nil {
-			slog.Error("disablePowerAdapter failed", "error", err)
-			d.fail(w, http.StatusInternalServerError, err)
-			return
-		}
-		slog.Info("disabled power adapter")
-	}
-
-	// An explicit adapter change overrides any pending scheduled enable.
-	conf.ClearAdapterDisableTimer()
-	if err := conf.Save(); err != nil {
-		slog.Error("saveConfig failed", "error", err)
-		d.fail(w, http.StatusInternalServerError, err)
-		return
-	}
-
-	d.publishStateChanged(stateChangedAdapterUpdated)
-	writeJSON(w, http.StatusCreated, "ok")
+	writeJSON(w, status, message)
 }
 
 func (d *Daemon) setAdapterDisableFor(w http.ResponseWriter, r *http.Request) {
@@ -422,46 +393,86 @@ func (d *Daemon) setAdapterDisableFor(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	message, status, err := d.applyAdapter(false, dur, nil)
+	if err != nil {
+		d.fail(w, status, err)
+		return
+	}
+	writeJSON(w, status, message)
+}
+
+// applyAdapter handles explicit adapter requests, including automation rules.
+// The explicit operation takes ownership from automatic discharge only after
+// the hardware accepts it.
+func (d *Daemon) applyAdapter(enable bool, duration time.Duration, target *int) (string, int, error) {
 	d.transitionMu.Lock()
 	defer d.transitionMu.Unlock()
-
+	d.loopMu.Lock()
+	defer d.loopMu.Unlock()
+	if d.chargeControlStopped {
+		return "", http.StatusServiceUnavailable, errDaemonStopping
+	}
+	if !d.getCapabilities().Supports(compatibility.FeatureAdapterControl) {
+		return "", http.StatusConflict, unsupportedFeature(compatibility.FeatureAdapterControl)
+	}
 	if d.calibrationOwnsChargeLimit() {
-		err := ErrCalibrationControlsAdapter
-		d.fail(w, http.StatusBadRequest, err)
-		return
+		return "", http.StatusBadRequest, ErrCalibrationControlsAdapter
 	}
 
 	conf := d.conf
-	// Cutting power stops a one-time charge from making any progress.
-	if conf.ChargeOnceTarget() != 0 {
-		err := ErrChargeOnceInProgress
-		d.fail(w, http.StatusBadRequest, err)
-		return
+	if !enable && conf.ChargeOnceTarget() != 0 {
+		return "", http.StatusBadRequest, ErrChargeOnceInProgress
 	}
-
-	until := time.Now().Add(dur).Truncate(time.Second)
-	// Persist the recovery deadline before cutting power so a daemon crash
-	// cannot leave the adapter disabled without a scheduled enable.
-	conf.SetAdapterDisableTimer(until)
-	if err := conf.Save(); err != nil {
-		conf.ClearAdapterDisableTimer()
-		slog.Error("saveConfig failed", "error", err)
-		d.fail(w, http.StatusInternalServerError, err)
-		return
-	}
-	if err := d.disableAdapter(); err != nil {
-		conf.ClearAdapterDisableTimer()
-		if saveErr := conf.Save(); saveErr != nil {
-			slog.Error("failed to clear adapter disable timer after SMC error", "error", saveErr)
+	if enable {
+		if err := d.enableAdapter(); err != nil {
+			return "", http.StatusInternalServerError, err
 		}
-		slog.Error("disablePowerAdapter failed", "error", err)
-		d.fail(w, http.StatusInternalServerError, err)
-		return
+	}
+	previousUntil, previousTarget := conf.AdapterDisableUntil(), conf.AdapterDisableTarget()
+	var until time.Time
+	if duration > 0 {
+		until = time.Now().Add(duration).Truncate(time.Second)
+		conf.SetAdapterDisableTimer(until)
+	} else {
+		conf.ClearAdapterDisableTimer()
+	}
+	conf.SetAdapterDisableTarget(target)
+	rollbackDisable := func() {
+		conf.SetAdapterDisableTarget(previousTarget)
+		if previousUntil.IsZero() {
+			conf.ClearAdapterDisableTimer()
+		} else {
+			conf.SetAdapterDisableTimer(previousUntil)
+		}
 	}
 
-	slog.Info("disabled power adapter temporarily", "until", until.Format(time.DateTime))
+	// Persist a recovery deadline before cutting wall power.
+	if err := conf.Save(); err != nil {
+		rollbackDisable()
+		if enable {
+			d.clearAutoDischarge()
+		}
+		return "", http.StatusInternalServerError, err
+	}
+	if !enable {
+		if err := d.disableAdapter(); err != nil {
+			rollbackDisable()
+			if saveErr := conf.Save(); saveErr != nil {
+				err = errors.Join(err, saveErr)
+			}
+			return "", http.StatusInternalServerError, err
+		}
+	}
+
+	d.clearAutoDischarge()
+	if err := d.syncLowPowerMode(); err != nil {
+		slog.Error("failed to sync automatic Low Power Mode after changing the adapter", "error", err)
+	}
 	d.publishStateChanged(stateChangedAdapterUpdated)
-	writeJSON(w, http.StatusCreated, fmt.Sprintf("power adapter disabled, it will be enabled at %s", until.Format(time.DateTime)))
+	if !until.IsZero() {
+		return fmt.Sprintf("power adapter disabled, it will be enabled at %s", until.Format(time.DateTime)), http.StatusCreated, nil
+	}
+	return "ok", http.StatusCreated, nil
 }
 
 func (d *Daemon) getAdapter(w http.ResponseWriter, r *http.Request) {
@@ -546,6 +557,9 @@ func (d *Daemon) setLowerLimitDelta(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	d.transitionMu.Lock()
+	defer d.transitionMu.Unlock()
+
 	conf := d.conf
 	if delta < 0 {
 		err := fmt.Errorf("lower limit delta must be positive, got %d", delta)
@@ -604,7 +618,7 @@ func (d *Daemon) setControlMagSafeLED(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if d.isManagedChargeControl() && mode == config.ControlMagSafeModeDisabled {
+	if !d.magSafeSleepOff && !d.chargeControlStopped && d.isManagedChargeControl() && mode == config.ControlMagSafeModeDisabled {
 		if err := d.smc.SetMagSafeLedState(smc.LEDSystem); err != nil {
 			slog.Error("failed to return MagSafe LED control to the system", "error", err)
 			d.fail(w, http.StatusInternalServerError, err)
@@ -708,24 +722,53 @@ type TelemetryState struct {
 	UpperLimit     int   `json:"upperLimit"`
 	LowerLimit     int   `json:"lowerLimit"`
 	// ChargeControlMode is how batt enforces the limit on this Mac.
-	ChargeControlMode compatibility.ChargeControlMode `json:"chargeControlMode"`
-	Capabilities      compatibility.Capabilities      `json:"capabilities"`
-	Config            *config.RawFileConfig           `json:"config,omitempty"`
-	Version           string                          `json:"version"`
-	UpdatedAt         time.Time                       `json:"updatedAt"`
+	ChargeControlMode    compatibility.ChargeControlMode `json:"chargeControlMode"`
+	Capabilities         compatibility.Capabilities      `json:"capabilities"`
+	Config               *config.RawFileConfig           `json:"config,omitempty"`
+	Version              string                          `json:"version"`
+	UpdatedAt            time.Time                       `json:"updatedAt"`
+	HeatProtectionActive bool                            `json:"heatProtectionActive"`
+	AutoDischargeActive  bool                            `json:"autoDischargeActive"`
+	BatteryTemperatureC  float64                         `json:"batteryTemperatureC,omitempty"`
+	LowPowerMode         *lowpower.Status                `json:"lowPowerMode,omitempty"`
+	StatusMode           string                          `json:"statusMode"`
 }
 
 // telemetryState builds the daemon's state block for /telemetry. Every live
 // SMC read is best-effort: a failed read logs and leaves that field out.
 func (d *Daemon) telemetryState() TelemetryState {
+	d.loopMu.Lock()
+	b, batteryErr := d.battery.Snapshot()
+	state := d.readTelemetryState(b, batteryErr == nil)
+	d.loopMu.Unlock()
+	if d.lowPower != nil {
+		if status, err := d.lowPower.Status(); err == nil {
+			state.LowPowerMode = &status
+		} else {
+			slog.Debug("Low Power Mode unavailable for unified telemetry", "error", err)
+		}
+	}
+	if raw, err := config.NewRawFileConfigFromConfig(d.conf); err != nil {
+		slog.Warn("config unavailable for unified telemetry", "error", err)
+	} else {
+		state.Config = raw
+	}
+	return state
+}
+
+// readTelemetryState reads the state shared by live telemetry and history.
+func (d *Daemon) readTelemetryState(b BatterySnapshot, hasSnapshot bool) TelemetryState {
 	caps := d.getCapabilities()
 	state := TelemetryState{
-		UpperLimit:        d.conf.UpperLimit(),
-		LowerLimit:        d.conf.LowerLimit(),
-		ChargeControlMode: caps.ChargeControlMode,
-		Capabilities:      caps,
-		Version:           version.Version,
-		UpdatedAt:         time.Now().UTC(),
+		UpperLimit:           d.conf.UpperLimit(),
+		LowerLimit:           d.conf.LowerLimit(),
+		ChargeControlMode:    caps.ChargeControlMode,
+		Capabilities:         caps,
+		Version:              version.Version,
+		UpdatedAt:            time.Now().UTC(),
+		HeatProtectionActive: d.heatProtectionActive,
+		AutoDischargeActive:  d.autoDischargeActive,
+		BatteryTemperatureC:  d.batteryTemperature(b),
 	}
 
 	if charge, err := d.smc.GetBatteryCharge(); err != nil {
@@ -738,25 +781,19 @@ func (d *Daemon) telemetryState() TelemetryState {
 	} else {
 		state.PluggedIn = &pluggedIn
 	}
-	// Direct charging state only exists with the legacy charge keys. Reporting
-	// nothing is better than inventing a false for the other modes.
-	if charging, err := d.smc.IsChargingEnabled(); err != nil {
-		slog.Debug("charging state unavailable for unified telemetry", "error", err)
-	} else {
+	if charging, err := d.smc.IsChargingEnabled(); err == nil {
 		state.Charging = &charging
+	} else if hasSnapshot {
+		state.Charging = &b.Charging
 	}
+
 	if adapterEnabled, err := d.smc.IsAdapterEnabled(); err != nil {
 		slog.Debug("adapter state unavailable for unified telemetry", "error", err)
 	} else {
 		state.AdapterEnabled = &adapterEnabled
 	}
 
-	if raw, err := config.NewRawFileConfigFromConfig(d.conf); err != nil {
-		slog.Warn("config unavailable for unified telemetry", "error", err)
-	} else {
-		state.Config = raw
-	}
-
+	state.StatusMode = d.statusMode(state, b, hasSnapshot)
 	return state
 }
 
@@ -778,14 +815,7 @@ func (d *Daemon) powerTelemetry() (powerinfo.PowerTelemetry, error) {
 	telemetry.Adapter.ExternalConnected = b.ExternalConnected
 
 	telemetry.Battery.CycleCount = b.CycleCount
-	telemetry.Battery.TemperatureC = b.TemperatureC
-	if telemetry.Battery.TemperatureC == 0 {
-		// Newer macOS versions, and non-privileged readers, do not expose the
-		// Temperature property. The SMC sensors still do on most Macs.
-		if c, ok := smc.ReadBatteryTemperature(d.smc); ok {
-			telemetry.Battery.TemperatureC = c
-		}
-	}
+	telemetry.Battery.TemperatureC = d.batteryTemperature(b)
 	telemetry.Battery.Voltage = b.Voltage
 	telemetry.Battery.Amperage = b.Amperage
 	telemetry.Battery.DesignCapacity = b.DesignCapacity
@@ -920,8 +950,24 @@ func (d *Daemon) startChargeOnceRequest(w http.ResponseWriter, r *http.Request, 
 		return
 	}
 
+	message, status, err := d.applyChargeOnce(full)
+	if err != nil {
+		d.fail(w, status, err)
+		return
+	}
+	writeJSON(w, status, message)
+}
+
+func (d *Daemon) applyChargeOnce(full bool) (string, int, error) {
 	d.transitionMu.Lock()
 	defer d.transitionMu.Unlock()
+
+	if d.chargeControlStopped {
+		return "", http.StatusServiceUnavailable, errDaemonStopping
+	}
+	if !d.getCapabilities().Supports(compatibility.FeatureChargingControl) {
+		return "", http.StatusConflict, unsupportedFeature(compatibility.FeatureChargingControl)
+	}
 
 	// Conflicts come first: a pending temporary disable also reads as a
 	// disabled charge limit, and naming the conflict tells the user what to do.
@@ -930,38 +976,32 @@ func (d *Daemon) startChargeOnceRequest(w http.ResponseWriter, r *http.Request, 
 		var checkErr *chargeOnceCheckError
 		if errors.As(err, &checkErr) {
 			slog.Error("chargeOnceConflict failed", "error", err)
-			d.fail(w, http.StatusInternalServerError, err)
-			return
+			return "", http.StatusInternalServerError, err
 		}
-		d.fail(w, http.StatusBadRequest, err)
-		return
+		return "", http.StatusBadRequest, err
 	}
 
 	conf := d.conf
 	target, err := resolveChargeOnceTarget(conf, full)
 	if err != nil {
-		d.fail(w, http.StatusBadRequest, err)
-		return
+		return "", http.StatusBadRequest, err
 	}
 	mode := d.getCapabilities().ChargeControlMode
 	if !full && mode == compatibility.ChargeControlNative {
-		d.fail(w, http.StatusConflict, ErrNativeChargeNow)
-		return
+		return "", http.StatusConflict, ErrNativeChargeNow
 	}
 
 	charge, err := d.smc.GetBatteryCharge()
 	if err != nil {
 		slog.Error("GetBatteryCharge failed", "error", err)
-		d.fail(w, http.StatusInternalServerError, err)
-		return
+		return "", http.StatusInternalServerError, err
 	}
 
 	// Admission asks the same question completion does, so a charge the next
 	// maintain loop would end right away is refused instead of started.
 	if d.chargeOnceReachedTarget(target, charge) {
 		err := fmt.Errorf("battery is already at %d%%, so a one-time charge to %d%% would end immediately", charge, target)
-		d.fail(w, http.StatusBadRequest, err)
-		return
+		return "", http.StatusBadRequest, err
 	}
 
 	// Adapter mode must not inherit a native macOS limit from a previous mode
@@ -975,8 +1015,7 @@ func (d *Daemon) startChargeOnceRequest(w http.ResponseWriter, r *http.Request, 
 			_, err = d.ensureNativeChargeLimitDisabled()
 		}
 		if err != nil {
-			d.fail(w, http.StatusInternalServerError, err)
-			return
+			return "", http.StatusInternalServerError, err
 		}
 	}
 	restoreNativeLimit := func() error {
@@ -995,8 +1034,7 @@ func (d *Daemon) startChargeOnceRequest(w http.ResponseWriter, r *http.Request, 
 		if restoreErr := restoreNativeLimit(); restoreErr != nil {
 			err = fmt.Errorf("%w; failed to restore native limit: %v", err, restoreErr)
 		}
-		d.fail(w, http.StatusInternalServerError, err)
-		return
+		return "", http.StatusInternalServerError, err
 	}
 
 	// A successful API response requires the first enforcement pass to work.
@@ -1005,18 +1043,16 @@ func (d *Daemon) startChargeOnceRequest(w http.ResponseWriter, r *http.Request, 
 		if err := conf.Save(); err != nil {
 			conf.SetChargeOnceTarget(target)
 			err = fmt.Errorf("failed to enforce one-time charge and roll back target: %w", err)
-			d.fail(w, http.StatusInternalServerError, err)
-			return
+			return "", http.StatusInternalServerError, err
 		}
 		err := fmt.Errorf("failed to enforce one-time charge")
 		if restoreErr := restoreNativeLimit(); restoreErr != nil {
 			err = fmt.Errorf("%w; failed to restore native limit: %v", err, restoreErr)
 		}
-		d.fail(w, http.StatusInternalServerError, err)
-		return
+		return "", http.StatusInternalServerError, err
 	}
 	d.reportChargeOnceStarted(target, charge)
-	writeJSON(w, http.StatusCreated, message)
+	return message, http.StatusCreated, nil
 }
 
 func (d *Daemon) postCancelChargeOnce(w http.ResponseWriter, r *http.Request) {

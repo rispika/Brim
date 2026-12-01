@@ -19,8 +19,11 @@ import (
 	"github.com/charlie0129/batt/pkg/compatibility"
 	"github.com/charlie0129/batt/pkg/config"
 	"github.com/charlie0129/batt/pkg/events"
+	"github.com/charlie0129/batt/pkg/history"
 	"github.com/charlie0129/batt/pkg/logging"
+	"github.com/charlie0129/batt/pkg/lowpower"
 	"github.com/charlie0129/batt/pkg/powerui"
+	"github.com/charlie0129/batt/pkg/schedule"
 	"github.com/charlie0129/batt/pkg/smc"
 )
 
@@ -41,6 +44,11 @@ type Daemon struct {
 	hub       *events.EventHub
 	scheduler *Scheduler
 
+	// These services are initialized before any daemon goroutines start.
+	historyStore  *history.Store
+	ruleScheduler *schedule.Engine
+	lowPower      lowpower.LowPowerController
+
 	// euid reports the effective user id. Native charge control needs root.
 	euid func() int
 
@@ -51,14 +59,23 @@ type Daemon struct {
 	capabilities    compatibility.Capabilities
 	charger         chargeSwitch
 
-	// transitionMu serializes admission of calibration and temporary
-	// charge/adapter disable operations so concurrent requests cannot both
-	// pass their conflict checks before either operation persists its state.
+	// transitionMu serializes policy changes with maintenance and calibration
+	// admission. When multiple locks are needed, take transitionMu before
+	// loopMu, then calibrationMu or adapterPolicyMu. Calibration may acquire
+	// adapterPolicyMu while it restores or advances its workflow.
 	transitionMu sync.Mutex
 
 	// loopMu serializes maintenance passes and guards the loop state below.
 	loopMu                       sync.Mutex
 	maintainedChargingInProgress bool
+	heatProtectionActive         bool
+	heatPausedMode               compatibility.ChargeControlMode
+	autoDischargeActive          bool
+	autoDischargeLimit           int
+	magSafeSleepOff              bool
+	lastHistorySample            time.Time
+	lowPowerTracker              *lowpower.AutoTracker
+	lowPowerManualOverride       bool
 	// chargeControlStopped is set once shutdown has released charging. A
 	// queued maintenance pass must not put the limit back before exit.
 	chargeControlStopped bool
@@ -114,6 +131,7 @@ func New(conf config.Config, sys System) *Daemon {
 		assertions: sys.Assertions,
 		notifier:   sys.Notifier,
 		battery:    sys.Battery,
+		lowPower:   sys.LowPower,
 		hub:        events.NewEventHub(),
 		euid:       os.Geteuid,
 
@@ -180,6 +198,7 @@ func (d *Daemon) routes() http.Handler {
 	mux.HandleFunc("PUT /calibration/discharge-threshold", d.setCalibrationDischargeThreshold)
 	mux.HandleFunc("PUT /calibration/hold-duration", d.setCalibrationHoldDurationMinutes)
 
+	d.registerAutomationRoutes(mux)
 	return accessLog(recoverPanics(mux))
 }
 
@@ -260,6 +279,20 @@ func (d *Daemon) start(stateDir string) error {
 		return err
 	}
 
+	var err error
+	d.historyStore, err = history.NewStore(filepath.Join(stateDir, "history"))
+	if err != nil {
+		slog.Warn("battery history unavailable", "error", err)
+	}
+	d.ruleScheduler, err = schedule.NewEngine(filepath.Join(stateDir, "schedules.json"), d.executeScheduleRule,
+		schedule.WithOnEvent(d.handleScheduleEngineEvent))
+	if err != nil {
+		slog.Warn("automation schedules unavailable", "error", err)
+	}
+	if d.lowPower != nil {
+		d.lowPowerTracker = lowpower.NewAutoTracker(d.lowPower, lowpower.ScopeBattery)
+	}
+
 	// Load persisted schedule from config
 	if cronExpr := d.conf.Cron(); d.getCapabilities().Calibration && cronExpr != "" {
 		if err := d.scheduler.Schedule(cronExpr); err != nil {
@@ -280,19 +313,6 @@ func (d *Daemon) Run(stateDir string, unixSocketPath string, allowNonRoot bool) 
 		return err
 	}
 	defer d.scheduler.Stop()
-
-	// Receive SIGHUP to reload config
-	go func() {
-		sigc := make(chan os.Signal, 1)
-		signal.Notify(sigc, syscall.SIGHUP)
-		for range sigc {
-			if err := d.reload(); err != nil {
-				slog.Error("failed to reload config safely", "error", err)
-				continue
-			}
-			slog.Info("config reloaded")
-		}
-	}()
 
 	srv := &http.Server{
 		Handler: d.routes(),
@@ -325,6 +345,14 @@ func (d *Daemon) Run(stateDir string, unixSocketPath string, allowNonRoot bool) 
 		}
 	}
 
+	// Register signals before starting goroutines that can take hardware ownership.
+	sigc := make(chan os.Signal, 1)
+	signal.Notify(sigc, syscall.SIGINT, syscall.SIGTERM)
+	defer signal.Stop(sigc)
+	reloadSignal := make(chan os.Signal, 1)
+	signal.Notify(reloadSignal, syscall.SIGHUP)
+	defer signal.Stop(reloadSignal)
+
 	// Serve HTTP on unix socket
 	go func() {
 		slog.Info(fmt.Sprintf("http server listening on %s", l.Addr().String()))
@@ -349,11 +377,22 @@ func (d *Daemon) Run(stateDir string, unixSocketPath string, allowNonRoot bool) 
 		d.runLoop(loopCtx)
 	}()
 
-	// Handle common process-killing signals, so we can gracefully shut down:
-	sigc := make(chan os.Signal, 1)
-	signal.Notify(sigc, syscall.SIGINT, syscall.SIGTERM)
-	// Wait for a SIGINT or SIGTERM:
-	sig := <-sigc
+	if d.ruleScheduler != nil {
+		d.ruleScheduler.Start(loopCtx)
+	}
+
+	var sig os.Signal
+	for sig == nil {
+		select {
+		case sig = <-sigc:
+		case <-reloadSignal:
+			if err := d.reload(); err != nil {
+				slog.Error("failed to reload config safely", "error", err)
+			} else {
+				slog.Info("config reloaded")
+			}
+		}
+	}
 	slog.Info(fmt.Sprintf("caught signal \"%s\": shutting down.", sig))
 
 	slog.Info("gracefully shutting down http server")
@@ -368,16 +407,14 @@ func (d *Daemon) Run(stateDir string, unixSocketPath string, allowNonRoot bool) 
 	slog.Info("stopping listening notifications")
 	d.notifier.Stop()
 	stopLoop()
+	if d.ruleScheduler != nil {
+		d.ruleScheduler.Stop()
+	}
 	d.scheduler.Stop()
 
-	nativeShutdown := d.getCapabilities().NativeExactTargets
 	cleanupErr := d.shutdown()
-
 	slog.Info("exiting")
-	if nativeShutdown {
-		return cleanupErr
-	}
-	return nil
+	return cleanupErr
 }
 
 // reload re-reads the config file, as on SIGHUP, and applies the parts of it
@@ -389,20 +426,31 @@ func (d *Daemon) reload() error {
 		return err
 	}
 	d.disableUnsupportedConfiguredFeatures()
-	return d.reconcileReloadedSleepPolicy()
+	if err := d.reconcileReloadedSleepPolicy(); err != nil {
+		return err
+	}
+	// A config reload can disable protection while it owns a hardware switch.
+	d.loopMu.Lock()
+	enforce := d.heatProtectionActive || d.autoDischargeActive || d.conf.HeatProtectionEnabled() ||
+		d.conf.AutoDischarge() || (d.lowPowerTracker != nil && (d.lowPowerTracker.Owned() ||
+		d.conf.LowPowerModeOnDischarge() || d.conf.LowPowerModeOnBattery()))
+	d.loopMu.Unlock()
+	if enforce {
+		d.maintainLoopForced()
+	}
+	return nil
 }
 
 // shutdown hands charging, the adapter, sleep and the MagSafe LED back to
 // macOS and closes the SMC connection. It is the last thing Run does.
 func (d *Daemon) shutdown() error {
+	cleanupErr := d.releaseHardwareOnExit()
 	if err := d.assertions.AllowSleepOnAC(); err != nil {
 		slog.Error("failed to remove PM assertion before exiting", "error", err)
 	}
 	if err := d.assertions.AllowCalibrationSleep(); err != nil {
 		slog.Error("failed to remove calibration sleep assertion before exiting", "error", err)
 	}
-
-	cleanupErr := d.releaseHardwareOnExit()
 
 	slog.Info("closing smc connection")
 	if err := d.smc.Close(); err != nil {
@@ -454,7 +502,7 @@ func (d *Daemon) reconcileStartupSleepPolicy() error {
 // LED back to macOS before the SMC connection is closed.
 func (d *Daemon) releaseHardwareOnExit() error {
 	var cleanupErr error
-	if err := d.releaseChargeControlOnExit(); err != nil {
+	if err := d.stopChargeControl(); err != nil {
 		slog.Error("failed to reset charge control before exiting", "error", err)
 		cleanupErr = errors.Join(cleanupErr, err)
 	}
@@ -468,16 +516,27 @@ func (d *Daemon) releaseHardwareOnExit() error {
 		slog.Error("failed to return MagSafe LED control to the system before exiting", "error", err)
 		cleanupErr = errors.Join(cleanupErr, err)
 	}
+	d.loopMu.Lock()
+	defer d.loopMu.Unlock()
+	if d.lowPowerTracker != nil {
+		if _, err := d.lowPowerTracker.Release(); err != nil {
+			slog.Error("failed to release automatic Low Power Mode", "error", err)
+			cleanupErr = errors.Join(cleanupErr, err)
+		}
+	}
 	return cleanupErr
 }
 
 func (d *Daemon) shutdownAdapterAndSleep() error {
-	if d.adapterSleepPolicyCapable() {
+	d.loopMu.Lock()
+	defer d.loopMu.Unlock()
+	if d.adapterSleepPolicyCapable() || d.autoDischargeActive {
 		if err := d.enableAdapter(); err != nil {
 			slog.Error("failed to re-enable adapter before exiting", "error", err)
 			return err
 		}
 	}
+	d.autoDischargeActive = false
 	if err := d.holds.releaseAll(); err != nil {
 		slog.Error("failed to restore SleepDisabled before exiting", "error", err)
 		return err

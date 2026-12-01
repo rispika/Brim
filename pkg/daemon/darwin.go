@@ -6,6 +6,7 @@ import (
 
 	"github.com/charlie0129/gosmc"
 
+	"github.com/charlie0129/batt/pkg/lowpower"
 	"github.com/charlie0129/batt/pkg/powerui"
 	"github.com/charlie0129/batt/pkg/smc"
 )
@@ -19,6 +20,7 @@ func darwinSystem(conn *smc.AppleSMC) System {
 		Sleep:       iokitSleepSetting{},
 		Assertions:  &iokitAssertions{},
 		Notifier:    iokitSleepNotifier{},
+		LowPower:    lowpower.New(),
 		Battery:     darwinBatteryInfo{readSMC: conn.Read},
 	}
 }

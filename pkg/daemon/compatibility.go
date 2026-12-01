@@ -55,6 +55,10 @@ func (d *Daemon) reapplyChargeControlMode() error {
 	previous, previousCharger := d.loadChargeControl()
 	prev := previous.ChargeControlMode
 	next := d.detectCapabilities()
+	if err := d.releaseHeatPause(); err != nil {
+		d.loopMu.Unlock()
+		return fmt.Errorf("failed to release heat protection before changing charge control: %w", err)
+	}
 	if prev == compatibility.ChargeControlNative && next.ChargeControlMode == compatibility.ChargeControlAdapter {
 		if _, err := d.ensureNativeChargeLimitDisabled(); err != nil {
 			d.loopMu.Unlock()
@@ -178,8 +182,9 @@ func (d *Daemon) disableUnsupportedConfiguredFeatures() {
 		conf.SetCron("")
 		changed = true
 	}
-	if !caps.AdapterControl && !conf.AdapterDisableUntil().IsZero() {
+	if !caps.AdapterControl && (!conf.AdapterDisableUntil().IsZero() || conf.AdapterDisableTarget() != nil) {
 		conf.ClearAdapterDisableTimer()
+		conf.SetAdapterDisableTarget(nil)
 		changed = true
 	}
 	// A limit configured before an upgrade may not be one macOS offers. Raise
@@ -213,8 +218,12 @@ func (d *Daemon) requireCapability(w http.ResponseWriter, feature compatibility.
 	if d.getCapabilities().Supports(feature) {
 		return true
 	}
-	d.fail(w, http.StatusConflict, fmt.Errorf("%s is not supported on this Mac", feature))
+	d.fail(w, http.StatusConflict, unsupportedFeature(feature))
 	return false
+}
+
+func unsupportedFeature(feature compatibility.Feature) error {
+	return fmt.Errorf("%s is not supported on this Mac", feature)
 }
 
 func (d *Daemon) getCompatibility(w http.ResponseWriter, _ *http.Request) {

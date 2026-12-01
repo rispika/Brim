@@ -103,6 +103,7 @@ func (d *Daemon) maintainAdapterDisable(now time.Time) bool {
 		return false
 	}
 	slog.Info("adapter disable duration elapsed, power adapter enabled")
+	d.publishStateChanged(stateChangedTimerElapsed)
 	return true
 }
 
@@ -150,6 +151,7 @@ func (d *Daemon) restoreDisabledLimit(now time.Time) bool {
 
 	slog.Info("disable duration elapsed, charge limit restored", "limit", limit)
 
+	d.publishStateChanged(stateChangedTimerElapsed)
 	return true
 }
 
@@ -431,6 +433,9 @@ func (d *Daemon) handleChargingLogic(ignoreMissedLoops, isChargingEnabled, isPlu
 func (d *Daemon) maintainLoopInner(ignoreMissedLoops bool) bool {
 	d.loopMu.Lock()
 	defer d.loopMu.Unlock()
+	// The live tuple is observed under loopMu, so a pass that changed the
+	// battery, the adapter or charging announces exactly one event.
+	defer d.observeLiveTelemetry()
 	if d.chargeControlStopped {
 		return true
 	}
@@ -707,4 +712,97 @@ func (d *Daemon) calibrationPhase() calibration.Phase {
 	d.calibrationMu.Lock()
 	defer d.calibrationMu.Unlock()
 	return d.calibrationState.Phase
+}
+
+// liveStatus is the tuple of live machine values the GUI displays beside the
+// configured limits. "Live" means it changes without anyone touching the
+// config: the battery drains, the charger is plugged in, macOS stops charging.
+// A value the SMC could not report is nil, so an unreadable key never reads as
+// a change.
+type liveStatus struct {
+	charge         *int
+	pluggedIn      *bool
+	charging       *bool
+	adapterEnabled *bool
+}
+
+// observeLiveTelemetry reads the live tuple and publishes state.changed only
+// when it differs from the last observation, so a quiet ten-second tick stays
+// silent. The first pass only takes the baseline: nothing has changed yet, and
+// a client that just connected reads the full snapshot from /telemetry.
+// The caller holds loopMu, which guards the observation.
+func (d *Daemon) observeLiveTelemetry() {
+	current := d.liveStatus().mergedWith(d.lastLiveStatus)
+	if !d.liveObserved {
+		d.liveObserved, d.lastLiveStatus = true, current
+		return
+	}
+	if current.equal(d.lastLiveStatus) {
+		return
+	}
+	d.lastLiveStatus = current
+	d.publishStateChanged(stateChangedTelemetryUpdated)
+}
+
+// liveStatus reads the live tuple. Each read is best-effort: a failure leaves
+// that field nil instead of failing the observation.
+func (d *Daemon) liveStatus() liveStatus {
+	var current liveStatus
+	if charge, err := d.smc.GetBatteryCharge(); err == nil {
+		current.charge = &charge
+	}
+	if pluggedIn, err := d.smc.IsPluggedIn(); err == nil {
+		current.pluggedIn = &pluggedIn
+	}
+	// Direct charging state only exists with the legacy charge keys, so it is
+	// normally unknown on Apple-managed hardware.
+	if charging, err := d.smc.IsChargingEnabled(); err == nil {
+		current.charging = &charging
+	}
+	// Only ask about wall power where batt, or the user through the manual
+	// adapter controls, can actually change it. Elsewhere the read is noise.
+	caps := d.getCapabilities()
+	if caps.Supports(compatibility.FeatureAdapterControl) || caps.ChargeControlMode == compatibility.ChargeControlAdapter {
+		if adapterEnabled, err := d.smc.IsAdapterEnabled(); err == nil {
+			current.adapterEnabled = &adapterEnabled
+		}
+	}
+	return current
+}
+
+// mergedWith fills the fields the SMC could not report from the previous
+// observation. An unreadable value carries no information, so it must neither
+// look like a change nor erase what is already known: a flapping sensor would
+// otherwise publish an event on every pass.
+func (s liveStatus) mergedWith(previous liveStatus) liveStatus {
+	if s.charge == nil {
+		s.charge = previous.charge
+	}
+	if s.pluggedIn == nil {
+		s.pluggedIn = previous.pluggedIn
+	}
+	if s.charging == nil {
+		s.charging = previous.charging
+	}
+	if s.adapterEnabled == nil {
+		s.adapterEnabled = previous.adapterEnabled
+	}
+	return s
+}
+
+// equal reports whether two live tuples describe the same machine state.
+func (s liveStatus) equal(other liveStatus) bool {
+	return equalLiveValue(s.charge, other.charge) &&
+		equalLiveValue(s.pluggedIn, other.pluggedIn) &&
+		equalLiveValue(s.charging, other.charging) &&
+		equalLiveValue(s.adapterEnabled, other.adapterEnabled)
+}
+
+// equalLiveValue compares two best-effort readings. Two unknown values are
+// equal: neither carries a fact that contradicts the other.
+func equalLiveValue[T comparable](a, b *T) bool {
+	if a == nil || b == nil {
+		return a == nil && b == nil
+	}
+	return *a == *b
 }

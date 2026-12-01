@@ -21,6 +21,38 @@ func recvEvent(t *testing.T, ch chan events.Event) events.Event {
 	}
 }
 
+// recvNamedEvent waits for the next event called name, skipping the others: a
+// mutation can publish more than one kind of event at once.
+func recvNamedEvent(t *testing.T, ch chan events.Event, name string) events.Event {
+	t.Helper()
+	deadline := time.After(time.Second)
+	for {
+		select {
+		case ev := <-ch:
+			if ev.Name == name {
+				return ev
+			}
+		case <-deadline:
+			t.Fatalf("no %s event published", name)
+			return events.Event{}
+		}
+	}
+}
+
+// recvStateChanged waits for a state.changed event and returns its reason.
+func recvStateChanged(t *testing.T, ch chan events.Event) string {
+	t.Helper()
+	ev := recvNamedEvent(t, ch, events.StateChanged)
+	payload, err := events.DecodeAs[events.StateChangedEvent](ev)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if payload.Ts == 0 {
+		t.Fatalf("state.changed event has no timestamp: %+v", payload)
+	}
+	return payload.Reason
+}
+
 func TestScheduledCalibrationStartsWithTheConfiguredSettings(t *testing.T) {
 	f := newFixture(t, firmwareLegacy, withCharge(40), withCharging(false))
 	f.mem.SetCalibrationDischargeThreshold(25)
@@ -67,7 +99,7 @@ func TestChargeOnceEventsArePublished(t *testing.T) {
 	defer f.d.hub.Unsubscribe(ch)
 
 	f.mustServe("POST", chargeOnceLimitPath, "", 201)
-	started, err := events.DecodeAs[events.ChargeOnceActionEvent](recvEvent(t, ch))
+	started, err := events.DecodeAs[events.ChargeOnceActionEvent](recvNamedEvent(t, ch, events.ChargeOnceAction))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -76,7 +108,7 @@ func TestChargeOnceEventsArePublished(t *testing.T) {
 	}
 
 	f.mustServe("POST", chargeOnceCancelPath, "", 200)
-	cancelled, err := events.DecodeAs[events.ChargeOnceActionEvent](recvEvent(t, ch))
+	cancelled, err := events.DecodeAs[events.ChargeOnceActionEvent](recvNamedEvent(t, ch, events.ChargeOnceAction))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -7,6 +7,9 @@ const (
 	CalibrationPhase  = "calibration.phase"
 	CalibrationAction = "calibration.action"
 	ChargeOnceAction  = "charge-once.action"
+	// StateChanged announces that the daemon's state or configuration changed,
+	// so a client can refresh instead of polling.
+	StateChanged = "state.changed"
 )
 
 // Event is a generic SSE event from daemon.
@@ -36,6 +39,13 @@ type ChargeOnceActionEvent struct {
 	Target  int    `json:"target"`
 	Message string `json:"message,omitempty"`
 	Ts      int64  `json:"ts"`
+}
+
+// StateChangedEvent is the typed payload for state.changed. Reason names what
+// changed, so a client can react to the parts it cares about.
+type StateChangedEvent struct {
+	Reason string `json:"reason"`
+	Ts     int64  `json:"ts"`
 }
 
 // DecodeAs decodes the event payload into the caller-specified generic type T.

@@ -143,6 +143,7 @@ func (d *Daemon) setLimit(w http.ResponseWriter, r *http.Request) {
 		msg += " " + notice
 	}
 
+	d.publishStateChanged(stateChangedLimitUpdated)
 	writeJSON(w, http.StatusCreated, msg)
 }
 
@@ -238,6 +239,7 @@ func (d *Daemon) setDisableFor(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	d.publishStateChanged(stateChangedDisableUpdated)
 	writeJSON(w, http.StatusCreated, fmt.Sprintf("batt disabled, charge limit will be restored to %d%% at %s", prevLimit, until.Format(time.DateTime)))
 }
 
@@ -262,6 +264,7 @@ func (d *Daemon) setBoolSetting(w http.ResponseWriter, r *http.Request, feature 
 
 	slog.Info(fmt.Sprintf("set %s to %t", name, value))
 
+	d.publishStateChanged(stateChangedSleepConfig)
 	writeJSON(w, http.StatusCreated, "ok")
 }
 
@@ -338,6 +341,7 @@ func (d *Daemon) setPreventSleepOnAdapterDisable(w http.ResponseWriter, r *http.
 
 	slog.Info(fmt.Sprintf("set prevent sleep on adapter disable to %t", requested))
 
+	d.publishStateChanged(stateChangedSleepConfig)
 	writeJSON(w, http.StatusCreated, "ok")
 }
 
@@ -393,6 +397,7 @@ func (d *Daemon) setAdapter(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	d.publishStateChanged(stateChangedAdapterUpdated)
 	writeJSON(w, http.StatusCreated, "ok")
 }
 
@@ -455,6 +460,7 @@ func (d *Daemon) setAdapterDisableFor(w http.ResponseWriter, r *http.Request) {
 	}
 
 	slog.Info("disabled power adapter temporarily", "until", until.Format(time.DateTime))
+	d.publishStateChanged(stateChangedAdapterUpdated)
 	writeJSON(w, http.StatusCreated, fmt.Sprintf("power adapter disabled, it will be enabled at %s", until.Format(time.DateTime)))
 }
 
@@ -563,6 +569,7 @@ func (d *Daemon) setLowerLimitDelta(w http.ResponseWriter, r *http.Request) {
 	slog.Info(ret)
 	d.maintainLoopForced()
 
+	d.publishStateChanged(stateChangedLowerLimitUpdated)
 	writeJSON(w, http.StatusCreated, ret)
 }
 
@@ -607,6 +614,7 @@ func (d *Daemon) setControlMagSafeLED(w http.ResponseWriter, r *http.Request) {
 
 	slog.Info(fmt.Sprintf("set control MagSafe LED to %s", mode))
 
+	d.publishStateChanged(stateChangedMagSafeUpdated)
 	writeJSON(w, http.StatusCreated, fmt.Sprintf("ControlMagSafeLED set to %s. You should be able to see the effect in a few minutes.", mode))
 }
 
@@ -680,11 +688,76 @@ func (d *Daemon) setAdapterMode(w http.ResponseWriter, r *http.Request) {
 	if clearTarget {
 		d.reportSupersededChargeOnce(previousTarget, "adapter mode disabled")
 	}
+	d.publishStateChanged(stateChangedAdapterMode)
 	writeJSON(w, http.StatusCreated, fmt.Sprintf("adapter mode set to %t, charge control is now %s", enabled, d.getCapabilities().ChargeControlMode))
 }
 
-func (d *Daemon) getVersion(w http.ResponseWriter, r *http.Request) {
+func (d *Daemon) getVersion(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, version.Version)
+}
+
+// TelemetryState is the daemon's own view of the machine: the live values the
+// GUI shows next to the power and calibration blocks. Live reads that fail are
+// omitted rather than failing the whole response, so one unreadable SMC key
+// never blanks the GUI.
+type TelemetryState struct {
+	CurrentCharge  *int  `json:"currentCharge,omitempty"`
+	PluggedIn      *bool `json:"pluggedIn,omitempty"`
+	Charging       *bool `json:"charging,omitempty"`
+	AdapterEnabled *bool `json:"adapterEnabled,omitempty"`
+	UpperLimit     int   `json:"upperLimit"`
+	LowerLimit     int   `json:"lowerLimit"`
+	// ChargeControlMode is how batt enforces the limit on this Mac.
+	ChargeControlMode compatibility.ChargeControlMode `json:"chargeControlMode"`
+	Capabilities      compatibility.Capabilities      `json:"capabilities"`
+	Config            *config.RawFileConfig           `json:"config,omitempty"`
+	Version           string                          `json:"version"`
+	UpdatedAt         time.Time                       `json:"updatedAt"`
+}
+
+// telemetryState builds the daemon's state block for /telemetry. Every live
+// SMC read is best-effort: a failed read logs and leaves that field out.
+func (d *Daemon) telemetryState() TelemetryState {
+	caps := d.getCapabilities()
+	state := TelemetryState{
+		UpperLimit:        d.conf.UpperLimit(),
+		LowerLimit:        d.conf.LowerLimit(),
+		ChargeControlMode: caps.ChargeControlMode,
+		Capabilities:      caps,
+		Version:           version.Version,
+		UpdatedAt:         time.Now().UTC(),
+	}
+
+	if charge, err := d.smc.GetBatteryCharge(); err != nil {
+		slog.Warn("current charge unavailable for unified telemetry", "error", err)
+	} else {
+		state.CurrentCharge = &charge
+	}
+	if pluggedIn, err := d.smc.IsPluggedIn(); err != nil {
+		slog.Warn("plugged-in state unavailable for unified telemetry", "error", err)
+	} else {
+		state.PluggedIn = &pluggedIn
+	}
+	// Direct charging state only exists with the legacy charge keys. Reporting
+	// nothing is better than inventing a false for the other modes.
+	if charging, err := d.smc.IsChargingEnabled(); err != nil {
+		slog.Debug("charging state unavailable for unified telemetry", "error", err)
+	} else {
+		state.Charging = &charging
+	}
+	if adapterEnabled, err := d.smc.IsAdapterEnabled(); err != nil {
+		slog.Debug("adapter state unavailable for unified telemetry", "error", err)
+	} else {
+		state.AdapterEnabled = &adapterEnabled
+	}
+
+	if raw, err := config.NewRawFileConfigFromConfig(d.conf); err != nil {
+		slog.Warn("config unavailable for unified telemetry", "error", err)
+	} else {
+		state.Config = raw
+	}
+
+	return state
 }
 
 // powerTelemetry builds the GUI's simplified telemetry from a battery snapshot.
@@ -720,10 +793,12 @@ func (d *Daemon) getPowerTelemetry(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, snapshot)
 }
 
-// Unified telemetry endpoint: /telemetry?power=1&calibration=1 (flags optional; default all)
+// Unified telemetry endpoint: /telemetry?power=1&calibration=1&state=1 (flags optional; default all)
 func (d *Daemon) getUnifiedTelemetry(w http.ResponseWriter, r *http.Request) {
-	wantPower := r.URL.Query().Get("power") != "0"
-	wantCal := r.URL.Query().Get("calibration") != "0"
+	query := r.URL.Query()
+	wantPower := query.Get("power") != "0"
+	wantCal := query.Get("calibration") != "0"
+	wantState := query.Get("state") != "0"
 
 	resp := map[string]any{}
 
@@ -738,6 +813,10 @@ func (d *Daemon) getUnifiedTelemetry(w http.ResponseWriter, r *http.Request) {
 
 	if wantCal && d.getCapabilities().Calibration {
 		resp["calibration"] = d.getCalibrationStatus()
+	}
+
+	if wantState {
+		resp["state"] = d.telemetryState()
 	}
 
 	// Add deprecation header if caller still hitting legacy endpoints (not detectable here), but we can add a generic hint.

@@ -148,6 +148,7 @@ func (d *Daemon) reportChargeOnceStarted(target, charge int) {
 		chargeOnceLimitField, d.conf.UpperLimit(),
 	)
 	d.publishChargeOnceEvent(chargeOnceActionStart, target, chargeOnceStartedMessage(target, charge, d.conf.UpperLimit()))
+	d.publishStateChanged(stateChangedChargeOnceUpdated)
 }
 
 // cancelChargeOnce stops a running one-time charge and returns its target. The
@@ -175,6 +176,7 @@ func (d *Daemon) cancelChargeOnce() (int, error) {
 
 	d.publishChargeOnceEvent(chargeOnceActionCancel, target,
 		fmt.Sprintf("One-time charge cancelled. The %d%% charge limit applies again.", conf.UpperLimit()))
+	d.publishStateChanged(stateChangedChargeOnceUpdated)
 	return target, nil
 }
 
@@ -242,6 +244,7 @@ func (d *Daemon) completeChargeOnce() bool {
 
 	d.publishChargeOnceEvent(chargeOnceActionComplete, target,
 		fmt.Sprintf("Charged to %d%%. The %d%% charge limit applies again.", charge, conf.UpperLimit()))
+	d.publishStateChanged(stateChangedChargeOnceUpdated)
 	return true
 }
 

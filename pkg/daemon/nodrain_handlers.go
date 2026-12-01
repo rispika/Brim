@@ -48,5 +48,6 @@ func (d *Daemon) setNoDrain(w http.ResponseWriter, r *http.Request) {
 	case noDrainError:
 		message = "no-drain could not be enabled, so it was turned off and regular native charging was restored. " + state.Message
 	}
+	d.publishStateChanged(stateChangedNoDrainUpdated)
 	writeJSON(w, http.StatusCreated, message)
 }

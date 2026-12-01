@@ -86,6 +86,11 @@ type Daemon struct {
 	lastWakeTime       time.Time
 	lastPrintTime      time.Time
 	lastStatus         loopStatus
+	// liveObserved records that a maintenance pass has taken the baseline live
+	// tuple, and lastLiveStatus is that tuple. Until then there is no previous
+	// state to have changed from, and an unchanged tick publishes nothing.
+	liveObserved   bool
+	lastLiveStatus liveStatus
 
 	calibrationMu         sync.Mutex
 	calibrationState      *calibration.State
@@ -478,4 +483,30 @@ func (d *Daemon) shutdownAdapterAndSleep() error {
 		return err
 	}
 	return nil
+}
+
+// stateChangedReasons name what a state.changed event announces. Clients use
+// them to decide which part of their state needs refreshing.
+const (
+	stateChangedTelemetryUpdated  = "telemetry.updated"
+	stateChangedLimitUpdated      = "limit.updated"
+	stateChangedDisableUpdated    = "disable.updated"
+	stateChangedLowerLimitUpdated = "lower_limit.updated"
+	stateChangedSleepConfig       = "sleep_config.updated"
+	stateChangedAdapterUpdated    = "adapter.updated"
+	stateChangedMagSafeUpdated    = "magsafe.updated"
+	stateChangedAdapterMode       = "adapter_mode.updated"
+	stateChangedNoDrainUpdated    = "no_drain.updated"
+	stateChangedChargeOnceUpdated = "charge_once.updated"
+	stateChangedTimerElapsed      = "timer.elapsed"
+)
+
+// publishStateChanged tells every event stream subscriber that daemon state or
+// configuration changed. It is cheap: publishing without subscribers only
+// marshals the payload.
+func (d *Daemon) publishStateChanged(reason string) {
+	d.hub.Publish(events.StateChanged, events.StateChangedEvent{
+		Reason: reason,
+		Ts:     time.Now().Unix(),
+	})
 }

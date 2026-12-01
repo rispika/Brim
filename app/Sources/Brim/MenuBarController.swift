@@ -6,21 +6,10 @@ import SwiftUI
 @MainActor
 @Observable
 final class PanelState {
-    struct Notice: Identifiable {
-        let id = UUID()
-        let message: String
-    }
-
     var isPinned = false
-    var isOpen = false {
-        didSet {
-            if !isOpen { notice = nil }
-            updateEnergySampling()
-        }
-    }
+    var isOpen = false { didSet { updateEnergySampling() } }
     var isEnergyExpanded = false { didSet { updateEnergySampling() } }
     var isEnergyAvailable = false { didSet { updateEnergySampling() } }
-    var notice: Notice?
     let energyMonitor = EnergyMonitorViewModel()
 
     private func updateEnergySampling() {
@@ -31,6 +20,8 @@ final class PanelState {
 @MainActor
 final class MenuBarController: NSObject, NSWindowDelegate {
     private let store: BrimStore
+    private let preferences: AppPreferences
+    private let windows: WindowCoordinator
     private let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     private let panelState = PanelState()
     private static let panelWidth: CGFloat = 360
@@ -38,8 +29,6 @@ final class MenuBarController: NSObject, NSWindowDelegate {
     private static let maximumHeight: CGFloat = 680
     private var contentHeight: CGFloat = 460
     private let actions: PopoverActions
-    var onOpenDashboard: () -> Void = {}
-    var onOpenSettings: () -> Void = {}
     private let panel = BrimPanel(
         contentRect: NSRect(x: 0, y: 0, width: panelWidth, height: minimumHeight),
         styleMask: [.borderless, .nonactivatingPanel],
@@ -49,18 +38,16 @@ final class MenuBarController: NSObject, NSWindowDelegate {
     private var localMonitor: Any?
     private var globalMonitor: Any?
 
-    init(store: BrimStore) {
+    init(store: BrimStore, preferences: AppPreferences, windows: WindowCoordinator) {
         self.store = store
+        self.preferences = preferences
+        self.windows = windows
         actions = PopoverActions(store: store)
         super.init()
-        onOpenDashboard = { [weak self] in self?.showNotice("Dashboard is coming in a future update.") }
-        onOpenSettings = { [weak self] in self?.showNotice("Settings are coming in a future update.") }
         if let button = statusItem.button {
             button.target = self
             button.action = #selector(statusItemClicked)
             button.sendAction(on: [.leftMouseUp, .rightMouseUp])
-            button.imagePosition = .imageLeading
-            button.font = .monospacedDigitSystemFont(ofSize: 11, weight: .medium)
             button.setAccessibilityLabel("Brim")
         }
         configurePanel()
@@ -70,6 +57,7 @@ final class MenuBarController: NSObject, NSWindowDelegate {
     private func configurePanel() {
         panel.delegate = self
         panel.title = "Brim"
+        panel.isExcludedFromWindowsMenu = true
         panel.isReleasedWhenClosed = false
         panel.isOpaque = false
         panel.backgroundColor = .clear
@@ -86,11 +74,13 @@ final class MenuBarController: NSObject, NSWindowDelegate {
         background.state = .active
         let root = PopoverRootView(
             actions: actions,
+            preferences: preferences,
             panelState: panelState,
             togglePin: { [weak self] in self?.togglePin() },
             close: { [weak self] in self?.closePanel() },
-            openDashboard: { [weak self] in self?.openDashboard() },
-            openSettings: { [weak self] in self?.openSettings() },
+            onOpenDashboard: { [weak self] in self?.openDashboard() },
+            onOpenSettings: { [weak self] in self?.openSettings() },
+            onOpenOnboarding: { [weak self] in self?.openOnboarding() },
             contentHeightChanged: { [weak self] in self?.fitContent(height: $0) }
         )
         let hosting = NSHostingView(rootView: root)
@@ -108,44 +98,42 @@ final class MenuBarController: NSObject, NSWindowDelegate {
     }
 
     private func observeStatus() {
-        withObservationTracking {
-            updateStatusItem()
+        let (state, strings, energyAvailable) = withObservationTracking {
+            (renderState, preferences.strings, store.connection == .connected && preferences.showEnergySectionInPopover)
         } onChange: { [weak self] in
             Task { @MainActor in self?.observeStatus() }
         }
-        let connected = store.connection == .connected
-        if panelState.isEnergyAvailable != connected { panelState.isEnergyAvailable = connected }
+        if panelState.isEnergyAvailable != energyAvailable { panelState.isEnergyAvailable = energyAvailable }
+        updateStatusItem(state, strings: strings)
     }
 
-    private func updateStatusItem() {
-        let connected = store.connection == .connected
-        guard let button = statusItem.button else { return }
+    private var renderState: MenuBarRenderState {
         let snapshot = store.snapshot
         let state = snapshot?.state
-        let charge = state?.currentCharge ?? snapshot?.power?.battery.systemChargePercent ?? snapshot?.calibration?.chargePercent
-        let symbol: String
-        if !connected {
-            symbol = "circle.fill"
-        } else if (snapshot?.power?.battery.charging ?? state?.charging) == true {
-            symbol = "battery.100percent.bolt"
-        } else {
-            switch charge {
-            case let value? where value >= 88: symbol = "battery.100percent"
-            case let value? where value >= 63: symbol = "battery.75percent"
-            case let value? where value >= 38: symbol = "battery.50percent"
-            case let value? where value >= 13: symbol = "battery.25percent"
-            case nil: symbol = "battery.100percent"
-            default: symbol = "battery.0percent"
-            }
+        let power = snapshot?.power
+        var charge = state?.currentCharge ?? power?.battery.systemChargePercent ?? snapshot?.calibration?.chargePercent
+        if preferences.preferHardwareCharge, let rawCharge = power?.battery.rawChargePercent, rawCharge.isFinite {
+            charge = Int(min(max(rawCharge, 0), 100).rounded())
         }
-        let image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?
-            .withSymbolConfiguration(.init(pointSize: connected ? 13 : 7, weight: .medium))
-        image?.isTemplate = true
-        button.image = image
-        button.title = connected ? charge.map { "\($0)%" } ?? "" : ""
-        let summary = store.connection.badgeTitle
-        button.setAccessibilityValue(button.title.isEmpty ? summary : "\(button.title), \(summary)")
-        button.toolTip = "Brim · \(statusSummary)"
+        let mode = state?.displayStatusMode(battery: power?.battery, hasCalibration: snapshot?.activeCalibration != nil)
+            ?? (power?.battery.charging == true ? .charging : .unknown)
+        return MenuBarRenderState(
+            style: preferences.menuBarStyle, connection: store.connection, chargePercent: charge, statusMode: mode,
+            acPowerWatts: power?.calculations.acPower, batteryPowerWatts: power?.calculations.batteryPower,
+            systemPowerWatts: power?.calculations.systemPower,
+            supplyWarning: power?.hasSupplyWarning(state: state) == true
+        )
+    }
+
+    private func updateStatusItem(_ state: MenuBarRenderState, strings: BrimL10n) {
+        guard let button = statusItem.button else { return }
+        let content = MenuBarIconRenderer.render(state, l10n: strings)
+        button.image = content.image
+        button.title = content.title
+        button.imagePosition = content.image == nil ? .noImage : content.showsText ? .imageLeading : .imageOnly
+        button.font = content.titleStyle.font
+        button.setAccessibilityValue(content.accessibilityValue)
+        button.toolTip = content.tooltip
     }
 
     @objc private func statusItemClicked() {
@@ -156,7 +144,7 @@ final class MenuBarController: NSObject, NSWindowDelegate {
         }
     }
 
-    @objc private func togglePanel() {
+    @objc func togglePanel() {
         if panelState.isOpen { closePanel() } else { openPanel() }
     }
 
@@ -169,7 +157,12 @@ final class MenuBarController: NSObject, NSWindowDelegate {
         panel.makeKeyAndOrderFront(nil)
     }
 
-    func closePanel() {
+    func shutdown() {
+        closePanel()
+        NSStatusBar.system.removeStatusItem(statusItem)
+    }
+
+    private func closePanel() {
         guard panelState.isOpen else { return }
         panelState.isOpen = false
         removeOutsideClickMonitors()
@@ -259,37 +252,38 @@ final class MenuBarController: NSObject, NSWindowDelegate {
         dismissIfUnpinned()
         let menu = NSMenu()
         menu.autoenablesItems = false
+        let strings = preferences.strings
+        let state = renderState
 
-        let summary = NSMenuItem(title: statusSummary, action: nil, keyEquivalent: "")
+        let summary = NSMenuItem(title: statusSummary(state, strings: strings), action: nil, keyEquivalent: "")
         summary.isEnabled = false
         menu.addItem(summary)
         menu.addItem(.separator())
 
-        addMenuItem(actions.isToppingUpToFull ? "Cancel Top Up" : "Quick Top Up",
+        addMenuItem(actions.isToppingUpToFull ? strings.actions.stopTopUp : strings.actions.topUpNow,
                     action: #selector(toggleTopUp), enabled: actions.canToggleTopUp, to: menu)
         if let state = store.snapshot?.state, state.capabilities.adapterControl {
-            addMenuItem(state.adapterEnabled == false ? "Stop Discharging" : "Discharge",
+            addMenuItem(state.adapterEnabled == false ? strings.actions.stopDischarge : strings.actions.discharge,
                         action: #selector(toggleDischarge), enabled: actions.canToggleDischarge, to: menu)
         }
         menu.addItem(.separator())
-        addMenuItem(panelState.isOpen ? "Close Panel" : "Open Panel", action: #selector(togglePanel), to: menu)
-        addMenuItem(panelState.isPinned ? "Unpin Panel" : "Pin Panel", action: #selector(togglePin), to: menu)
+        addMenuItem(panelState.isOpen ? strings.t("Close Panel", "关闭面板") : strings.t("Open Panel", "打开面板"),
+                    action: #selector(togglePanel), to: menu)
+        addMenuItem(panelState.isPinned ? strings.app.unpinPanel : strings.app.pinPanel, action: #selector(togglePin), to: menu)
         menu.addItem(.separator())
-        addMenuItem("Dashboard", action: #selector(openDashboard), to: menu)
-        addMenuItem("Settings…", action: #selector(openSettings), key: ",", to: menu)
+        addMenuItem(strings.dashboardTitle, action: #selector(openDashboard), to: menu)
+        addMenuItem(strings.settingsTitle + "…", action: #selector(openSettings), key: ",", to: menu)
         menu.addItem(.separator())
-        addMenuItem("Quit Brim", action: #selector(quit), key: "q", to: menu)
+        addMenuItem(strings.app.quit, action: #selector(quit), key: "q", to: menu)
 
         let y = button.isFlipped ? button.bounds.maxY : button.bounds.minY
         menu.popUp(positioning: nil, at: NSPoint(x: button.bounds.minX, y: y), in: button)
     }
 
-    private var statusSummary: String {
-        guard store.connection == .connected else { return store.connection.badgeTitle }
-        guard let snapshot = store.snapshot, let state = snapshot.state else { return "Daemon connected" }
-        let battery = snapshot.power?.battery
-        let status = state.presentation(battery: battery, hasCalibration: snapshot.activeCalibration != nil).title
-        return (state.currentCharge ?? battery?.systemChargePercent).map { "\($0)% · \(status)" } ?? status
+    private func statusSummary(_ state: MenuBarRenderState, strings: BrimL10n) -> String {
+        guard state.connection == .connected else { return state.connection.badgeTitle(strings) }
+        let status = state.statusMode == .unknown ? strings.status.connected : strings.status.mode(state.statusMode)
+        return state.chargePercent.map { "\($0)% · \(status)" } ?? status
     }
 
     private func addMenuItem(
@@ -301,15 +295,24 @@ final class MenuBarController: NSObject, NSWindowDelegate {
         menu.addItem(item)
     }
 
-    private func showNotice(_ message: String) {
-        openPanel()
-        panelState.notice = PanelState.Notice(message: message)
+    @objc func toggleTopUp() { actions.toggleTopUp() }
+    @objc func toggleDischarge() { actions.toggleDischarge() }
+
+    @objc private func openDashboard() {
+        dismissIfUnpinned()
+        windows.showDashboard()
     }
 
-    @objc private func toggleTopUp() { actions.toggleTopUp() }
-    @objc private func toggleDischarge() { actions.toggleDischarge() }
-    @objc private func openDashboard() { onOpenDashboard() }
-    @objc private func openSettings() { onOpenSettings() }
+    @objc private func openSettings() {
+        dismissIfUnpinned()
+        windows.showSettings()
+    }
+
+    private func openOnboarding() {
+        dismissIfUnpinned()
+        windows.showOnboarding()
+    }
+
     @objc private func quit() { NSApp.terminate(nil) }
 }
 

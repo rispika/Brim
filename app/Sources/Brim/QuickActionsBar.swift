@@ -4,6 +4,7 @@ import SwiftUI
 struct QuickActionsBar: View {
     let actions: PopoverActions
     let state: TelemetryState
+    let strings: BrimL10n
     let focusCalibration: () -> Void
 
     private var store: BrimStore { actions.store }
@@ -13,27 +14,25 @@ struct QuickActionsBar: View {
     var body: some View {
         HStack(spacing: 6) {
             actionButton(
-                actions.isToppingUpToFull ? "Cancel Top Up" : "Top Up",
+                actions.isToppingUpToFull ? strings.actions.stopTopUp : strings.t("Top Up", "充满"),
                 symbol: actions.isToppingUpToFull ? "arrow.up.circle.fill" : "arrow.up.circle",
                 active: actions.isToppingUpToFull,
-                help: actions.hasCalibration ? "Top Up is unavailable during calibration"
-                    : actions.isToppingUpToFull ? "Cancel charge to 100%" : "Charge to 100%",
+                help: topUpHelp,
                 action: actions.toggleTopUp
             )
             .disabled(!actions.canToggleTopUp)
 
             actionButton(
-                "Discharge", symbol: discharging ? "arrow.down.circle.fill" : "arrow.down.circle",
+                strings.actions.discharge, symbol: discharging ? "arrow.down.circle.fill" : "arrow.down.circle",
                 active: discharging, help: dischargeHelp, action: actions.toggleDischarge
             )
             .disabled(!actions.canToggleDischarge)
 
             actionButton(
-                actions.hasCalibration ? "Calibration" : state.capabilities.calibration ? "Calibrate" : "Pause",
+                calibrationTitle,
                 symbol: actions.hasCalibration || state.capabilities.calibration ? "gauge.with.dots.needle.67percent" : "pause.circle",
                 active: actions.hasCalibration || paused,
-                help: actions.hasCalibration ? "Show calibration progress"
-                    : state.capabilities.calibration ? "Start battery calibration" : "Pause charge control for 2 hours",
+                help: calibrationHelp,
                 action: calibrateOrPause
             )
             .disabled(!actions.hasCalibration && (actions.isBusy || store.pendingLimit != nil || paused
@@ -41,12 +40,37 @@ struct QuickActionsBar: View {
         }
     }
 
+    private var topUpHelp: String {
+        if actions.hasCalibration {
+            return strings.t("Top Up is unavailable during calibration", "校准期间无法使用充满功能")
+        }
+        return actions.isToppingUpToFull ? strings.t("Cancel charge to 100%", "取消充电至 100%")
+            : strings.t("Charge to 100%", "充电至 100%")
+    }
+
+    private var calibrationTitle: String {
+        if actions.hasCalibration { return strings.t("Calibration", "校准") }
+        return state.capabilities.calibration ? strings.t("Calibrate", "校准") : strings.t("Pause", "暂停")
+    }
+
+    private var calibrationHelp: String {
+        if actions.hasCalibration { return strings.t("Show calibration progress", "显示校准进度") }
+        return state.capabilities.calibration ? strings.actions.startCalibration
+            : strings.t("Pause charge control for 2 hours", "暂停充电控制 2 小时")
+    }
+
     private var dischargeHelp: String {
-        if !state.capabilities.adapterControl { return "Discharge is unavailable in \(state.chargeControlMode.title) mode" }
-        if actions.hasCalibration { return "Calibration is managing adapter power" }
-        if state.adapterEnabled == nil { return "Adapter state is unavailable" }
-        if !discharging, actions.hasChargeOnce { return "Discharge is unavailable during a one-time charge" }
-        return discharging ? "Restore adapter power" : "Run on battery while plugged in"
+        if !state.capabilities.adapterControl {
+            let mode = state.chargeControlMode.daemonLabel(strings: strings)
+            return strings.t("Discharge is unavailable in \(mode) mode", "\(mode)模式下无法放电")
+        }
+        if actions.hasCalibration { return strings.t("Calibration is managing adapter power", "校准正在管理适配器供电") }
+        if state.adapterEnabled == nil { return strings.t("Adapter state is unavailable", "无法获取适配器状态") }
+        if !discharging, actions.hasChargeOnce {
+            return strings.t("Discharge is unavailable during a one-time charge", "单次充电期间无法放电")
+        }
+        return discharging ? strings.t("Restore adapter power", "恢复适配器供电")
+            : strings.t("Run on battery while plugged in", "连接电源时使用电池供电")
     }
 
     private func calibrateOrPause() {

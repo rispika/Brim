@@ -18,6 +18,7 @@ struct BrimStoreTests {
                 try connection.write(eventHeaders)
                 try connection.writeChunk("retry: 50\n:ok\n\n")
                 if trigger.wait(timeout: .now() + 3) == .success {
+                    try connection.writeChunk("event: future.event\ndata: {}\n\n")
                     try connection.writeChunk("event: state.changed\ndata: {\"reason\":\"battery\",\"ts\":1000}\n\n")
                 }
                 _ = connection.waitForPeerClose()
@@ -34,6 +35,8 @@ struct BrimStoreTests {
 
         let store = makeStore(path: path)
         defer { store.stop() }
+        var receivedEvents: [String] = []
+        store.onDaemonEvent = { receivedEvents.append($0.event) }
         store.start()
         try await waitUntil { store.connection == .connected && store.snapshot?.state?.currentCharge == 72 }
         #expect(store.availableLimits == [60, 80, 100])
@@ -41,6 +44,7 @@ struct BrimStoreTests {
         charge.withLock { $0 = 74 }
         trigger.signal()
         try await waitUntil { store.snapshot?.state?.currentCharge == 74 }
+        #expect(receivedEvents == ["future.event", "state.changed"])
         first.stop()
         try await waitUntil { store.connection == .daemonNotRunning && store.snapshot == nil }
 

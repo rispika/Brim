@@ -5,14 +5,17 @@ struct ChargeHeroCard: View {
     let state: TelemetryState
     let battery: PowerTelemetry.Battery?
     let hasCalibration: Bool
-    @State private var showsHardware = false
+    let preferences: AppPreferences
+    let isPopoverOpen: Bool
+    @State private var hardwareOverride: Bool?
 
+    private var strings: BrimL10n { preferences.strings }
     private var status: (title: String, symbol: String, color: Color) {
-        state.presentation(battery: battery, hasCalibration: hasCalibration)
+        state.presentation(battery: battery, hasCalibration: hasCalibration, strings: strings)
     }
     private var systemCharge: Int? { state.currentCharge ?? battery?.systemChargePercent }
     private var rawCharge: Double? { battery?.rawChargePercent }
-    private var hardwareVisible: Bool { showsHardware && rawCharge != nil }
+    private var hardwareVisible: Bool { (hardwareOverride ?? preferences.preferHardwareCharge) && rawCharge != nil }
 
     private var chargeText: String {
         if hardwareVisible, let rawCharge { return "\(rawCharge.formatted(.number.precision(.fractionLength(1))))%" }
@@ -23,7 +26,7 @@ struct ChargeHeroCard: View {
         VStack(alignment: .leading, spacing: 11) {
             HStack(alignment: .center) {
                 Button {
-                    showsHardware.toggle()
+                    hardwareOverride = !hardwareVisible
                 } label: {
                     VStack(alignment: .leading, spacing: -1) {
                         Text(chargeText)
@@ -31,7 +34,7 @@ struct ChargeHeroCard: View {
                             .tracking(-2)
                             .monospacedDigit()
                         HStack(spacing: 4) {
-                            Text(hardwareVisible ? "Hardware" : "macOS")
+                            Text(hardwareVisible ? strings.t("Hardware", "硬件") : "macOS")
                             if rawCharge != nil {
                                 Image(systemName: "arrow.left.arrow.right")
                                     .font(.system(size: 8, weight: .semibold))
@@ -43,8 +46,10 @@ struct ChargeHeroCard: View {
                 }
                 .buttonStyle(.plain)
                 .disabled(rawCharge == nil)
-                .help(rawCharge == nil ? "Hardware charge is unavailable" : "Switch between macOS and hardware charge")
-                .accessibilityLabel(hardwareVisible ? "Hardware charge" : "macOS charge")
+                .help(rawCharge == nil ? strings.t("Hardware charge is unavailable", "硬件电量不可用")
+                      : strings.t("Switch between macOS and hardware charge", "在 macOS 和硬件电量之间切换"))
+                .accessibilityLabel(hardwareVisible ? strings.t("Hardware charge", "硬件电量")
+                                    : strings.t("macOS charge", "macOS 电量"))
                 .accessibilityValue(chargeText)
 
                 Spacer(minLength: 8)
@@ -68,30 +73,34 @@ struct ChargeHeroCard: View {
                 }
                 Spacer(minLength: 0)
                 if let temperature = state.batteryTemperatureC ?? battery?.temperatureC {
+                    let reading = preferences.temperatureUnit.format(temperature)
                     let color: Color = state.heatProtectionActive == true || state.statusMode == .heatProtection
                         ? .red : temperature > 33 ? .orange : .secondary
-                    Label("\(temperature.formatted(.number.precision(.fractionLength(1)))) °C",
-                          systemImage: "thermometer.medium")
+                    Label(reading, systemImage: "thermometer.medium")
                         .foregroundStyle(color)
                         .padding(.horizontal, 6)
                         .padding(.vertical, 3)
                         .background(color.opacity(0.09), in: Capsule())
                         .fixedSize()
-                        .accessibilityLabel("Battery temperature")
-                        .accessibilityValue("\(temperature.formatted(.number.precision(.fractionLength(1)))) degrees Celsius")
+                        .accessibilityLabel(strings.dashboard.temperature)
+                        .accessibilityValue(reading)
                 }
-                Text(state.chargeControlMode.title)
+                Text(state.chargeControlMode.daemonLabel(strings: strings))
                     .foregroundStyle(.secondary)
                     .padding(.horizontal, 6)
                     .padding(.vertical, 3)
                     .background(.primary.opacity(0.055), in: Capsule())
                     .fixedSize()
-                    .help("Charge control mode")
+                    .help(strings.dashboard.chargeControl)
             }
             .font(.system(size: 10, weight: .medium))
             .monospacedDigit()
         }
         .popoverSurface()
+        .onChange(of: isPopoverOpen) { _, isOpen in
+            if !isOpen { hardwareOverride = nil }
+        }
+        .onChange(of: preferences.preferHardwareCharge) { hardwareOverride = nil }
     }
 
     private var timeRemaining: String? {
@@ -99,7 +108,12 @@ struct ChargeHeroCard: View {
         let hours = minutes / 60
         let remainder = minutes % 60
         let duration = hours == 0 ? "\(remainder)m" : remainder == 0 ? "\(hours)h" : "\(hours)h \(remainder)m"
-        return "\(duration) \((battery?.charging ?? state.charging) == true ? "to full" : "remaining")"
+        let chineseDuration = hours == 0 ? "\(remainder) 分钟" : remainder == 0 ? "\(hours) 小时"
+            : "\(hours) 小时 \(remainder) 分钟"
+        if (battery?.charging ?? state.charging) == true {
+            return strings.t("\(duration) to full", "距充满还有 \(chineseDuration)")
+        }
+        return strings.t("\(duration) remaining", "剩余 \(chineseDuration)")
     }
 
     private var chargeBar: some View {
@@ -135,26 +149,29 @@ struct ChargeHeroCard: View {
 extension TelemetryState {
     var chargeControlPaused: Bool { statusMode == .disabled || config?.disableUntil != nil }
 
-    func presentation(battery: PowerTelemetry.Battery?, hasCalibration: Bool) -> (title: String, symbol: String, color: Color) {
-        let mode = statusMode == .unknown ? nil : statusMode
-        return switch mode ?? inferredStatus(battery: battery, hasCalibration: hasCalibration) {
-        case .charging: ("Charging", "bolt.fill", .green)
-        case .holding: ("Holding", "powerplug.fill", .teal)
-        case .sailing: ("Sailing", "wind", .blue)
-        case .topUp: ("Top Up", "arrow.up.circle.fill", .mint)
-        case .autoDischarging: ("Auto Discharging", "arrow.down.circle.fill", .orange)
-        case .discharging: ("Discharging", "arrow.down.circle.fill", .orange)
-        case .heatProtection: ("Heat Protection", "thermometer.high", .red)
-        case .calibrating: ("Calibrating", "gauge.with.dots.needle.67percent", .indigo)
-        case .onBattery: ("On Battery", "battery.50percent", .secondary)
-        case .disabled: ("Paused", "slash.circle", .secondary)
+    func presentation(battery: PowerTelemetry.Battery?, hasCalibration: Bool, strings: BrimL10n)
+        -> (title: String, symbol: String, color: Color)
+    {
+        let mode = displayStatusMode(battery: battery, hasCalibration: hasCalibration)
+        let title = strings.status.mode(mode)
+        return switch mode {
+        case .charging: (title, "bolt.fill", .green)
+        case .holding: (title, "powerplug.fill", .teal)
+        case .sailing: (title, "wind", .blue)
+        case .topUp: (title, "arrow.up.circle.fill", .mint)
+        case .autoDischarging, .discharging: (title, "arrow.down.circle.fill", .orange)
+        case .heatProtection: (title, "thermometer.high", .red)
+        case .calibrating: (title, "gauge.with.dots.needle.67percent", .indigo)
+        case .onBattery: (title, "battery.50percent", .secondary)
+        case .disabled: (strings.t("Paused", "已暂停"), "slash.circle", .secondary)
         case .unknown:
-            if pluggedIn == true { ("Plugged In", "powerplug", .secondary) }
-            else { ("Power Source Unavailable", "battery.0percent", .secondary) }
+            if pluggedIn == true { (strings.status.pluggedIn, "powerplug", .secondary) }
+            else { (strings.status.powerSourceUnavailable, "battery.0percent", .secondary) }
         }
     }
 
-    private func inferredStatus(battery: PowerTelemetry.Battery?, hasCalibration: Bool) -> BrimStatusMode {
+    func displayStatusMode(battery: PowerTelemetry.Battery?, hasCalibration: Bool) -> BrimStatusMode {
+        if let statusMode, statusMode != .unknown { return statusMode }
         if hasCalibration { return .calibrating }
         if heatProtectionActive == true { return .heatProtection }
         if chargeControlPaused { return .disabled }
@@ -171,18 +188,5 @@ extension TelemetryState {
             return .holding
         }
         return .unknown
-    }
-}
-
-extension ChargeControlMode {
-    var title: String {
-        switch self {
-        case .legacy: "Legacy"
-        case .firmware: "Firmware"
-        case .native: "Native"
-        case .adapter: "Adapter"
-        case .unsupported: "Unsupported"
-        case .unknown: "Unknown"
-        }
     }
 }

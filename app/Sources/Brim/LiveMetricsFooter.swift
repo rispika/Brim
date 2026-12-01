@@ -3,6 +3,7 @@ import SwiftUI
 
 struct LiveMetricsFooter: View {
     let actions: PopoverActions
+    let strings: BrimL10n
     @State private var isExpanded = false
 
     private var telemetry: TelemetrySnapshot? { actions.store.snapshot }
@@ -13,14 +14,18 @@ struct LiveMetricsFooter: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
             HStack(spacing: 8) {
-                PopoverDisclosureButton(title: "Battery Metrics", symbol: "waveform.path",
-                                        isExpanded: isExpanded) { EmptyView() } action: { isExpanded.toggle() }
+                PopoverDisclosureButton(title: strings.t("Battery Metrics", "电池指标"), symbol: "waveform.path",
+                                        isExpanded: isExpanded, strings: strings) {
+                    EmptyView()
+                } action: {
+                    isExpanded.toggle()
+                }
                 if let lowPower, lowPower.supported {
                     Button {
                         actions.clearFeedback()
                         Task { await actions.store.setLowPowerMode(enabled: !lowPower.active) }
                     } label: {
-                        Label("Low Power", systemImage: lowPower.active ? "leaf.fill" : "leaf")
+                        Label(strings.t("Low Power", "低电量"), systemImage: lowPower.active ? "leaf.fill" : "leaf")
                             .font(.system(size: 10, weight: .medium))
                             .foregroundStyle(lowPower.active ? Color.accentColor : .secondary)
                             .padding(.horizontal, 7)
@@ -30,17 +35,17 @@ struct LiveMetricsFooter: View {
                     }
                     .buttonStyle(.plain)
                     .disabled(actions.isBusy)
-                    .accessibilityLabel("Low Power Mode")
-                    .accessibilityValue(lowPower.active ? "On" : "Off")
-                    .help(lowPower.active ? "Turn Low Power Mode off" : "Turn Low Power Mode on")
+                    .accessibilityLabel(strings.dashboard.lowPowerMode)
+                    .accessibilityValue(lowPower.active ? strings.t("On", "开启") : strings.t("Off", "关闭"))
+                    .help(lowPower.active ? strings.actions.disableLowPowerMode : strings.actions.enableLowPowerMode)
                 }
             }
             if isExpanded {
                 Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 4) {
-                    metric("Cycle Count", battery.map { $0.cycleCount.formatted() } ?? "—")
-                    metric("Battery Health", health.flatMap { $0.healthByMaxCapacity > 0 ? "\($0.healthByMaxCapacity)%" : nil } ?? "—")
+                    metric(strings.dashboard.cycleCount, battery.map { $0.cycleCount.formatted() } ?? "—")
+                    metric(strings.dashboard.health, health.flatMap { $0.healthByMaxCapacity > 0 ? "\($0.healthByMaxCapacity)%" : nil } ?? "—")
                         .help(nominalHealth)
-                    metric("Voltage & Amperage", electricalReading)
+                    metric(strings.t("Voltage & Amperage", "电压与电流"), electricalReading)
                 }
                 .padding(.leading, 22)
                 .padding(.bottom, 2)
@@ -51,9 +56,9 @@ struct LiveMetricsFooter: View {
 
     private var nominalHealth: String {
         if let nominal = health?.healthByNominalCapacity, nominal > 0 {
-            return "Nominal battery health: \(nominal)%"
+            return strings.t("Nominal battery health: \(nominal)%", "标称电池健康度：\(nominal)%")
         }
-        return "Nominal battery health is unavailable"
+        return strings.t("Nominal battery health is unavailable", "标称电池健康度不可用")
     }
 
     private var electricalReading: String {
@@ -75,27 +80,28 @@ struct LiveMetricsFooter: View {
 struct PopoverUtilityFooter: View {
     let connection: DaemonConnectionState
     let version: String?
+    let strings: BrimL10n
     let openDashboard: () -> Void
     let openSettings: () -> Void
 
     var body: some View {
         HStack(spacing: 12) {
             Button(action: openDashboard) {
-                Label("Dashboard", systemImage: "chart.xyaxis.line")
+                Label(strings.dashboardTitle, systemImage: "chart.xyaxis.line")
             }
-            .help("Open Dashboard")
+            .help(strings.t("Open Dashboard", "打开仪表盘"))
             Button(action: openSettings) {
-                Label("Settings", systemImage: "gearshape")
+                Label(strings.settingsTitle, systemImage: "gearshape")
             }
-            .help("Open Settings")
+            .help(strings.t("Open Settings", "打开设置"))
             Spacer(minLength: 4)
             Text(status)
                 .monospacedDigit()
                 .lineLimit(1)
                 .truncationMode(.middle)
                 .foregroundStyle(.secondary)
-                .help(connection.badgeTitle)
-                .accessibilityLabel(version.map { "Daemon \($0), \(connection.badgeTitle)" } ?? connection.badgeTitle)
+                .help(connection.badgeTitle(strings))
+                .accessibilityLabel(accessibilityStatus)
         }
         .buttonStyle(.borderless)
         .font(.system(size: 11, weight: .medium))
@@ -103,7 +109,14 @@ struct PopoverUtilityFooter: View {
     }
 
     private var status: String {
-        if connection == .connected, let version, !version.isEmpty { return "Daemon \(version)" }
-        return connection.badgeTitle
+        if connection == .connected, let version, !version.isEmpty {
+            return strings.t("Daemon \(version)", "守护进程 \(version)")
+        }
+        return connection.badgeTitle(strings)
+    }
+
+    private var accessibilityStatus: String {
+        let badge = connection.badgeTitle(strings)
+        return status == badge ? badge : strings.t("\(status), \(badge)", "\(status)，\(badge)")
     }
 }

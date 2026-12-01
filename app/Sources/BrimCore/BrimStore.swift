@@ -31,6 +31,7 @@ public final class BrimStore {
     public private(set) var lowPowerStatus: LowPowerStatus?
     public private(set) var isPerformingAction = false
     public var socketPath: String { client.socketPath }
+    @ObservationIgnored public var onDaemonEvent: (@MainActor (DaemonEvent) -> Void)?
 
     private let client: DaemonClient
     private let initialBackoff: Duration
@@ -86,10 +87,10 @@ public final class BrimStore {
                             backoff = initialBackoff
                         case .retry(let interval):
                             retry = min(interval, maximumBackoff)
-                        case .event(let event) where event.updatesTelemetry:
-                            try await self?.refresh()
-                        case .event:
-                            break
+                        case .event(let event):
+                            self?.onDaemonEvent?(event)
+                            try Task.checkCancellation()
+                            if event.updatesTelemetry { try await self?.refresh() }
                         }
                     }
                     try Task.checkCancellation()

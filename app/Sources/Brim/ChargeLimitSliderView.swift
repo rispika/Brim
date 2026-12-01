@@ -6,6 +6,7 @@ struct ChargeLimitSliderView: View {
     let actions: PopoverActions
     let state: TelemetryState
     let battery: PowerTelemetry.Battery?
+    let strings: BrimL10n
 
     private var store: BrimStore { actions.store }
     private var limits: [Int] { store.availableLimits }
@@ -15,10 +16,10 @@ struct ChargeLimitSliderView: View {
     private var canAdjust: Bool { disabledReason == nil && !actions.isBusy }
 
     private var disabledReason: String? {
-        if actions.hasCalibration { return "Calibration is managing the charge limit." }
-        if !state.capabilities.chargingControl { return "Charge control is unavailable on this Mac." }
-        if state.chargeControlPaused { return "Charge control is temporarily paused." }
-        if limits.count < 2 { return "There are no adjustable limits in this mode." }
+        if actions.hasCalibration { return strings.t("Calibration is managing the charge limit.", "校准正在管理充电上限。") }
+        if !state.capabilities.chargingControl { return strings.dashboard.chargeControlUnavailable }
+        if state.chargeControlPaused { return strings.t("Charge control is temporarily paused.", "充电控制已暂时暂停。") }
+        if limits.count < 2 { return strings.t("There are no adjustable limits in this mode.", "此模式下无法调整充电上限。") }
         return nil
     }
 
@@ -31,15 +32,15 @@ struct ChargeLimitSliderView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 5) {
-                Text("Charge Limit")
+                Text(strings.dashboard.chargeLimit)
                     .font(.system(size: 12, weight: .semibold))
                 Spacer()
                 if store.pendingLimit != nil {
                     Image(systemName: "clock")
                         .font(.system(size: 10, weight: .medium))
                         .foregroundStyle(.secondary)
-                        .help("Applying charge limit")
-                        .accessibilityLabel("Applying charge limit")
+                        .help(strings.t("Applying charge limit", "正在应用充电上限"))
+                        .accessibilityLabel(strings.t("Applying charge limit", "正在应用充电上限"))
                 }
                 Text("\(limit)%")
                     .font(.system(size: 14, weight: .semibold))
@@ -51,7 +52,7 @@ struct ChargeLimitSliderView: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
             } else if showsSailing {
-                Label("Sailing \(max(0, limit - sailingDelta))–\(limit)%", systemImage: "wind")
+                Label("\(strings.status.sailing) \(max(0, limit - sailingDelta))–\(limit)%", systemImage: "wind")
                     .font(.caption)
                     .monospacedDigit()
                     .foregroundStyle(.secondary)
@@ -119,10 +120,11 @@ struct ChargeLimitSliderView: View {
             }
         }
         .disabled(!canAdjust)
-        .help(canRecharge ? "Double-click to charge once to the limit" : disabledReason ?? "Adjust charge limit")
+        .help(canRecharge ? strings.t("Double-click to charge once to the limit", "双击以单次充电至上限")
+              : disabledReason ?? strings.t("Adjust charge limit", "调整充电上限"))
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Charge Limit")
-        .accessibilityValue("\(limit) percent")
+        .accessibilityLabel(strings.dashboard.chargeLimit)
+        .accessibilityValue(strings.t("\(limit) percent", "\(limit)%"))
         .accessibilityAdjustableAction { direction in
             switch direction {
             case .increment: step(increasing: true)
@@ -130,7 +132,7 @@ struct ChargeLimitSliderView: View {
             @unknown default: break
             }
         }
-        .accessibilityAction(named: Text("Charge once to limit"), recharge)
+        .accessibilityAction(named: Text(strings.t("Charge once to limit", "单次充电至上限")), recharge)
     }
 
     private func fraction(_ value: Int) -> CGFloat {

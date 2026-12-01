@@ -6,6 +6,7 @@ struct CalibrationProgressCard: View {
     let actions: PopoverActions
     let panelState: PanelState
     let updatedAt: String?
+    let strings: BrimL10n
     @Binding var isExpanded: Bool
     @State private var receivedAt = Date()
 
@@ -16,13 +17,13 @@ struct CalibrationProgressCard: View {
         case postHold = "DischargeAfterHold"
         case restore = "RestoreAndFinish"
 
-        var title: String {
+        func title(_ strings: BrimL10n) -> String {
             switch self {
-            case .discharge: "Discharge"
-            case .charge: "Charge"
-            case .hold: "Hold"
-            case .postHold: "Post-Hold"
-            case .restore: "Restore"
+            case .discharge: strings.actions.discharge
+            case .charge: strings.t("Charge", "充电")
+            case .hold: strings.t("Hold", "保持")
+            case .postHold: strings.t("Post-Hold", "再次放电")
+            case .restore: strings.t("Restore", "恢复")
             }
         }
     }
@@ -31,10 +32,10 @@ struct CalibrationProgressCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 9) {
-            PopoverDisclosureButton(title: "Calibration", symbol: "gauge.with.dots.needle.67percent",
-                                    isExpanded: isExpanded) {
+            PopoverDisclosureButton(title: strings.t("Calibration", "校准"), symbol: "gauge.with.dots.needle.67percent",
+                                    isExpanded: isExpanded, strings: strings) {
                 if calibration.paused {
-                    Text("Paused").font(.caption).foregroundStyle(.secondary)
+                    Text(strings.t("Paused", "已暂停")).font(.caption).foregroundStyle(.secondary)
                 }
                 if currentStep == .hold { holdCountdown }
             } action: {
@@ -42,7 +43,7 @@ struct CalibrationProgressCard: View {
             }
             if isExpanded {
                 progressTrack
-                Text(calibration.message.isEmpty ? currentStep?.title ?? calibration.phase : calibration.message)
+                Text(calibration.message.isEmpty ? currentStep?.title(strings) ?? calibration.phase : calibration.message)
                     .font(.caption)
                     .foregroundStyle(calibration.phase == "Error" ? Color.red : .secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -68,7 +69,7 @@ struct CalibrationProgressCard: View {
 
     private var controls: some View {
         HStack(spacing: 7) {
-            Button(calibration.paused ? "Resume" : "Pause") {
+            Button(calibration.paused ? strings.t("Resume", "继续") : strings.t("Pause", "暂停")) {
                 actions.clearFeedback()
                 Task {
                     if calibration.paused {
@@ -79,7 +80,7 @@ struct CalibrationProgressCard: View {
                 }
             }
             .disabled(!calibration.canPause)
-            Button("Cancel") {
+            Button(strings.actions.cancel) {
                 actions.clearFeedback()
                 Task { await actions.store.cancelCalibration() }
             }
@@ -100,7 +101,7 @@ struct CalibrationProgressCard: View {
                 VStack(spacing: 4) {
                     Capsule().fill(isCurrent ? .indigo : isComplete ? .indigo.opacity(0.40) : .primary.opacity(0.10))
                         .frame(height: 3)
-                    Text(step.title)
+                    Text(step.title(strings))
                         .font(.system(size: 9, weight: isCurrent ? .semibold : .regular))
                         .foregroundStyle(isCurrent ? .primary : .secondary)
                         .lineLimit(1)
@@ -111,7 +112,9 @@ struct CalibrationProgressCard: View {
         }
         .accessibilityRepresentation {
             if let currentStep {
-                Text("Step \((currentIndex ?? 0) + 1) of \(steps.count), \(currentStep.title)")
+                let step = (currentIndex ?? 0) + 1
+                Text(strings.t("Step \(step) of \(steps.count), \(currentStep.title(strings))",
+                               "第 \(step) 步，共 \(steps.count) 步，\(currentStep.title(strings))"))
             }
         }
     }
@@ -121,6 +124,6 @@ struct CalibrationProgressCard: View {
             .font(.system(size: 11, weight: .semibold))
             .monospacedDigit()
             .accessibilityLabel(Duration.seconds(seconds).formatted(.units(allowed: [.hours, .minutes, .seconds])))
-            .help("Hold time remaining")
+            .help(strings.t("Hold time remaining", "剩余保持时间"))
     }
 }

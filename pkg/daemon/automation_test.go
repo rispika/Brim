@@ -380,7 +380,7 @@ func TestScheduleRuleHTTPCRUD(t *testing.T) {
 	if !ok || saved.Enabled || saved.Action != schedule.ActionTopUp || saved.NextRunAt != nil {
 		t.Fatalf("edited schedule = %+v", saved)
 	}
-	f.mustServe(http.MethodDelete, path, "", http.StatusNoContent)
+	f.mustServe(http.MethodDelete, path, "", http.StatusOK)
 	f.mustServe(http.MethodDelete, path, "", http.StatusNotFound)
 	f.mustServe(http.MethodPut, path+"/enabled", "true", http.StatusNotFound)
 	f.mustServe(http.MethodPost, "/schedules", `{"name":"Bad rule","cron":"bogus","action":"top_up"}`, http.StatusBadRequest)

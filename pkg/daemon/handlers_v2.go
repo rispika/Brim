@@ -360,7 +360,7 @@ func (d *Daemon) deleteScheduleRule(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	d.publishStateChanged("schedule.updated")
-	w.WriteHeader(http.StatusNoContent)
+	writeJSON(w, http.StatusOK, "ok")
 }
 
 func (d *Daemon) setScheduleRuleEnabled(w http.ResponseWriter, r *http.Request) {

@@ -185,6 +185,7 @@ public struct DaemonClient: Sendable {
 
     private func mutate(method: String, resource: String, body: Data? = nil) async throws -> String {
         let data = try await socket.request(method: method, resource: resource, body: body)
+        if data.isEmpty { return "" }
         return try decode(String.self, from: data)
     }
 }

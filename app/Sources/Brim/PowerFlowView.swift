@@ -63,7 +63,7 @@ struct PowerFlowView: View {
             let arrowGap: CGFloat = 4
             let downArrowTipY = nodeTop - arrowGap
             let leftArrowTipX = leftX + circleRadius + arrowGap
-            let headingWidth = w * 0.28
+            let headingWidth = w * 0.30
 
             ZStack {
                 // Animated 3-route electrical bus canvas
@@ -237,18 +237,13 @@ struct PowerFlowView: View {
                 }
             }
 
-            HStack(alignment: .firstTextBaseline, spacing: 5) {
-                Text(strings.t("Adapter", "电源"))
-                    .font(.system(size: 10.5, weight: .medium))
-                    .foregroundStyle(.secondary)
-                Text(watts(acPower))
-                    .font(.system(size: 12.5, weight: .semibold, design: .rounded))
-                    .foregroundStyle(acActive ? .primary : .secondary)
-                    .monospacedDigit()
-            }
+            Text(watts(acPower))
+                .font(.system(size: 12.5, weight: .semibold, design: .rounded))
+                .foregroundStyle(acActive ? .primary : .secondary)
+                .monospacedDigit()
         }
-        .padding(.leading, 5)
-        .padding(.trailing, 11)
+        .padding(.leading, 4)
+        .padding(.trailing, 10)
         .padding(.vertical, 3)
         .background {
             Capsule()
@@ -260,7 +255,10 @@ struct PowerFlowView: View {
                     )
                 }
         }
-        .accessibilityElement(children: .combine)
+        .help(strings.t("Power Adapter: \(watts(acPower))", "电源适配器：\(watts(acPower))"))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(strings.t("Power Adapter", "电源适配器"))
+        .accessibilityValue(watts(acPower))
     }
 
     private func bottomNode(

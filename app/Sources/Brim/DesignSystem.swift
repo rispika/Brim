@@ -117,56 +117,64 @@ extension View {
         )
     }
 
-    /// Applies native macOS 26+ `.glass` / `.glassProminent` button style with graceful macOS 14–15 fallback.
-    @ViewBuilder
+    /// Uniform frosted-glass button style whose geometry never changes between active and inactive states.
     func brimAdaptiveGlassButton(active: Bool = false, tint: Color? = nil) -> some View {
-        if #available(macOS 26.0, *) {
-            if active {
-                if let tint {
-                    self.buttonStyle(.glassProminent).tint(tint)
-                } else {
-                    self.buttonStyle(.glassProminent)
-                }
-            } else {
-                self.buttonStyle(.glass)
-            }
-        } else {
-            self.buttonStyle(LegacyGlassButtonStyle(active: active, tint: tint ?? .accentColor))
-        }
+        self.buttonStyle(BrimGlassPillButtonStyle(active: active, tint: tint ?? .accentColor))
     }
 }
 
-private struct LegacyGlassButtonStyle: ButtonStyle {
+private struct BrimGlassPillButtonStyle: ButtonStyle {
     let active: Bool
     let tint: Color
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.controlSize) private var controlSize
     @State private var hovered = false
 
+    private var horizontalPadding: CGFloat {
+        switch controlSize {
+        case .mini: 7
+        case .small: 9
+        default: 11
+        }
+    }
+
+    private var verticalPadding: CGFloat {
+        switch controlSize {
+        case .mini: 3.5
+        case .small: 4.5
+        default: 6
+        }
+    }
+
     func makeBody(configuration: Configuration) -> some View {
-        let shape = Capsule()
+        let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
         configuration.label
             .foregroundStyle(active ? Color.white : .primary)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 6)
+            .padding(.horizontal, horizontalPadding)
+            .padding(.vertical, verticalPadding)
             .background {
                 ZStack {
                     if active {
                         shape.fill(tint.opacity(0.88))
                     } else {
-                        shape.fill(BrimGlass.neutralFill(for: colorScheme))
+                        shape.fill(BrimGlass.neutralFill(for: colorScheme, elevated: true))
                     }
                     if isEnabled && (configuration.isPressed || hovered) {
-                        shape.fill(Color.primary.opacity(configuration.isPressed ? 0.12 : 0.05))
+                        shape.fill(Color.primary.opacity(configuration.isPressed ? 0.12 : 0.06))
                     }
                 }
             }
             .overlay {
-                if !active {
+                if active {
+                    shape.strokeBorder(Color.white.opacity(0.18), lineWidth: 0.5)
+                        .allowsHitTesting(false)
+                } else {
                     shape.strokeBorder(BrimGlass.specularRim(for: colorScheme), lineWidth: 0.5)
+                        .allowsHitTesting(false)
                 }
             }
-            .scaleEffect(configuration.isPressed && isEnabled ? 0.98 : 1.0)
+            .contentShape(shape)
             .opacity(isEnabled ? 1 : 0.42)
             .onHover { hovered = $0 }
     }

@@ -55,7 +55,7 @@ struct DashboardHardwareCard: View {
                 lifetimeSection
             }
         }
-        .brimGlassCard(horizontalPadding: 16, verticalPadding: 14)
+        .brimGlassCard(cornerRadius: 18, horizontalPadding: 16, verticalPadding: 14)
         .task(id: copyConfirmation) {
             guard copyConfirmation != nil else { return }
             do {

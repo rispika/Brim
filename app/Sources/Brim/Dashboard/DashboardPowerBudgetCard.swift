@@ -10,6 +10,8 @@ struct DashboardPowerBudgetCard: View {
     private let chargingColor = Color(red: 0.20, green: 0.82, blue: 0.52)
     private let headroomColor = Color.primary.opacity(0.12)
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     private var onAdapter: Bool {
         (state?.pluggedIn ?? power.adapter.externalConnected) == true && state?.adapterEnabled != false
     }
@@ -57,7 +59,7 @@ struct DashboardPowerBudgetCard: View {
             }
         }
         .monospacedDigit()
-        .brimGlassCard(horizontalPadding: 16, verticalPadding: 12)
+        .brimGlassCard(cornerRadius: 18, horizontalPadding: 16, verticalPadding: 12)
     }
 
     private var sourceDetail: String {
@@ -85,6 +87,8 @@ struct DashboardPowerBudgetCard: View {
                 Rectangle().fill(systemColor).frame(width: geometry.size.width * system)
                 Rectangle().fill(chargingColor).frame(width: geometry.size.width * battery)
             }
+            .animation(reduceMotion ? nil : .spring(response: 0.34, dampingFraction: 0.82), value: system)
+            .animation(reduceMotion ? nil : .spring(response: 0.34, dampingFraction: 0.82), value: battery)
         }
         .frame(height: 7)
         .background(headroomColor)
@@ -103,6 +107,7 @@ struct DashboardPowerBudgetCard: View {
             Text(value)
                 .fontWeight(.medium)
                 .multilineTextAlignment(.trailing)
+                .brimNumericTransition(value, reduceMotion: reduceMotion)
         }
         .font(.system(size: 11.5))
         .accessibilityElement(children: .combine)

@@ -69,7 +69,7 @@ final class WindowCoordinator: NSObject, NSWindowDelegate {
         }
         let window = onboardingWindow ?? makeGlassWindow(
             title: preferences.strings.setupDaemonTitle,
-            size: NSSize(width: 560, height: 500),
+            size: NSSize(width: 560, height: 516),
             material: .hudWindow
         )
         let root = VStack(spacing: 0) {
@@ -122,6 +122,7 @@ final class WindowCoordinator: NSObject, NSWindowDelegate {
         window.title = title
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
+        window.titlebarSeparatorStyle = .none
         window.isMovableByWindowBackground = false
         window.isOpaque = false
         window.backgroundColor = .clear
@@ -178,4 +179,76 @@ extension BrimL10n {
     var dashboardTitle: String { t("Dashboard", "仪表盘") }
     var settingsTitle: String { t("Settings", "设置") }
     var setupDaemonTitle: String { t("Setup Brim Daemon", "设置 Brim 守护进程") }
+}
+
+// MARK: - Shared Floating Liquid Glass Chrome & Numeric Motion Helpers
+
+private struct BrimFloatingGlassCapsuleModifier: ViewModifier {
+    @Environment(\.colorScheme) private var colorScheme
+
+    func body(content: Content) -> some View {
+        if #available(macOS 26.0, *) {
+            content.glassEffect(.regular, in: .capsule)
+        } else {
+            content
+                .background {
+                    Capsule().fill(BrimGlass.neutralFill(for: colorScheme, elevated: true))
+                }
+                .overlay {
+                    Capsule()
+                        .strokeBorder(BrimGlass.specularRim(for: colorScheme), lineWidth: 0.5)
+                        .allowsHitTesting(false)
+                }
+        }
+    }
+}
+
+private struct BrimFloatingGlassCircleModifier: ViewModifier {
+    @Environment(\.colorScheme) private var colorScheme
+
+    func body(content: Content) -> some View {
+        if #available(macOS 26.0, *) {
+            content.glassEffect(.regular, in: .circle)
+        } else {
+            content
+                .background {
+                    Circle().fill(BrimGlass.neutralFill(for: colorScheme, elevated: true))
+                }
+                .overlay {
+                    Circle()
+                        .strokeBorder(BrimGlass.specularRim(for: colorScheme), lineWidth: 0.5)
+                        .allowsHitTesting(false)
+                }
+        }
+    }
+}
+
+private struct BrimSoftTopScrollEdgeModifier: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(macOS 26.0, *) {
+            content.scrollEdgeEffectStyle(.soft, for: .top)
+        } else {
+            content
+        }
+    }
+}
+
+extension View {
+    func brimFloatingGlassCapsule() -> some View {
+        modifier(BrimFloatingGlassCapsuleModifier())
+    }
+
+    func brimFloatingGlassCircle() -> some View {
+        modifier(BrimFloatingGlassCircleModifier())
+    }
+
+    func brimSoftTopScrollEdge() -> some View {
+        modifier(BrimSoftTopScrollEdgeModifier())
+    }
+
+    func brimNumericTransition<V: Equatable>(_ value: V, reduceMotion: Bool) -> some View {
+        self
+            .contentTransition(reduceMotion ? .identity : .numericText())
+            .animation(reduceMotion ? nil : .snappy(duration: 0.24), value: value)
+    }
 }

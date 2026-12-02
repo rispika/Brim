@@ -1,42 +1,89 @@
-# Building
+# Building & Testing
 
-You need to install the command-line developer tools (by running `xcode-select --install`) and Go (follow the official instructions [here](https://go.dev/doc/install)).
+## Prerequisites
 
-### CLI
+- **macOS 14.0+** on **Apple Silicon** (`darwin/arm64`)
+- **Xcode / Command Line Tools** with **Swift 6** (`xcode-select --install`)
+- **Go 1.24.5+** ([go.dev/doc/install](https://go.dev/doc/install))
+- Optional: `create-dmg` (only needed for `make dmg`) and `golangci-lint` (for `make lint`)
 
-```shell
-make
+---
+
+## Build Targets
+
+Run commands from the repository root:
+
+```bash
+# Build both Go daemon/CLI and Swift 6 release app, and assemble bin/Brim.app
+TMPDIR=/tmp make app
+
+# Build only the Go daemon/CLI binary (bin/brim)
+make build
+
+# Build only the Swift 6 menu bar app (app/.build/release/Brim)
+make swift-app
+
+# Assemble a distributable DMG (bin/Brim-<version>.dmg)
+TMPDIR=/tmp make dmg
 ```
 
-Simply running `make` in this repo should build the binary into `./bin/batt`. You can then follow [the upgrade guide](faq.md#how-to-upgrade) to install it (you just use the binary you have built, not downloading a new one, of course).
+Validate the assembled app bundle plist after building:
 
-To build the CLI from source for macOS 12 Monterey (thanks @mvanhorn), set the deployment target:
-
-```shell
-MACOSX_DEPLOYMENT_TARGET=12.0 make
+```bash
+plutil -lint bin/Brim.app/Contents/Info.plist
 ```
 
-This target omits login-item integration, including registration, unregistration, and status checks. The default deployment target remains macOS 13.0; this source-build option does not change prebuilt release compatibility.
+Restart a running instance after rebuilding:
 
-When switching deployment targets, add `GOFLAGS=-a` (for example, `MACOSX_DEPLOYMENT_TARGET=12.0 GOFLAGS=-a make`) to rebuild cached native code for the new target.
-
-### GUI
-
-```shell
-make app
+```bash
+killall Brim 2>/dev/null; open bin/Brim.app
 ```
 
-This will build the GUI version of `batt` into `./bin/batt.app`. Drag it to `/Applications` and run it.
-### Tests
+### Regenerating the App Icon
 
-```shell
-go test ./...
+Brim's multi-layer Liquid Glass app icon is generated programmatically by [`hack/gen_icon.swift`](../hack/gen_icon.swift), which outputs both `hack/boilerplates/Brim.app/Contents/Resources/AppIcon.icns` and `docs/assets/icon.png`:
+
+```bash
+swift hack/gen_icon.swift
 ```
 
-The tests need no hardware access and run on CI (`go test -race ./...`). The daemon tests in `pkg/daemon` drive the real daemon against a simulated Mac, so the behavior on a firmware you do not own can still be checked:
+---
 
-- `testenv_test.go` holds a catalog of firmwares (`firmwareLegacy`, `firmwareTahoe`, `firmwareManaged`, `firmwareGated`, `firmwareGatedNoAdapter`), described by the SMC keys they expose. The daemon decides its charge-control mode from those keys, exactly as on hardware.
-- `newFixture(t, firmware, options...)` builds a `Daemon` for such a Mac with fakes for everything outside the process: the SMC (backed by gosmc's in-memory driver, with per-call fault injection), PowerUIAgent, the `SleepDisabled` setting, power assertions, sleep notifications, and IOKit battery telemetry. Options set the initial charge, plug state, adapter state, config, and so on.
-- A test then calls the same entry points macOS and the CLI use: `f.put("/limit", "80")`, `f.d.loopOnce(now)`, `f.d.systemWillSleep()`, and inspects the simulated hardware with `f.smc.chargingEnabled(t)`, `f.smc.firmwareLimit(t)`, `f.sleep.disabled()`, and friends.
+## Running Tests
 
-`simulation_test.go` shows the long form: a crude battery model fed through the main loop for hundreds of iterations, per firmware.
+Always set `TMPDIR=/tmp` on macOS when running Go or Swift test suites so temporary Unix domain sockets stay within the 104-byte `sun_path` limit.
+
+### Go Tests (with Race Detector)
+
+```bash
+TMPDIR=/tmp make test
+# Equivalent to: TMPDIR=/tmp go test -race ./...
+```
+
+Go tests require **no hardware access or root privileges** and run cleanly in CI. The daemon test suite in `pkg/daemon` drives the real daemon against a simulated Mac so every Apple Silicon firmware variant can be verified deterministically:
+
+- `pkg/daemon/testenv_test.go` defines firmware profiles (`firmwareLegacy`, `firmwareTahoe`, `firmwareManaged`, `firmwareGated`, `firmwareGatedNoAdapter`) by the SMC keys they expose.
+- `newFixture(t, firmware, options...)` instantiates a full `Daemon` wired to in-memory fakes for SMC (`gosmc`), `PowerUIAgent`, `SleepDisabled`, power assertions, sleep notifications, and IOKit battery telemetry.
+- Tests exercise real HTTP/SSE endpoints (`f.put("/limit", "80")`, `f.d.loopOnce(now)`, `f.d.systemWillSleep()`) and assert hardware states (`f.smc.chargingEnabled(t)`, `f.smc.firmwareLimit(t)`, `f.sleep.disabled()`).
+- `pkg/daemon/simulation_test.go` simulates multi-hour battery charge/discharge curves across firmwares.
+
+### Swift 6 Tests (`BrimCoreTests`)
+
+```bash
+cd app && TMPDIR=/tmp swift test
+```
+
+Covers the Swift 6 strict-concurrency `BrimCore` library (60 tests across 8 suites):
+
+- `DaemonClientTests` & `Phase2DaemonClientTests`: Unix domain socket HTTP/1.1 framing, chunked SSE streaming, cancellation, telemetry decoding, history queries, and Phase 2 mutations.
+- `BrimStoreTests` & `Phase2BrimStoreTests`: Debounced limit writes, SSE event refreshes, reconnect handling, and Phase 2 actions.
+- `EnergyMonitorTests`: Per-PID CPU/energy delta calculation, exit pruning, and tie-breaking.
+- `AppPreferencesTests`: Persistence, defaults, localization (`en` / `zh-Hans`), and unit formatting.
+- `DaemonInstallerTests`: Helper installation/uninstallation command construction, privilege error mapping, and shell escaping.
+- `DiagnosticsExporterTests`: Log capping, path/username redaction, and JSON round-tripping.
+
+### Linting
+
+```bash
+make lint
+```

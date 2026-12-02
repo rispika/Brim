@@ -1,165 +1,88 @@
-# FAQ
+# Frequently Asked Questions
 
-### How to uninstall?
+### Why isn't my Mac charging after I raised the charge limit (e.g., from 80% to 90%)?
 
-#### GUI version
+Check these two common causes:
 
-Click `Uninstall Daemon...` to uninstall. After the daemon is uninstalled, you can remove the `batt.app` from your `Applications` folder.
+1. **Another charge-limiting daemon is running**: If you previously installed `batt` (`cc.chlc.batt` or `homebrew.mxcl.batt`) or another limiter like AlDente, it will fight `dev.brim.daemon` and silently reset your limit back to its old value every few seconds. Check with:
+   ```bash
+   sudo launchctl list | grep -iE 'batt|brim|aldente'
+   ```
+   Remove the old `batt` daemon if present:
+   ```bash
+   sudo launchctl bootout system/cc.chlc.batt 2>/dev/null
+   sudo rm -f /Library/LaunchDaemons/cc.chlc.batt.plist
+   ```
+2. **macOS 27 Native mode propagation delay**: In Native mode, `PowerUIAgent` can take 1–2 minutes to register a new limit and resume charging. Meanwhile, Power Flow accurately reflects live hardware wattage (`Adapter → System`, `0.0 W` to Battery) until the SMC actually begins sending current to the battery.
 
-<img width="528" alt="SCR-20250710-mjrd" src="https://github.com/user-attachments/assets/901c7840-bae7-4111-af07-4fc1b39444d0" />
+---
 
+### What are "Heat Protection" (`温控`) and "Auto Discharge" (`自动放电`)?
 
-#### CLI version
+- **Heat Protection (`温控`)**: Pauses charging if battery temperature reaches your threshold (default **35 °C**) and resumes once it cools by the hysteresis margin (default **3 °C**, i.e., **32 °C**). Wall power stays connected so your Mac runs smoothly from the adapter while the battery cools.
+- **Auto Discharge (`自动放电`)**: When your current charge is above your configured limit (for example, plugged in at 95% with an 80% limit), Brim automatically cuts wall power and runs on battery until charge drops to your limit — always stopping at the emergency minimum battery floor (default **15%**).
 
-Note that you should choose the same method as you used to install `batt` to uninstall it.
+---
 
-If you don't remember how you installed it, you can check the binary location by running `which batt`. If it is in `/usr/local/bin`, you probably used the installation script. If it is in `/opt/homebrew/bin`, you probably used Homebrew.
+### How do I uninstall Brim?
 
-Script-installed:
+**From `Brim.app` (Recommended)**:
+Open **Settings → Diagnostics → Uninstall Daemon**. This stops `dev.brim.daemon` and restores macOS defaults for charging, wall power, sleep settings, and MagSafe LED control. Optionally check the box to remove `/etc/brim.json` and `/tmp/brim.log`, then delete `Brim.app` from `/Applications`.
 
-1. Run `sudo batt uninstall` to remove the daemon.
-2. Remove the config by `sudo rm -f /etc/batt*`.
-3. Remove the `batt` binary itself by `sudo rm $(which batt)`.
-
-Homebrew-installed:
-
-1. Run `sudo batt disable` to restore the default charge limit.
-2. Run `sudo brew services stop batt` to stop the daemon.
-3. Run `brew uninstall batt` to uninstall the binary.
-4. Remove the config by `sudo rm -f /opt/homebrew/etc/batt.json && sudo rm -f /etc/batt*`.
-
-### How to upgrade?
-
-#### GUI version
-
-Just follow the installation steps again. After you open the new version of batt.app, click `Upgrade Daemon...` to upgrade to the new daemon.
-
-<img width="206" alt="SCR-20250624-lbmb-2" src="https://github.com/user-attachments/assets/f3731a00-d973-4d67-8b4a-d57595e3842f" />
-
-#### CLI version
-
-Note that you should choose the same method as you used to install `batt` to upgrade it.
-
-If you don't remember how you installed it, you can check the binary location by running `which batt`. If it is in `/usr/local/bin`, you probably used the installation script. If it is in `/opt/homebrew/bin`, you probably used Homebrew.
-
-**Script-installed:**
-
+**From Terminal**:
 ```bash
-bash <(curl -fsSL https://github.com/charlie0129/batt/raw/master/hack/install.sh)
+sudo brim uninstall
+sudo rm -f /etc/brim.json /etc/batt.sleep.json /tmp/brim.log
+sudo rm -rf /Applications/Brim.app /usr/local/bin/brim
 ```
 
-**Homebrew-installed:**
+---
 
-##### Homebrew service-label migration
+### How do I upgrade Brim?
 
-If you previously ran `batt` v0.7.3 or earlier with `sudo brew services`, use the following commands once. When the Homebrew formula moved from v0.7.3 to v0.7.5, its service label changed from `cc.chlc.batt` to `homebrew.mxcl.batt`, and `brew services stop batt` may not stop the job registered under the old label. The old job must be booted out before its plist is removed; deleting the plist alone does not unregister a running job from `launchd`.
+Rebuild or download the new `Brim.app`, copy it over `/Applications/Brim.app`, and relaunch it. If the bundled daemon version has changed, Brim prompts you to upgrade `dev.brim.daemon` from **Settings → Diagnostics** or the Onboarding Wizard. Your `/etc/brim.json` configuration is preserved.
 
-```bash
-sudo brew services stop batt
-if sudo launchctl print system/cc.chlc.batt >/dev/null 2>&1; then
-  sudo launchctl bootout system/cc.chlc.batt
-fi
-sudo rm -f /Library/LaunchDaemons/cc.chlc.batt.plist
-brew upgrade batt
-sudo brew services start batt
-```
+---
 
-No uninstall or reinstall is needed. For later Homebrew upgrades, use the normal procedure:
+### Can I quit `Brim.app` and still keep my charge limit active?
 
-```bash
-sudo brew services stop batt
-brew upgrade batt
-sudo brew services start batt
-```
+Yes. `Brim.app` is a lightweight client UI; all actual charging control, safety guards, history logging, and cron schedules run inside the background LaunchDaemon (`dev.brim.daemon`). Quitting `Brim.app` does not stop charge limiting. (Do not disable `dev.brim.daemon` in **System Settings → General → Login Items & Extensions → Allow in Background**.)
 
-**Manual:**
+---
 
-1. Run `sudo batt uninstall` to remove the old daemon.
-2. Download the new binary. For _stable_ and _beta_ releases, you can find the download link in the [release page](https://github.com/charlie0129/batt/releases). If you want development versions with the latest features and bug fixes, you can download prebuilt binaries from [GitHub Actions](https://github.com/charlie0129/batt/actions/workflows/build-test-binary.yml) (has a retention period of 3 months and you need to `chmod +x batt` after extracting the archive) or [build it yourself](building.md) .
-3. Replace the old `batt` binary with the downloaded new one. `sudo cp ./batt $(which batt)`
-4. Run `sudo batt install` to install the daemon again. Although most config is preserved, some security related config is intentionally reset during re-installation. For example, if you used `--allow-non-root-access` when installing previously, you will need to use it again like this `sudo batt install --allow-non-root-access`.
+### Why is Brim Apple Silicon only?
 
-### Why is it Apple Silicon only?
+On Intel MacBooks, a single SMC key (`BCLM`) directly sets a charge limit. Apple Silicon removed `BCLM` and requires a dedicated daemon coordinating SMC keys, firmware limit registers, `PowerUIAgent`, and sleep/adapter hooks across firmware revisions. Brim focuses exclusively on Apple Silicon to keep hardware support reliable and well-tested.
 
-You probably don't need this on Intel :p
+---
 
-On Intel MacBooks, you can control battery charging in a much, much easier way, simply setting the `BCLM` key in Apple SMC to the limit you need, and you are all done. There are many tools available. For example, you can use [smc-command](https://github.com/hholtmann/smcFanControl/tree/master/smc-command) to set SMC keys. Of course, you will lose some advanced features like upper and lower limit.
+### Why does Brim require administrator (root) privileges?
 
-However, on Apple Silicon, the way charging is controlled changed. There is no such key. Therefore, we have to use a much more complicated way to achieve the same goal, and handle more edge cases, hence `batt`.
+Controlling battery charging, wall power cutoff, MagSafe LED state, and sleep assertions requires privileged SMC / IOKit / `powerd` access. Only the minimal Go daemon (`dev.brim.daemon`) runs as root; `Brim.app` itself runs as your regular unprivileged user and communicates with the daemon over `/var/run/brim.sock`.
 
-### Will there be an Intel version?
+---
 
-Probably not. `batt` was made Apple-Silicon-only after some early development. I have tested batt on Intel during development (you can probably find some traces from the code :). Even though some features in batt are known to work on Intel, some are not. Development and testing on Intel requires additional effort, especially the features that are not working. Considering the fact that Intel MacBooks are going to be obsolete in a few years and some similar tools already exist (without some advanced features), I don't think it is worth the effort.
+### Why is Brim written in Go, C, and Swift 6?
 
-### Why does my MacBook stop charging after I close the lid?
+- **Go + C (`dev.brim.daemon`)**: Small, race-tested root daemon with direct C/IOKit/SMC bindings (`gosmc`), HTTP/SSE server, cron scheduler, and zero-dependency NDJSON history storage.
+- **Swift 6 / SwiftUI + AppKit (`Brim.app`)**: Authentic native macOS UI (~27 MB RAM, 0.0% idle CPU) with `Swift Charts`, `AppIntents` Shortcuts, `SMAppService`, and macOS 26+ Liquid Glass — no Electron or Chromium overhead.
 
-!!! note
-    This FAQ applies to legacy and adapter modes. Firmware-managed and native modes retain their range or target during sleep; `batt` does not disable charging before sleep in those modes.
+---
 
-TL;DR: This is intended, and is the default behavior. It is described [here](usage.md#disabling-charging-before-sleep). You can turn this feature off by running `sudo batt disable-charging-pre-sleep disable` (not recommended, keep reading).
+### Why does my Mac stop charging when I close the lid?
 
-But it is suggested to keep the default behavior to make your charge limit work as intended. Why? Because when you close the lid, your MacBook will go into **forced sleep**, and `batt` will be paused by macOS. As a result, `batt` can no longer control battery charging. It will be whatever state it was before you close the lid. This is the problem. Let's say, if you close the lid when your MacBook is charging, since `batt` is paused by macOS, it will keep charging, ignoring the charge limit you have set. There is no way to prevent **forced sleep**. Therefore, the only way to solve this problem is to disable charging before sleep. This is what `batt` does. It will disable charging just before your MacBook goes to sleep, and re-enable it when it wakes up. This way, your Mac will not overcharge during sleep.
+*(Applies to Legacy SMC and Adapter modes; Firmware-managed and macOS 27 Native modes keep enforcing limits during sleep.)*
 
-Note that you will encounter this **forced sleep** only if you, the user, forced the Mac to sleep, either by closing the lid or selecting the Sleep option in the Apple menu. If your Mac decides to sleep by itself, called **idle sleep**, i.e. when it is idle for a while, in this case, you will not experience this stop-charging-before-sleep situation.
+When you close the lid, macOS enters forced sleep and pauses user-space daemons. If charging remained active, the battery would overcharge to 100% while asleep. To prevent this, Brim disables charging right before sleep (`disable-charging-pre-sleep`) and re-enables it shortly after wake. If you deliberately want to charge to 100% in your bag with the lid closed, use **Top Up** or set the limit to **100%**.
 
-So it is suggested to keep this feature on. But _What if I MUST let my Mac charge during a **forced sleep** without turning off `disable-charging-pre-sleep`, even if it may charge beyond the charge limit?_ This is simple, just disable charge limit `batt disable`. This way, when you DO want to enable charge limit again, `disable-charging-pre-sleep` will still be there to prevent overcharging. The rationale is: when you want to charge during a **forced sleep**, you actually want heavy use of your battery and don't want ANY charge limit at all, e.g. when you are on a long outside-event, and you want to charge your Mac when it is sitting in your bag, lid closed. Setting the charge limit to 100% is equivalent to disabling charge limit. Therefore, most `batt` features will be turned off and your Mac can charge as if `batt` is not installed.
+---
 
-### Why does it require root privileges?
+### Why does my Mac sleep when I enable Discharge in Clamshell mode?
 
-It writes to SMC to control battery charging. This changes your hardware, and is a highly privileged operation. Therefore, it requires root privileges.
+Cutting wall power makes macOS treat the Mac as unplugged, which exits Clamshell mode (lid closed + external display) and triggers sleep. To discharge while closed on an external monitor, enable **Prevent Sleep When Adapter Is Disabled** in **Settings → Protection & Sleep** (or `brim prevent-sleep-on-adapter-disable enable`). Remember to use timed discharge and never place a discharging Mac in a bag while this option is active.
 
-If you are concerned about security, you can check the source code [here](https://github.com/charlie0129/batt) to make sure it does not do anything funny.
+---
 
-### Why is it written in Go and C?
+### Where are daemon logs stored?
 
-Since it is a hobby project, I want to balance effort and the final outcome. Go seems a good choice for me. However, C is required to register sleep and wake notifications using Apple's IOKit framework. Also, Go doesn't have any library to r/w SMC, so I have to write it myself ([charlie0129/gosmc](https://github.com/charlie0129/gosmc)). This part is also mainly written in C as it interacts with the hardware and uses OS capabilities. Thankfully, writing a library didn't slow down development too much.
-
-### Why are there so many logs?
-
-By default, `batt` daemon will have its log level set to `debug` for easy debugging. The `debug` logs are helpful when reporting problems since they contain useful information. So it is recommended to keep it as `debug`. You may find a lot of logs in `/tmp/batt.log` after you use your Mac for a few days. However, there is no need to worry about this. The logs will be cleaned by macOS on reboot. It will not grow indefinitely.
-
-If you believe you will not encounter any problem in the future and still want to set a higher log level, you can achieve this by:
-
-1. Stop batt: `sudo launchctl unload /Library/LaunchDaemons/cc.chlc.batt.plist` (batt must be stopped to change config so you can't skip this step)
-2. Use your preferred editor to edit `/Library/LaunchDaemons/cc.chlc.batt.plist` and change the value of `-l=debug` to your preferred level. The default value is `debug`.
-3. Start batt again: `sudo launchctl load /Library/LaunchDaemons/cc.chlc.batt.plist`
-
-### Why does my Mac go to sleep when I disable the power adapter?
-
-You are probably using Clamshell mode, i.e., using a Mac laptop with an external monitor and the lid closed. This is a limitation of macOS. Clamshell mode MUST have power connected, otherwise, the Mac will go to sleep.
-
-If you want to prevent this, you need to disable sleep globally using pmset, or you can use a third-party app like [Amphetamine](https://apps.apple.com/us/app/amphetamine/id937984704?mt=12) to prevent sleep.
-
-### My Mac does not start charging after waking up from sleep
-
-!!! note
-    This FAQ applies only to older firmware < `20xxx` using legacy direct charging control. `20xxx` firmware has no `batt` post-wake delay.
-
-This is expected. batt will prevent your Mac from charging temporarily if your Mac has just woken up from sleep. This is to prevent overcharging during sleep. Your Mac will start charging soon (at most 2 minutes).
-
-If you absolutely need to charge your Mac _immediately_ after waking up from sleep, you can disable this feature by running `sudo batt disable-charging-pre-sleep disable`. However, this is not recommended (see [Disabling charging before sleep](usage.md#disabling-charging-before-sleep)).
-
-### Why does my Mac start charging after entering sleep?
-
-!!! note
-    This FAQ applies only to older firmware < `20xxx` using legacy direct charging control. `20xxx` firmware continues enforcing the configured range during sleep.
-
-If you are using the default batt settings (i.e., `prevent-idle-sleep` and `disable-charging-pre-sleep` are both enabled), this should not happen.
-
-However, there are some cases like [#101](https://github.com/charlie0129/batt/issues/101) where hibernation mode is unexpectedly changed by the user. Your Mac may enter hibernation immediately instead of sleep, and Mac firmware resets SMC keys after hibernation, causing batt to lose control of charging.
-
-To see if you are in always-hibernate mode, run `pmset -g | grep hibernatemode`. If the value is not `0` nor `3`, you are in always-hibernate mode. To change it back to sleep mode, run `sudo pmset -a hibernatemode 3` (factory default for MacBooks, hibernates after several hours) or `sudo pmset -a hibernatemode 0` (never hibernate). After changing the mode, reboot your Mac for the change to take effect.
-
-### Can I quit the GUI app?
-
-Yes.
-
-As in [#62](https://github.com/charlie0129/batt/issues/62), you can quit the GUI app and expect batt to continue working, provided that you have installed the daemon during the first run.
-
-You may also want to remove the GUI app from *System Settings* -> *General* -> *Login Items & Extensions* to prevent it from starting automatically on login. Important: only remove the GUI app from *Open at Login*, do NOT remove the daemon from *Allow in Background*.
-
-The reason behind this is that the GUI app does not do the actual battery charge controlling. The daemon does. As long as the daemon is not uninstalled, charging control will work. The GUI app is just a client to communicate with the daemon. Quitting the GUI app will not affect the daemon. You can save some menu bar space if you rarely change settings.
-
-### Will batt work after shutdown?
-
-The legacy loop requires macOS to be running. Native limits can survive a daemon crash, but `batt` releases them on graceful daemon shutdown. Behavior across a full shutdown has not been verified.
+Logs are written to `/tmp/brim.log` and cleared automatically on reboot. You can also export a privacy-redacted diagnostics report directly from **Settings → Diagnostics**.

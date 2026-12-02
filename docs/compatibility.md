@@ -1,72 +1,66 @@
-## Compatibility Matrix
+# Compatibility Matrix
 
-This table is for master branch, for release version, please check the [release page](https://github.com/charlie0129/batt/releases).
+Brim targets **Apple Silicon MacBooks** running **macOS 14.0 (Sonoma) or later**.
 
-Check your firmware version by running `system_profiler SPHardwareDataType | grep -i firmware` in Terminal. Do NOT rely on macOS version.
+Charge control depends on your **system firmware version**, not only your macOS version. Check your firmware version with:
 
-| Firmware Version          | First macOS release  | GUI | CLI (Prebuilt) | CLI (Build from Source) | Note                               |
-| ------------------------- | -------------------- | --- | -------------- | ----------------------- | ---------------------------------- |
-| `6723.x.x`                | macOS 11 Big Sur     | ❌   | ❌              | ⚠️                       |                                    |
-| `7429.x.x` / `7459.x.x`   | macOS 12 Monterey    | ❌   | ⚠️              | ✅                       |                                    |
-| `8419.x.x` / `8422.x.x`   | macOS 13 Ventura     | ⚠️   | ⚠️              | ✅                       |                                    |
-| `101xx.x.x`               | macOS 14 Sonoma      | ⚠️   | ⚠️              | ✅                       |                                    |
-| `118xx.x.x`               | macOS 15 Sequoia     | ✅   | ✅              | ✅                       |                                    |
-| `138xx.x.x` / `18xxx.x.x` | macOS 26 Tahoe       | ✅   | ✅              | ✅                       |                                    |
-| `20356.0.0.0.15` ~ `20457.0.77.0.2`               | macOS 27 Golden Gate Developer Beta 1~3 | ✅   | ✅              | ✅                       | Firmware-managed limits; see below |
-| `20457.0.125.0.2`+ | macOS 27 Golden Gate Developer Beta 4+ | ✅   | ✅     | ✅       | On macOS 27, **requires** the native or opt-in adapter backend. macOS 15.8 keeps firmware-managed limits. See below |
-| Other                     | Unknown              | ❓   | ❓              | ❓                       |                                    |
+```bash
+system_profiler SPHardwareDataType | grep -i firmware
+```
 
-- ❌: Unsupported
-- ✅: Supported
-- ⚠️: Not verified, but expected to work.
-- ❓: Unknown, please raise an issue if you have tested it.
+| Firmware Version | First macOS Release | `Brim.app` (GUI) | `brim` (CLI/Daemon) | Charge-Control Backend |
+| --- | --- | --- | --- | --- |
+| `101xx.x.x` | macOS 14 Sonoma | ✅ | ✅ | Legacy SMC (`CH0B`/`CH0C`/`CHTE`) |
+| `118xx.x.x` | macOS 15 Sequoia | ✅ | ✅ | Legacy SMC |
+| `138xx.x.x` / `18xxx.x.x` | macOS 26 Tahoe | ✅ | ✅ | Legacy SMC / Tahoe keys |
+| `20356.0.0.0.15` – `20457.0.77.0.2` | macOS 27 Beta 1–3 | ✅ | ✅ | Firmware-managed (`bfF0`/`bfD0`/`bfE0`) |
+| `20457.0.125.0.2`+ | macOS 27 Beta 4+ / macOS 27.x | ✅ | ✅ | Native (`PowerUIAgent`) or opt-in Adapter Mode (`macOS 15.8` keeps firmware-managed) |
 
-!!! note
-    Firmware version is different from macOS version. Old macOS versions may have newer firmware, e.g. macOS 15 with firmware `138xx.x.x` (macOS Tahoe version).
+> **macOS UI Styling**:
+> - **macOS 26+ / 27**: Full native frosted Liquid Glass (`NSGlassEffectView(style: .regular)`, `.glassEffect(.regular)`, floating Dashboard toolbar, floating Settings sidebar).
+> - **macOS 14–15**: Clean translucent `NSVisualEffectView` fallback with identical functionality.
 
-`batt` probes usable SMC keys or PowerUIAgent ( macOS system service ) at runtime, including when an older macOS installation receives newer firmware. Exact native targets require macOS 27.
+At startup, `dev.brim.daemon` probes available SMC keys and `PowerUIAgent` at runtime and reports exact capabilities over `GET /compatibility`. You can inspect your Mac's detected backend in the popover status line, in **Settings → Diagnostics**, or via `brim status`.
 
-If you want to know which MacBooks I personally developed it on, I am using it on all my personal MacBooks every single day, including MacBook Air M1 2020 (A2337), MacBook Air M2 2022 (A2681), MacBook Pro 14' M1 Pro 2021 (A2442), MacBook Pro 16' M1 Max 2021 (A2485).
+---
 
-If you encounter any incompatibility, please raise an issue with your MacBook model, firmware version, batt version, macOS version, and batt logs (`/tmp/batt.log`, or `/var/log/batt.log` if installed v0.7.5+ using Homebrew).
+## Backend Modes Explained
 
-### macOS 27 / 20xxx firmware behavior
+### 1. Legacy SMC Mode (Firmware `< 20xxx`)
+Direct SMC charging control (`CH0B`/`CH0C`/`CHTE`). Supports upper & lower limits (Sailing Mode), Top Up, Force Discharge, Heat Protection, Auto Calibration, and legacy sleep hooks (`prevent-idle-sleep`, `disable-charging-pre-sleep`, `prevent-system-sleep`).
 
-On firmware exposing `bfF0`, `batt` writes the upper and lower percentages to `bfD0` and `bfE0`, activates the limit, and periodically verifies that all three values are still correct. Apple firmware then decides when charging starts and stops. The limit continues to work while macOS and the `batt` daemon are asleep, so `batt` does not register sleep notifications or run pre-sleep/post-wake charging hooks in this mode.
+### 2. Firmware-Managed Mode (`20xxx` Firmware with Open `bfF0`)
+On firmware exposing `bfF0`, Brim writes the upper and lower limits to `bfD0` and `bfE0`, enables `bfF0`, and periodically verifies them. Apple firmware enforces the range even while asleep, so legacy pre-sleep/post-wake hooks are unnecessary and automatically disabled.
 
-This mode has several intentional differences and current limitations:
+- If current charge is above the upper limit, firmware may run on battery even while plugged in until charge falls to the limit.
+- MagSafe LED follows the actual charging state reported by macOS.
 
-- If the battery is above the upper limit, firmware can stop drawing wall power and use the battery to run the Mac. Unlike legacy control, the percentage may therefore fall.
-- MagSafe LED control follows the actual charging state reported by macOS. Green means the battery is not charging, which can happen for reasons other than reaching the limit.
-- Legacy sleep options are unavailable and unnecessary. Incompatible values left in the configuration after an upgrade are disabled by the daemon.
+### 3. macOS 27 Native Mode (`20457.0.125.0.2`+ Gated SMC Keys)
+Starting with macOS 27 Beta 4, Apple gated direct SMC charge-control keys (`CH0B`/`CH0C`/`CHTE` and `bfF0`/`bfD0`/`bfE0`) behind a private entitlement (`com.apple.private.iokit.soc-limit`), causing them to return `kIOReturnNotPrivileged` even for root.
 
-The daemon reports these capabilities to current CLI and GUI clients. Older daemons that do not provide detailed compatibility data retain the previous permissive client behavior.
+Brim automatically switches to macOS's native `PowerUIAgent` backend:
+- Supports any upper target from **10%–99%** (bypassing System Settings' 80% floor); **100%** releases the limit.
+- Retains the limit across sleep without sleep hooks.
+- Uses a single upper target (`lower-limit-delta` is ignored in Native mode).
+- `brim limit` waits briefly for macOS to register the target (`pmset -g battlimit`). While actively charging, registration may take 1–2 minutes; Brim reports any pending limit in the UI and `brim status`.
+- If the battery is above the limit, macOS may drain toward the target while plugged in. To hold the current charge on wall power instead, enable the experimental **`no-drain`** policy (`brim no-drain enable` or **Settings → Charging**).
+- macOS may occasionally issue a temporary full-charge override for battery health maintenance; Brim detects and surfaces this state.
 
-### macOS 27 firmware with gated charge keys
+### 4. Opt-In Adapter Mode
+On Macs with gated SMC charge keys, the wall-adapter SMC key remains accessible. Enabling Adapter Mode (`brim adapter-mode enable` or **Settings → Charging**) runs a ThinkPad-style hysteresis loop by toggling wall power instead of charging:
+- Supports upper & lower limits (10%–100%) and Sailing Mode.
+- When the upper limit is reached, Brim cuts wall power until charge drops to the lower limit, then reconnects wall power.
+- Manual Force Discharge and Auto Calibration are disabled while Adapter Mode owns the adapter.
+- In Clamshell mode (lid closed on an external display), enable **Prevent Sleep When Adapter Is Disabled** to keep the Mac awake while wall power is cut.
 
-Starting with macOS 27 Developer Beta 4 (firmware `20457.0.125.0.2`+), Apple gated the SMC charge-control keys behind a private entitlement (`com.apple.private.iokit.soc-limit`). Both the legacy keys (`CH0B`/`CH0C`/`CHTE`) and the firmware-limit keys (`bfF0`/`bfD0`/`bfE0`) now return `kIOReturnNotPrivileged` even to root, so neither the legacy nor the firmware backend works. See [#152](https://github.com/charlie0129/batt/issues/152).
+---
 
-macOS 15.8 updates bring the same firmware, but their SMC firmware-limit keys stay usable, so `batt` v0.7.4 and later use the firmware-managed mode above there ([#160](https://github.com/charlie0129/batt/issues/160), [#162](https://github.com/charlie0129/batt/issues/162)). macOS 26.7 most likely behaves the same, but has not been verified.
+## Thermal Sensor Compatibility
 
-`batt` automatically uses the native macOS charge limit through PowerUIAgent when direct SMC control is unavailable. On macOS 27, `sudo batt limit 55` requests 55%, bypassing the slider's 80% minimum. Targets from 10–99% are supported; 100% releases the limit. Older native backends use the values offered by macOS.
+Brim reads battery temperature from IOKit `AppleSmartBattery`. On macOS 27 builds where IOKit reports `0` or omits battery temperature, `dev.brim.daemon` automatically falls back to SMC battery thermal sensors (`TB0T`, `TB1T`, `TB2T`) so Heat Protection and Dashboard charts continue working accurately.
 
-Native mode uses a single upper target and retains it during sleep. It does not support `lower-limit-delta` or legacy sleep options. MagSafe LED control follows the actual charging state reported by macOS, as in firmware-managed mode, so the LED stays green while macOS drains the battery toward the limit. On macOS 27, `batt limit` waits briefly for macOS to register the new target (`pmset -g battlimit` lists it). While the battery is charging, macOS registers a new target only once the battery level changes or charging stops, usually within a few minutes; `batt limit` and `batt status` report such a pending limit. After about 5 minutes on battery power, macOS withdraws the limit (`pmset -g battlimit` lists none) and registers it again as soon as the Mac is connected to power. Either way, the battery can take a minute or more to start or stop charging. **If the battery is above the limit, macOS may drain it toward the target even while the Mac is plugged in.** macOS may also temporarily charge fully; `batt status` and the GUI report Apple's full-charge override when available.
+---
 
-For users who need the opposite behavior while above the limit, macOS 27 native mode also has an experimental opt-in **no-drain** setting (`sudo batt no-drain enable`). It installs batt's no-drain charge policy in `powerd` instead of relying solely on PowerUIAgent's draining policy. Changing that policy requires a `powerd` restart. `batt` defers the restart while another application holds a sleep or display-sleep assertion, keeps the regular native limit active where possible, and reports the deferred state in `batt status`. If the policy cannot be read or written safely, batt turns the opt-in off and restores regular native limiting. This is separate from adapter mode and does not add a lower limit.
+## Reporting Incompatibilities
 
-As an alternative, `batt` offers an opt-in **adapter mode**, enabled at runtime with `sudo batt adapter-mode enable`. The adapter (wall-power) SMC key is not entitlement-gated, so `batt` runs the same ThinkPad-style hysteresis loop it uses in legacy mode, but toggles wall power instead of the charge state:
-
-- When the battery reaches the upper limit, `batt` cuts wall power (the Mac runs from the battery, even though the adapter is physically plugged in), so the charge falls.
-- When the battery drops to the lower limit, `batt` restores wall power and the Mac charges again.
-
-This accepts any upper limit from 10 to 100 and supports the lower-limit delta, exactly like legacy mode.
-
-Intentional differences and limitations in adapter mode:
-
-- The limit is enforced only while `batt` is awake. Just before sleep `batt` restores/holds a safe state (charging is disabled pre-sleep by default) to avoid overcharging while asleep; the sleep options apply as in legacy mode.
-- In Clamshell mode (lid closed with an external display), cutting wall power makes the Mac sleep unless `batt prevent-sleep-on-adapter-disable` is enabled. This opt-in setting also applies to adapter mode; it prevents all system sleep while wall power is cut. See [Prevent sleep when adapter is disabled](usage.md#prevent-sleep-when-adapter-is-disabled) for safety warnings.
-- Because `batt` owns the adapter to enforce the limit, the manual `batt adapter` / GUI Force Discharge feature and auto-calibration are disabled in this mode.
-- MagSafe LED control follows wall power: orange while `batt` lets the Mac charge, green while it holds the limit.
-- Native control remains the default when charge keys are gated; adapter mode must be enabled explicitly.
-
-`batt` selects the backend from usable SMC keys and services; exact native targets require macOS 27.
+If something behaves unexpectedly on your Mac, export a redacted report from **Settings → Diagnostics** (or include your MacBook model, firmware version, macOS version, `brim status` output, and `/tmp/brim.log`).

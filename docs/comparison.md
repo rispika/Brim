@@ -1,13 +1,17 @@
-# How is it different from XXX?
+# How Brim Compares
 
-**It is free and open source**. It even comes with some features (like idle sleep prevention and pre-sleep stop charging) that are only available in paid counterparts. It comes with no ads, no tracking, no telemetry, no analytics, no bullshit. It is open source, so you can read the code and verify that it does what it says it does.
+### vs. macOS Built-In Optimized Battery Charging
 
-**It is simple but well-thought.** It only does charge limiting and does it well. With legacy direct control, `batt` handles sleep edge cases that can otherwise let a MacBook charge to 100%. With firmware-managed or native control, Apple retains the configured range or target during sleep. Other features are intentionally limited to keep it simple. If you encounter a problem or want an additional feature, please raise an issue.
+macOS's Optimized Battery Charging tries to guess your daily routine and temporarily pauses charging at 80% overnight. If your schedule is irregular — or if your MacBook stays plugged in at a desk most of the day — it often charges straight to 100% anyway.
 
-**It is light-weight.** No electron GUIs hogging your system resources like some other tools. You can use batt on the command-line, or use the native macOS menu bar app if you prefer a GUI. The GUI is written using native macOS APIs, so it is light-weight and fast.
+Brim gives you **explicit, predictable control**:
+- Choose any limit from **10%–100%** (including below macOS 27's built-in 80% slider floor).
+- Add **Sailing Mode**, **Heat Protection**, **Auto Discharge**, **One-Time Top Up**, **Automated Calibration**, and **Cron Schedules**.
+- Inspect real-time **3-Route Power Flow**, **per-cell voltage balance**, **USB-C PD profiles**, and **30-day telemetry charts**.
 
-### But macOS has similar features built-in, doesn't it?
+### vs. Paid & Electron-Based Battery Utilities
 
-Yes, macOS has optimized battery charging. It will try to find out your charging and working schedule and prohibits charging above 80% for a couple of hours overnight. However, if you have an irregular schedule, this will simply not work. Also, you lose predictability (which I value a lot) about your computer's behavior, i.e., by letting macOS decide for you, you, the one who knows your schedule the best, cannot control when to charge or when not to charge.
-
-`batt` lets you choose a maximum charge level. In native mode, macOS enforces it and can temporarily override it to charge fully.
+- **Free & Open Source (GPL-2.0)**: Full feature set — Sailing Mode, Heat Protection, Auto Discharge, Clamshell Discharge, Automated Calibration, Power Flow, `Swift Charts` Analytics Dashboard, Multi-Rule Cron Schedules, MagSafe LED, Low Power Mode automation, and Apple Shortcuts — with no paywalls, ads, or telemetry.
+- **Native Swift 6 + Go Footprint**: No Electron or embedded browser (~27 MB physical RAM, 0.0% idle CPU, animations and energy sampling pause immediately when the popover is closed).
+- **Modern Apple Silicon Backend Support**: Automatically adapts across Legacy SMC, Tahoe firmware limits, macOS 27 `PowerUIAgent` Native mode (plus experimental `no-drain`), and opt-in Adapter Mode, backed by full hardware-simulation unit tests.
+- **CLI + GUI Parity**: Everything available in `Brim.app` is backed by the same `dev.brim.daemon` HTTP/SSE API and `brim` CLI, making it easy to script or run headlessly.

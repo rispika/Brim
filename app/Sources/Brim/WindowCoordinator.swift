@@ -149,7 +149,7 @@ final class WindowCoordinator: NSObject, NSWindowDelegate {
         if #available(macOS 26.0, *) {
             let container = NSView(frame: window.contentLayoutRect)
             let glass = NSGlassEffectView(frame: container.bounds)
-            glass.style = .clear
+            glass.style = .regular
             glass.translatesAutoresizingMaskIntoConstraints = false
             glass.contentView = hostingView
             container.addSubview(glass)

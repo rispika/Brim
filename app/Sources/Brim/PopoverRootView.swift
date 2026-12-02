@@ -25,7 +25,7 @@ struct PopoverRootView: View {
             customHeader
 
             ScrollViewReader { scroll in
-                ScrollView(.vertical) {
+                ScrollView(.vertical, showsIndicators: false) {
                     VStack(alignment: .leading, spacing: 7) {
                         if store.connection == .connected {
                             connectedContent {
@@ -49,11 +49,14 @@ struct PopoverRootView: View {
                         contentHeightChanged(height + headerHeight + 2)
                     }
                 }
-                .scrollIndicators(panelState.needsScroll ? .automatic : .hidden)
+                .scrollIndicators(.never)
+                .scrollDisabled(!panelState.needsScroll)
                 .scrollBounceBehavior(.basedOnSize)
                 .defaultScrollAnchor(.top)
                 .onChange(of: preferences.compactPopoverMode) {
-                    scroll.scrollTo("popover-top", anchor: .top)
+                    if panelState.needsScroll {
+                        scroll.scrollTo("popover-top", anchor: .top)
+                    }
                 }
             }
         }

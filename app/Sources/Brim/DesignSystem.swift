@@ -80,27 +80,19 @@ struct BrimGlassCardModifier: ViewModifier {
     @Environment(\.colorScheme) private var colorScheme
 
     func body(content: Content) -> some View {
-        let padded = content
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        content
             .padding(.horizontal, horizontalPadding)
             .padding(.vertical, verticalPadding)
             .frame(maxWidth: .infinity, alignment: .leading)
-
-        if #available(macOS 26.0, *) {
-            let glass: Glass = interactive ? .clear.interactive() : .clear
-            padded
-                .glassEffect(glass, in: .rect(cornerRadius: cornerRadius))
-        } else {
-            let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-            padded
-                .background {
-                    shape.fill(BrimGlass.neutralFill(for: colorScheme, elevated: elevated))
-                }
-                .overlay {
-                    shape
-                        .strokeBorder(BrimGlass.specularRim(for: colorScheme), lineWidth: 0.5)
-                        .allowsHitTesting(false)
-                }
-        }
+            .background {
+                shape.fill(BrimGlass.neutralFill(for: colorScheme, elevated: elevated))
+            }
+            .overlay {
+                shape
+                    .strokeBorder(BrimGlass.specularRim(for: colorScheme), lineWidth: 0.5)
+                    .allowsHitTesting(false)
+            }
     }
 }
 

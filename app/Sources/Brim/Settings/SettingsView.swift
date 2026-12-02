@@ -68,7 +68,7 @@ struct SettingsView<DiagnosticsContent: View>: View {
     private func sidebarContainer(strings: BrimL10n) -> some View {
         if #available(macOS 26.0, *) {
             sidebar(strings: strings)
-                .glassEffect(.clear, in: .rect(cornerRadius: 16))
+                .glassEffect(.regular, in: .rect(cornerRadius: 16))
                 .padding(.leading, 10)
                 .padding(.vertical, 10)
         } else {

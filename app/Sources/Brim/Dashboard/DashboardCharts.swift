@@ -3,8 +3,10 @@ import Charts
 import SwiftUI
 
 struct DashboardCharts: View {
-    let history: HistoryQueryResult
-    let range: HistoryRange
+    let samples: [HistorySample]
+    let from: Int64?
+    let to: Int64?
+    let range: DashboardRange
     let columns: Int
     let currentLimit: Int?
     let config: DaemonConfig?
@@ -12,16 +14,20 @@ struct DashboardCharts: View {
     let strings: BrimL10n
 
     var body: some View {
-        let samples = history.samples.sorted { $0.ts < $1.ts }
-        let start = Date(timeIntervalSince1970: TimeInterval(min(history.from, samples.first?.ts ?? history.from)))
-        let end = Date(timeIntervalSince1970: TimeInterval(max(history.to, samples.last?.ts ?? history.to)))
-        let time = start...max(start.addingTimeInterval(60), end)
+        let samples = range == .live ? self.samples : self.samples.sorted { $0.ts < $1.ts }
+        let start = min(from ?? .max, samples.first?.ts ?? 0)
+        let end = max(to ?? .min, samples.last?.ts ?? start)
+        let startDate = Date(timeIntervalSince1970: TimeInterval(range == .live ? min(start, end - 10) : start))
+        let endDate = Date(timeIntervalSince1970: TimeInterval(range == .live ? end : max(start + 60, end)))
+        let time = startDate...endDate
 
         LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 14), count: columns), spacing: 14) {
             chargeChart(samples, time: time)
             powerChart(samples, time: time)
             temperatureChart(samples, time: time)
-            healthChart(samples, time: time)
+            if range != .live {
+                healthChart(samples, time: time)
+            }
         }
     }
 
@@ -282,7 +288,7 @@ private struct DashboardHistoryChart<Readings: View, Marks: ChartContent>: View 
     let title: String
     let samples: [HistorySample]
     let time: ClosedRange<Date>
-    let range: HistoryRange
+    let range: DashboardRange
     let yDomain: ClosedRange<Double>
     let unit: String
     let strings: BrimL10n
@@ -299,9 +305,16 @@ private struct DashboardHistoryChart<Readings: View, Marks: ChartContent>: View 
 
     private var tickFormat: Date.FormatStyle {
         switch range {
-        case .oneHour, .sixHours, .twentyFourHours: .dateTime.hour().minute().locale(dateLocale)
-        case .sevenDays, .thirtyDays: .dateTime.month(.abbreviated).day().locale(dateLocale)
+        case .history(.sevenDays), .history(.thirtyDays): .dateTime.month(.abbreviated).day().locale(dateLocale)
+        default: .dateTime.hour().minute().locale(dateLocale)
         }
+    }
+
+    private func liveTime(_ date: Date) -> String {
+        date.formatted(.verbatim(
+            "\(hour: .twoDigits(clock: .twentyFourHour, hourCycle: .zeroBased)):\(minute: .twoDigits):\(second: .twoDigits)",
+            locale: dateLocale, timeZone: .current, calendar: .current
+        ))
     }
 
     var body: some View {
@@ -312,7 +325,8 @@ private struct DashboardHistoryChart<Readings: View, Marks: ChartContent>: View 
                     .accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 8)
                 if let sample = selectedSample ?? samples.last {
-                    Text(sample.date, format: .dateTime.month(.abbreviated).day().hour().minute().locale(dateLocale))
+                    Text(range == .live ? liveTime(sample.date)
+                        : sample.date.formatted(.dateTime.month(.abbreviated).day().hour().minute().locale(dateLocale)))
                         .font(.system(size: 10.5))
                         .foregroundStyle(.tertiary)
                         .monospacedDigit()
@@ -330,10 +344,13 @@ private struct DashboardHistoryChart<Readings: View, Marks: ChartContent>: View 
                 plot.frame(height: 156)
 
                 if samples.count < 2 {
-                    Text(strings.t("Collecting history every minute — trend lines appear as samples accumulate.",
-                                   "后台每分钟采集一次样本，曲线将随记录累积自动展开。"))
+                    Text(range == .live
+                        ? strings.t("Collecting a reading every 2 seconds.", "每 2 秒采集一次读数。")
+                        : strings.t("Collecting history every minute — trend lines appear as samples accumulate.",
+                                    "后台每分钟采集一次样本，曲线将随记录累积自动展开。"))
                         .font(.system(size: 10))
                         .foregroundStyle(.tertiary)
+                        .monospacedDigit()
                 }
             } else {
                 ContentUnavailableView(
@@ -361,12 +378,17 @@ private struct DashboardHistoryChart<Readings: View, Marks: ChartContent>: View 
         .chartXScale(domain: time, range: .plotDimension(startPadding: 12, endPadding: 18))
         .chartYScale(domain: yDomain, range: .plotDimension(padding: 6))
         .chartXAxis {
-            AxisMarks(values: .automatic(desiredCount: 4)) {
+            AxisMarks(values: .automatic(desiredCount: 4)) { tick in
                 AxisGridLine(stroke: StrokeStyle(lineWidth: 0.5, dash: [3, 3]))
                     .foregroundStyle(Color.primary.opacity(0.08))
-                AxisValueLabel(format: tickFormat, collisionResolution: .greedy)
-                    .font(.system(size: 10))
-                    .foregroundStyle(.secondary)
+                AxisValueLabel(collisionResolution: .greedy) {
+                    if let date = tick.as(Date.self) {
+                        Text(range == .live ? liveTime(date) : date.formatted(tickFormat))
+                            .font(.system(size: 10))
+                            .foregroundStyle(.secondary)
+                            .monospacedDigit()
+                    }
+                }
             }
         }
         .chartYAxis {

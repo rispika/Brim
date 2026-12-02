@@ -184,6 +184,38 @@ struct BrimChromeIconButton: View {
     }
 }
 
+struct BrimGlassSegmentStyle: ButtonStyle {
+    let selected: Bool
+    var horizontalPadding: CGFloat = 10
+    @Environment(\.isEnabled) private var isEnabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.system(size: 11.5, weight: selected ? .semibold : .medium))
+            .foregroundStyle(selected ? .primary : .secondary)
+            .monospacedDigit()
+            .padding(.horizontal, horizontalPadding)
+            .padding(.vertical, 4)
+            .background {
+                if selected || (isEnabled && configuration.isPressed) {
+                    Capsule()
+                        .fill(Color.primary.opacity(0.13))
+                        .overlay { Capsule().strokeBorder(Color.primary.opacity(0.12), lineWidth: 0.5) }
+                }
+            }
+            .contentShape(Capsule())
+            .opacity(isEnabled ? 1 : 0.45)
+    }
+}
+
+extension View {
+    func brimGlassSegments() -> some View {
+        padding(3)
+            .background(.ultraThinMaterial, in: Capsule())
+            .overlay { Capsule().strokeBorder(Color.primary.opacity(0.10), lineWidth: 0.6) }
+    }
+}
+
 // MARK: - Unified Custom Window Header (Integrated with macOS Traffic Lights)
 
 struct BrimWindowHeader<Center: View, Trailing: View>: View {
@@ -206,6 +238,7 @@ struct BrimWindowHeader<Center: View, Trailing: View>: View {
                     Text(subtitle)
                         .font(.system(size: 11.5, weight: .medium))
                         .foregroundStyle(.secondary)
+                        .monospacedDigit()
                         .lineLimit(1)
                 }
             }
@@ -325,6 +358,13 @@ extension TelemetryState {
     func plainStatusExplanation(power: PowerTelemetry?, hasCalibration: Bool, strings: BrimL10n) -> String {
         let mode = displayStatusMode(battery: power?.battery, hasCalibration: hasCalibration)
         let adapterName = power?.adapter.ratedWatts.map { "\($0)W" } ?? strings.t("AC adapter", "电源适配器")
+        if let target = config?.chargeOnceTarget, (1..<100).contains(target),
+           mode == .charging || mode == .topUp {
+            return strings.t(
+                "Charging to \(target)% once. The \(upperLimit)% limit resumes afterward.",
+                "正在单次充电至 \(target)%，之后将恢复 \(upperLimit)% 的充电上限。"
+            )
+        }
         switch mode {
         case .holding:
             return strings.t(

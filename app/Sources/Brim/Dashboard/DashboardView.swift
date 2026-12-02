@@ -1,18 +1,37 @@
 import BrimCore
 import SwiftUI
 
+enum DashboardRange: Hashable {
+    case live
+    case history(HistoryRange)
+
+    static let options: [Self] = [.live] + HistoryRange.allCases.map(Self.history)
+
+    func title(_ strings: BrimL10n) -> String {
+        switch self {
+        case .live: strings.t("Live", "实时")
+        case .history(let range): range.rawValue
+        }
+    }
+}
+
 struct DashboardView: View {
     let store: BrimStore
     let preferences: AppPreferences
 
-    @State private var selectedRange = HistoryRange.twentyFourHours
+    @State private var selectedRange = DashboardRange.live
+    @State private var liveSamples = LiveSampleBuffer()
+    @State private var liveSnapshot: TelemetrySnapshot?
     @State private var refreshCount = 0
-    @State private var finishedRequest: HistoryRequest?
+    @State private var finishedRequest: DashboardRequest?
+    @State private var loadedActivityRefresh: Int?
+    @State private var retryCount = 0
     @State private var waitingForStore = false
 
-    private struct HistoryRequest: Equatable {
-        let range: HistoryRange
+    private struct DashboardRequest: Equatable {
+        let range: DashboardRange
         let refreshCount: Int
+        let retryCount: Int
         let isConnected: Bool
     }
 
@@ -22,16 +41,22 @@ struct DashboardView: View {
     }
 
     private var strings: BrimL10n { preferences.strings }
+    private var snapshot: TelemetrySnapshot? {
+        guard store.connection == .connected else { return store.snapshot }
+        return (selectedRange == .live ? liveSnapshot : nil) ?? store.snapshot
+    }
 
     private var history: HistoryQueryResult? {
-        guard let history = store.history, history.range == selectedRange.rawValue else { return nil }
+        guard case .history(let range) = selectedRange, let history = store.history,
+              history.range == range.rawValue else { return nil }
         return history
     }
 
     var body: some View {
-        let request = HistoryRequest(
+        let request = DashboardRequest(
             range: selectedRange,
             refreshCount: refreshCount,
+            retryCount: retryCount,
             isConnected: store.connection == .connected
         )
         let isLoading = request.isConnected && request != finishedRequest
@@ -63,9 +88,18 @@ struct DashboardView: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 14) {
                         summaryStrip(compact: geometry.size.width < 680)
+                        if let power = snapshot?.power {
+                            DashboardPowerBudgetCard(power: power, state: snapshot?.state, strings: strings)
+                        }
                         historyContent(isLoading: isLoading, columns: geometry.size.width < 760 ? 1 : 2)
+                        DashboardActivityCard(
+                            events: request.isConnected ? store.recentEvents : [],
+                            isConnected: request.isConnected,
+                            isLoading: isLoading && loadedActivityRefresh != request.refreshCount,
+                            strings: strings
+                        )
                         DashboardHardwareCard(
-                            snapshot: store.snapshot,
+                            snapshot: snapshot,
                             lowPowerStatus: store.lowPowerStatus,
                             strings: strings
                         )
@@ -76,20 +110,23 @@ struct DashboardView: View {
                 }
             }
         }
-        .task(id: request) { await loadHistory(request) }
+        .task(id: request) { await loadDashboard(request) }
+        .task(id: request.isConnected && selectedRange == .live) {
+            await sampleLive(active: request.isConnected && selectedRange == .live)
+        }
         .onChange(of: waitingForStore && !store.isPerformingAction) { _, canLoad in
             if canLoad {
                 waitingForStore = false
-                refreshCount += 1
+                retryCount += 1
             }
         }
     }
 
     private var headerSubtitle: String? {
-        guard let state = store.snapshot?.state else { return nil }
+        guard let state = snapshot?.state else { return nil }
         let mode = state.presentation(
-            battery: store.snapshot?.power?.battery,
-            hasCalibration: store.snapshot?.activeCalibration != nil,
+            battery: snapshot?.power?.battery,
+            hasCalibration: snapshot?.activeCalibration != nil,
             strings: strings
         ).title
         if let charge = state.currentCharge {
@@ -100,62 +137,120 @@ struct DashboardView: View {
 
     private var rangePicker: some View {
         HStack(spacing: 2) {
-            ForEach(HistoryRange.allCases, id: \.self) { range in
+            ForEach(DashboardRange.options, id: \.self) { range in
                 let selected = range == selectedRange
                 Button {
                     selectedRange = range
                 } label: {
-                    Text(range.rawValue)
-                        .font(.system(size: 11.5, weight: selected ? .semibold : .medium))
-                        .foregroundStyle(selected ? .primary : .secondary)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 4)
-                        .background {
-                            if selected {
-                                Capsule()
-                                    .fill(Color.primary.opacity(0.13))
-                                    .overlay {
-                                        Capsule().strokeBorder(Color.primary.opacity(0.12), lineWidth: 0.5)
-                                    }
-                            }
+                    HStack(spacing: 5) {
+                        if range == .live && selected && store.connection == .connected {
+                            Circle()
+                                .fill(Color(red: 0.20, green: 0.82, blue: 0.52))
+                                .frame(width: 5, height: 5)
+                                .accessibilityHidden(true)
                         }
-                        .contentShape(Capsule())
+                        Text(range.title(strings))
+                    }
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(BrimGlassSegmentStyle(selected: selected))
                 .focusEffectDisabled()
+                .accessibilityAddTraits(selected ? .isSelected : [])
             }
         }
-        .padding(3)
-        .background(.ultraThinMaterial, in: Capsule())
-        .overlay {
-            Capsule().strokeBorder(Color.primary.opacity(0.10), lineWidth: 0.6)
-        }
+        .brimGlassSegments()
+        .fixedSize()
         .accessibilityElement(children: .contain)
         .accessibilityLabel(strings.dashboard.history)
     }
 
-    private func loadHistory(_ request: HistoryRequest) async {
+    private func loadDashboard(_ request: DashboardRequest) async {
         guard !Task.isCancelled else { return }
         waitingForStore = false
-        guard request.isConnected, store.connection == .connected else { return }
-        finishedRequest = nil
+        guard request.isConnected else {
+            loadedActivityRefresh = nil
+            finishedRequest = nil
+            return
+        }
+        guard store.connection == .connected else { return }
         guard !store.isPerformingAction else {
             waitingForStore = true
             return
         }
-        await store.loadHistory(range: request.range)
-        if !Task.isCancelled { finishedRequest = request }
+        if loadedActivityRefresh != request.refreshCount {
+            await store.loadRecentEvents(limit: 30)
+            guard !Task.isCancelled else { return }
+            loadedActivityRefresh = request.refreshCount
+        }
+        if case .history(let range) = request.range {
+            await store.loadHistory(range: range)
+            guard !Task.isCancelled else { return }
+        }
+        finishedRequest = request
+    }
+
+    private func sampleLive(active: Bool) async {
+        guard !Task.isCancelled else { return }
+        liveSamples = LiveSampleBuffer()
+        liveSnapshot = nil
+        guard active else { return }
+
+        appendLiveSample(from: store.snapshot)
+        let client = DaemonClient(socketPath: store.socketPath)
+        let clock = ContinuousClock()
+        var nextSample = clock.now + .seconds(2)
+        while !Task.isCancelled && store.connection == .connected {
+            do {
+                try await clock.sleep(until: nextSample)
+                // Power and temperature can change without a state event.
+                let latest = try await client.fetchTelemetry()
+                try Task.checkCancellation()
+                liveSnapshot = latest
+                appendLiveSample(from: latest)
+            } catch is CancellationError {
+                return
+            } catch {
+                guard !Task.isCancelled else { return }
+                liveSnapshot = nil
+                appendLiveSample(from: store.snapshot)
+            }
+            nextSample += .seconds(2)
+            if nextSample <= clock.now { nextSample = clock.now + .seconds(2) }
+        }
+    }
+
+    private func appendLiveSample(from snapshot: TelemetrySnapshot?) {
+        let state = snapshot?.state
+        let battery = snapshot?.power?.battery
+        let power = snapshot?.power?.calculations
+        guard let charge = state?.currentCharge ?? battery?.systemChargePercent else { return }
+        liveSamples.append(HistorySample(
+            ts: Int64(Date.now.timeIntervalSince1970),
+            charge: charge,
+            rawCharge: battery?.rawChargePercent,
+            temperatureC: battery?.temperatureC ?? state?.batteryTemperatureC,
+            acPower: power?.acPower ?? 0,
+            batteryPower: power?.batteryPower ?? 0,
+            systemPower: power?.systemPower ?? 0,
+            health: power.flatMap { $0.healthByMaxCapacity > 0 ? $0.healthByMaxCapacity : nil },
+            cycleCount: battery?.cycleCount,
+            upperLimit: state?.upperLimit,
+            state: state?.statusMode?.rawValue
+        ))
     }
 
     @ViewBuilder
     private func historyContent(isLoading: Bool, columns: Int) -> some View {
-        if let history, !history.samples.isEmpty {
+        let samples = selectedRange == .live && store.connection == .connected
+            ? liveSamples.chronological : history?.samples ?? []
+        if !samples.isEmpty {
             DashboardCharts(
-                history: history,
+                samples: samples,
+                from: history?.from,
+                to: history?.to,
                 range: selectedRange,
                 columns: columns,
-                currentLimit: store.snapshot?.state?.upperLimit,
-                config: store.snapshot?.state?.config,
+                currentLimit: snapshot?.state?.upperLimit,
+                config: snapshot?.state?.config,
                 temperatureUnit: preferences.temperatureUnit,
                 strings: strings
             )
@@ -164,10 +259,12 @@ struct DashboardView: View {
             historyStatus(strings.dashboard.loading, icon: "clock", detail: nil)
         } else if store.connection != .connected {
             historyStatus(
-                strings.dashboard.history,
+                selectedRange == .live ? selectedRange.title(strings) : strings.dashboard.history,
                 icon: "chart.xyaxis.line",
-                detail: strings.t("Connect to the Brim daemon to load battery history.", "连接 Brim 守护进程以加载电池历史。")
+                detail: strings.t("Connect to the Brim daemon to view battery readings.", "连接 Brim 守护进程以查看电池读数。")
             )
+        } else if selectedRange == .live {
+            historyStatus(strings.t("Waiting for Live Readings", "正在等待实时读数"), icon: "waveform", detail: nil)
         } else if history == nil {
             historyStatus(strings.t("Couldn’t Load History", "无法加载历史记录"), icon: "exclamationmark.circle", detail: nil)
         } else {
@@ -198,10 +295,10 @@ struct DashboardView: View {
     }
 
     private func summaryStrip(compact: Bool) -> some View {
-        let snapshot = store.snapshot
         let battery = snapshot?.power?.battery
         let calculations = snapshot?.power?.calculations
         let summary = history.flatMap { $0.summary.count > 0 ? $0.summary : nil }
+        let isLive = selectedRange == .live
         let unit = preferences.temperatureUnit
         let maxHealth = calculations.flatMap { $0.healthByMaxCapacity > 0 ? $0.healthByMaxCapacity : nil }
         let charge = snapshot?.state?.currentCharge ?? battery?.systemChargePercent
@@ -226,7 +323,8 @@ struct DashboardView: View {
                 tint: Color(red: 0.30, green: 0.64, blue: 0.98),
                 value: DashboardValue.number(battery?.cycleCount),
                 firstDetail: DashboardValue.temperature(battery?.temperatureC ?? snapshot?.state?.batteryTemperatureC, unit: unit),
-                secondDetail: "\(strings.t("Peak", "最高")) \(DashboardValue.temperature(summary?.maxTempC, unit: unit))"
+                secondDetail: isLive ? nil
+                    : "\(strings.t("Peak", "最高")) \(DashboardValue.temperature(summary?.maxTempC, unit: unit))"
             )
             DashboardStat(
                 title: strings.t("Charge Level", "当前电量"),
@@ -234,16 +332,56 @@ struct DashboardView: View {
                 tint: Color(red: 0.22, green: 0.78, blue: 0.82),
                 value: DashboardValue.percent(charge),
                 firstDetail: "\(strings.dashboard.chargeLimit) \(DashboardValue.percent(limit))",
-                secondDetail: "\(strings.t("Range", "区间")) \(chargeSpread)"
+                secondDetail: isLive
+                    ? battery?.rawChargePercent.map {
+                        "\(strings.t("Hardware", "硬件")) \($0.formatted(.number.precision(.fractionLength(1))))%"
+                    }
+                    : "\(strings.t("Range", "区间")) \(chargeSpread)"
             )
             DashboardStat(
                 title: strings.t("System Power", "系统功耗"),
                 symbol: "bolt.fill",
                 tint: .orange,
                 value: DashboardValue.reading(calculations?.systemPower, unit: "W"),
-                firstDetail: "\(strings.t("Avg", "平均")) \(DashboardValue.reading(summary?.avgSystemPower, unit: "W"))",
-                secondDetail: "\(strings.t("Peak AC", "电源峰值")) \(DashboardValue.reading(summary?.maxACPower, unit: "W"))"
+                firstDetail: isLive
+                    ? "\(strings.dashboard.acPower) \(DashboardValue.reading(calculations?.acPower, unit: "W"))"
+                    : "\(strings.t("Avg", "平均")) \(DashboardValue.reading(summary?.avgSystemPower, unit: "W"))",
+                secondDetail: isLive
+                    ? "\(strings.dashboard.batteryPower) \(DashboardValue.reading(calculations?.batteryPower, unit: "W"))"
+                    : "\(strings.t("Peak AC", "电源峰值")) \(DashboardValue.reading(summary?.maxACPower, unit: "W"))"
             )
+        }
+    }
+}
+
+private struct LiveSampleBuffer {
+    private static let capacity = 150
+    private var samples: [HistorySample] = []
+    private var nextIndex = 0
+
+    var chronological: [HistorySample] {
+        guard samples.count == Self.capacity, nextIndex != 0 else { return samples }
+        return Array(samples[nextIndex...]) + samples[..<nextIndex]
+    }
+
+    mutating func append(_ sample: HistorySample) {
+        if !samples.isEmpty {
+            let lastIndex = samples.count < Self.capacity
+                ? samples.count - 1 : (nextIndex + Self.capacity - 1) % Self.capacity
+            if sample.ts == samples[lastIndex].ts {
+                samples[lastIndex] = sample
+                return
+            }
+            if sample.ts < samples[lastIndex].ts {
+                samples.removeAll(keepingCapacity: true)
+                nextIndex = 0
+            }
+        }
+        if samples.count < Self.capacity {
+            samples.append(sample)
+        } else {
+            samples[nextIndex] = sample
+            nextIndex = (nextIndex + 1) % Self.capacity
         }
     }
 }
@@ -254,7 +392,7 @@ private struct DashboardStat: View {
     let tint: Color
     let value: String
     let firstDetail: String
-    let secondDetail: String
+    let secondDetail: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -271,8 +409,11 @@ private struct DashboardStat: View {
                 .tracking(-0.6)
             VStack(alignment: .leading, spacing: 2) {
                 Text(firstDetail)
-                Text(secondDetail)
+                if let secondDetail {
+                    Text(secondDetail)
+                }
             }
+            .frame(height: 29, alignment: .topLeading)
             .font(.system(size: 10.5))
             .foregroundStyle(.secondary)
         }

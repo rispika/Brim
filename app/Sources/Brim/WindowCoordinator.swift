@@ -89,8 +89,13 @@ final class WindowCoordinator: NSObject, NSWindowDelegate {
     }
 
     func windowWillClose(_ notification: Notification) {
-        guard let window = notification.object as? NSWindow, window === onboardingWindow else { return }
-        window.contentView = nil
+        guard let window = notification.object as? NSWindow else { return }
+        if window === dashboardWindow {
+            window.contentView = nil
+            dashboardWindow = nil
+        } else if window === onboardingWindow {
+            window.contentView = nil
+        }
     }
 
     func updateTitles() {

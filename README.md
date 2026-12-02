@@ -48,6 +48,21 @@ On **macOS 26+**, Brim renders with native frosted Liquid Glass (`.regular` Gaus
 
 ---
 
+## Installation
+
+### Homebrew Cask (Recommended)
+
+```bash
+brew tap rispika/brim https://github.com/rispika/Brim
+brew install --cask rispika/brim/brim
+```
+
+### Direct Download (DMG / CLI Tarball)
+
+Download `Brim-v1.0.0.dmg` (or `brim-v1.0.0-darwin-arm64.tar.gz` for CLI-only) from [GitHub Releases](https://github.com/rispika/Brim/releases). Drag `Brim.app` to `/Applications`, clear quarantine if macOS Gatekeeper warns (`sudo xattr -r -d com.apple.quarantine /Applications/Brim.app`), and complete the 4-step Onboarding Wizard.
+
+---
+
 ## Building from Source
 
 Requirements: **macOS 14.0+ (Apple Silicon)**, **Go 1.24.5+**, and **Xcode / Swift 6** toolchain.

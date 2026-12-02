@@ -8,9 +8,20 @@ Brim runs on **Apple Silicon MacBooks** with **macOS 14.0 (Sonoma) or later** (m
 
 `Brim.app` includes both the native menu bar app and the privileged `brim-daemon` helper inside the bundle (`Brim.app/Contents/Helpers/brim-daemon`).
 
-### 1. Build or Obtain `Brim.app`
+### 1. Download or Install `Brim.app`
 
-If you are building from source (see [Building & Testing](building.md) for full details):
+**Option A — Homebrew Cask (Recommended):**
+
+```bash
+brew tap rispika/brim https://github.com/rispika/Brim
+brew install --cask rispika/brim/brim
+```
+
+**Option B — Prebuilt DMG from GitHub Releases:**
+
+Download `Brim-v1.0.0.dmg` from [GitHub Releases](https://github.com/rispika/Brim/releases), open it, and drag `Brim.app` into `/Applications`.
+
+**Option C — Build from Source** (see [Building & Testing](building.md) for full details):
 
 ```bash
 TMPDIR=/tmp make app

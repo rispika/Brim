@@ -1,6 +1,6 @@
 cask "brim" do
-  version "0.10.0"
-  sha256 "c15f905a92e7f7953bcc99b40359c4af72a99e07be77f588c0306a2a9932975b"
+  version "1.0.0"
+  sha256 "6431d6f7409e4f75babada1eb150d875487bf7be054ca321676a3e3c3b0ffd66"
 
   url "https://github.com/rispika/Brim/releases/download/v#{version}/Brim-v#{version}.dmg"
   name "Brim"

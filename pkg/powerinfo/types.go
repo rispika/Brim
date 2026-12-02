@@ -49,6 +49,15 @@ func (b *Battery) ChargeLimitPendingActive() bool {
 	return b.ChargeLimitPending != nil && *b.ChargeLimitPending
 }
 
+// PDProfile describes one USB-C Power Delivery voltage/current profile advertised
+// by the attached adapter.
+type PDProfile struct {
+	VoltageV    float64 `json:"VoltageV"`
+	MaxCurrentA float64 `json:"MaxCurrentA"`
+	Watts       int     `json:"Watts"`
+	Active      bool    `json:"Active,omitempty"`
+}
+
 // PowerTelemetry holds a simplified snapshot used by the GUI.
 // Values come from the AppleSmartBattery IORegistry entry.
 //
@@ -65,12 +74,20 @@ type PowerTelemetry struct {
 		RatedAmperage float64 `json:"RatedAmperage,omitempty"`
 		// Name is the adapter's name, or macOS's description of it, such as
 		// "pd charger".
-		Name              string `json:"Name,omitempty"`
-		IsWireless        bool   `json:"IsWireless,omitempty"`
-		ExternalConnected bool   `json:"ExternalConnected,omitempty"`
+		Name              string      `json:"Name,omitempty"`
+		IsWireless        bool        `json:"IsWireless,omitempty"`
+		ExternalConnected bool        `json:"ExternalConnected,omitempty"`
+		PDProfiles        []PDProfile `json:"PDProfiles,omitempty"`
+		ActivePDIndex     int         `json:"ActivePDIndex,omitempty"`
+		PMUConfiguredMA   int         `json:"PMUConfiguredMA,omitempty"`
+		ChargerID         int         `json:"ChargerID,omitempty"`
+		SlowChargingReason int        `json:"SlowChargingReason,omitempty"`
+		NotChargingReason  int        `json:"NotChargingReason,omitempty"`
 	} `json:"Adapter"`
 	Battery struct {
 		CycleCount int `json:"CycleCount"`
+		// DesignCycleCount is Apple's rated cycle lifespan (typically 1000).
+		DesignCycleCount int `json:"DesignCycleCount,omitempty"`
 		// TemperatureC is the battery temperature in degrees Celsius.
 		TemperatureC float64 `json:"TemperatureC,omitempty"`
 		Voltage      float64 `json:"Voltage,omitempty"`
@@ -90,6 +107,29 @@ type PowerTelemetry struct {
 		// TimeRemainingMinutes is macOS's estimate of the minutes to empty, or
 		// to full while charging. 0 when macOS has no estimate.
 		TimeRemainingMinutes int `json:"TimeRemainingMinutes,omitempty"`
+		// Extended hardware & cell forensics (AlDente Pro parity).
+		DeviceName                      string  `json:"DeviceName,omitempty"`
+		Manufacturer                    string  `json:"Manufacturer,omitempty"`
+		Serial                          string  `json:"Serial,omitempty"`
+		CellCount                       int     `json:"CellCount,omitempty"`
+		CellVoltagesMV                  []int   `json:"CellVoltagesMV,omitempty"`
+		CellImbalanceMV                 int     `json:"CellImbalanceMV,omitempty"`
+		InternalResistanceMOhm          int     `json:"InternalResistanceMOhm,omitempty"`
+		PermanentFailureStatus          int     `json:"PermanentFailureStatus,omitempty"`
+		CellDisconnectCount             int     `json:"CellDisconnectCount,omitempty"`
+		PackReserveMAh                  int     `json:"PackReserveMAh,omitempty"`
+		DailyMinSoc                     int     `json:"DailyMinSoc,omitempty"`
+		DailyMaxSoc                     int     `json:"DailyMaxSoc,omitempty"`
+		ChargingTargetVoltageV          float64 `json:"ChargingTargetVoltageV,omitempty"`
+		TimeChargingThermallyLimitedSec int     `json:"TimeChargingThermallyLimitedSec,omitempty"`
+		LifetimeOperatingMinutes        int     `json:"LifetimeOperatingMinutes,omitempty"`
+		LifetimeMinTempC                float64 `json:"LifetimeMinTempC,omitempty"`
+		LifetimeAvgTempC                float64 `json:"LifetimeAvgTempC,omitempty"`
+		LifetimeMaxTempC                float64 `json:"LifetimeMaxTempC,omitempty"`
+		LifetimeMinPackVoltageV         float64 `json:"LifetimeMinPackVoltageV,omitempty"`
+		LifetimeMaxPackVoltageV         float64 `json:"LifetimeMaxPackVoltageV,omitempty"`
+		LifetimeMaxChargeCurrentA       float64 `json:"LifetimeMaxChargeCurrentA,omitempty"`
+		LifetimeMaxDischargeCurrentA    float64 `json:"LifetimeMaxDischargeCurrentA,omitempty"`
 	} `json:"Battery"`
 	Calculations struct {
 		ACPower             float64 `json:"ACPower"`
@@ -98,6 +138,13 @@ type PowerTelemetry struct {
 		HealthByMaxCapacity int     `json:"HealthByMaxCapacity"`
 		// HealthByNominalCapacity is the same health computed from the nominal
 		// charge capacity, the figure macOS itself shows.
-		HealthByNominalCapacity int `json:"HealthByNominalCapacity,omitempty"`
+		HealthByNominalCapacity  int     `json:"HealthByNominalCapacity,omitempty"`
+		EfficiencyLossW          float64 `json:"EfficiencyLossW,omitempty"`
+		AdapterEfficiencyPercent float64 `json:"AdapterEfficiencyPercent,omitempty"`
+		DesignEnergyWh           float64 `json:"DesignEnergyWh,omitempty"`
+		MaxEnergyWh              float64 `json:"MaxEnergyWh,omitempty"`
+		CurrentEnergyWh          float64 `json:"CurrentEnergyWh,omitempty"`
+		WearPercent              float64 `json:"WearPercent,omitempty"`
+		CycleUsagePercent        float64 `json:"CycleUsagePercent,omitempty"`
 	} `json:"Calculations"`
 }

@@ -10,7 +10,7 @@ struct PowerModeWidget: View {
         HStack(spacing: 8) {
             Text(strings.t("Power Mode", "电源模式"))
                 .font(.system(size: 12, weight: .medium))
-            Spacer(minLength: 0)
+            Spacer(minLength: 8)
             PowerModeSegments(store: actions.store, status: status, strings: strings) {
                 actions.clearFeedback()
             }
@@ -20,6 +20,8 @@ struct PowerModeWidget: View {
     }
 }
 
+/// Official macOS segmented Picker — renders Apple's native Liquid Glass water-droplet selector on macOS 26+/27,
+/// and native segmented control on macOS 14–15.
 struct PowerModeSegments: View {
     let store: BrimStore
     let status: LowPowerStatus
@@ -36,25 +38,25 @@ struct PowerModeSegments: View {
     }
 
     var body: some View {
-        HStack(spacing: 2) {
+        let selection = Binding<PowerMode>(
+            get: { currentMode },
+            set: { newMode in
+                guard newMode != currentMode else { return }
+                select(newMode)
+            }
+        )
+
+        Picker(strings.t("Power Mode", "电源模式"), selection: selection) {
             ForEach(modes, id: \.self) { mode in
-                let selected = mode == currentMode
-                Button {
-                    select(mode)
-                } label: {
-                    Label(mode.title(strings), systemImage: mode.symbol)
-                        .labelStyle(.titleAndIcon)
-                        .lineLimit(1)
-                        .fixedSize()
-                }
-                .buttonStyle(BrimGlassSegmentStyle(selected: selected, horizontalPadding: 6))
-                .focusEffectDisabled()
-                .accessibilityAddTraits(selected ? .isSelected : [])
+                Text(mode.title(strings))
+                    .tag(mode)
             }
         }
-        .brimGlassSegments()
+        .pickerStyle(.segmented)
+        .labelsHidden()
+        .controlSize(.small)
+        .fixedSize()
         .disabled(!status.supported || store.isPerformingAction || store.connection != .connected)
-        .accessibilityElement(children: .contain)
         .accessibilityLabel(strings.t("Power mode on all power sources", "所有供电来源的电源模式"))
     }
 
@@ -77,18 +79,9 @@ extension PowerMode {
     func title(_ strings: BrimL10n) -> String {
         switch self {
         case .low: strings.t("Low", "低功耗")
-        case .automatic: strings.t("Automatic", "自动")
+        case .automatic: strings.t("Auto", "自动")
         case .high: strings.t("High", "高性能")
         case .unknown: strings.status.unknown
-        }
-    }
-
-    fileprivate var symbol: String {
-        switch self {
-        case .low: "leaf.fill"
-        case .automatic: "circle.lefthalf.filled"
-        case .high: "flame.fill"
-        case .unknown: "questionmark"
         }
     }
 }

@@ -119,6 +119,22 @@ public enum BrimStatusMode: String, Codable, Sendable {
     }
 }
 
+public struct PDProfile: Codable, Sendable, Equatable, Identifiable {
+    public let voltageV: Double
+    public let maxCurrentA: Double
+    public let watts: Int
+    public let active: Bool?
+
+    public var id: String { "\(voltageV)-\(maxCurrentA)-\(watts)" }
+
+    private enum CodingKeys: String, CodingKey {
+        case voltageV = "VoltageV"
+        case maxCurrentA = "MaxCurrentA"
+        case watts = "Watts"
+        case active = "Active"
+    }
+}
+
 public struct PowerTelemetry: Codable, Sendable {
     public struct Adapter: Codable, Sendable {
         public let inputVoltage: Double
@@ -129,6 +145,12 @@ public struct PowerTelemetry: Codable, Sendable {
         public let name: String?
         public let isWireless: Bool?
         public let externalConnected: Bool?
+        public let pdProfiles: [PDProfile]?
+        public let activePDIndex: Int?
+        public let pmuConfiguredMA: Int?
+        public let chargerID: Int?
+        public let slowChargingReason: Int?
+        public let notChargingReason: Int?
 
         private enum CodingKeys: String, CodingKey {
             case inputVoltage = "InputVoltage"
@@ -139,11 +161,18 @@ public struct PowerTelemetry: Codable, Sendable {
             case name = "Name"
             case isWireless = "IsWireless"
             case externalConnected = "ExternalConnected"
+            case pdProfiles = "PDProfiles"
+            case activePDIndex = "ActivePDIndex"
+            case pmuConfiguredMA = "PMUConfiguredMA"
+            case chargerID = "ChargerID"
+            case slowChargingReason = "SlowChargingReason"
+            case notChargingReason = "NotChargingReason"
         }
     }
 
     public struct Battery: Codable, Sendable {
         public let cycleCount: Int
+        public let designCycleCount: Int?
         public let temperatureC: Double?
         public let voltage: Double?
         public let amperage: Double?
@@ -156,9 +185,32 @@ public struct PowerTelemetry: Codable, Sendable {
         public let charging: Bool?
         public let fullyCharged: Bool?
         public let timeRemainingMinutes: Int?
+        public let deviceName: String?
+        public let manufacturer: String?
+        public let serial: String?
+        public let cellCount: Int?
+        public let cellVoltagesMV: [Int]?
+        public let cellImbalanceMV: Int?
+        public let internalResistanceMOhm: Int?
+        public let permanentFailureStatus: Int?
+        public let cellDisconnectCount: Int?
+        public let packReserveMAh: Int?
+        public let dailyMinSoc: Int?
+        public let dailyMaxSoc: Int?
+        public let chargingTargetVoltageV: Double?
+        public let timeChargingThermallyLimitedSec: Int?
+        public let lifetimeOperatingMinutes: Int?
+        public let lifetimeMinTempC: Double?
+        public let lifetimeAvgTempC: Double?
+        public let lifetimeMaxTempC: Double?
+        public let lifetimeMinPackVoltageV: Double?
+        public let lifetimeMaxPackVoltageV: Double?
+        public let lifetimeMaxChargeCurrentA: Double?
+        public let lifetimeMaxDischargeCurrentA: Double?
 
         private enum CodingKeys: String, CodingKey {
             case cycleCount = "CycleCount"
+            case designCycleCount = "DesignCycleCount"
             case temperatureC = "TemperatureC"
             case voltage = "Voltage"
             case amperage = "Amperage"
@@ -171,6 +223,28 @@ public struct PowerTelemetry: Codable, Sendable {
             case charging = "Charging"
             case fullyCharged = "FullyCharged"
             case timeRemainingMinutes = "TimeRemainingMinutes"
+            case deviceName = "DeviceName"
+            case manufacturer = "Manufacturer"
+            case serial = "Serial"
+            case cellCount = "CellCount"
+            case cellVoltagesMV = "CellVoltagesMV"
+            case cellImbalanceMV = "CellImbalanceMV"
+            case internalResistanceMOhm = "InternalResistanceMOhm"
+            case permanentFailureStatus = "PermanentFailureStatus"
+            case cellDisconnectCount = "CellDisconnectCount"
+            case packReserveMAh = "PackReserveMAh"
+            case dailyMinSoc = "DailyMinSoc"
+            case dailyMaxSoc = "DailyMaxSoc"
+            case chargingTargetVoltageV = "ChargingTargetVoltageV"
+            case timeChargingThermallyLimitedSec = "TimeChargingThermallyLimitedSec"
+            case lifetimeOperatingMinutes = "LifetimeOperatingMinutes"
+            case lifetimeMinTempC = "LifetimeMinTempC"
+            case lifetimeAvgTempC = "LifetimeAvgTempC"
+            case lifetimeMaxTempC = "LifetimeMaxTempC"
+            case lifetimeMinPackVoltageV = "LifetimeMinPackVoltageV"
+            case lifetimeMaxPackVoltageV = "LifetimeMaxPackVoltageV"
+            case lifetimeMaxChargeCurrentA = "LifetimeMaxChargeCurrentA"
+            case lifetimeMaxDischargeCurrentA = "LifetimeMaxDischargeCurrentA"
         }
     }
 
@@ -180,6 +254,13 @@ public struct PowerTelemetry: Codable, Sendable {
         public let systemPower: Double
         public let healthByMaxCapacity: Int
         public let healthByNominalCapacity: Int?
+        public let efficiencyLossW: Double?
+        public let adapterEfficiencyPercent: Double?
+        public let designEnergyWh: Double?
+        public let maxEnergyWh: Double?
+        public let currentEnergyWh: Double?
+        public let wearPercent: Double?
+        public let cycleUsagePercent: Double?
 
         private enum CodingKeys: String, CodingKey {
             case acPower = "ACPower"
@@ -187,6 +268,13 @@ public struct PowerTelemetry: Codable, Sendable {
             case systemPower = "SystemPower"
             case healthByMaxCapacity = "HealthByMaxCapacity"
             case healthByNominalCapacity = "HealthByNominalCapacity"
+            case efficiencyLossW = "EfficiencyLossW"
+            case adapterEfficiencyPercent = "AdapterEfficiencyPercent"
+            case designEnergyWh = "DesignEnergyWh"
+            case maxEnergyWh = "MaxEnergyWh"
+            case currentEnergyWh = "CurrentEnergyWh"
+            case wearPercent = "WearPercent"
+            case cycleUsagePercent = "CycleUsagePercent"
         }
     }
 

@@ -26,25 +26,29 @@ struct QuickActionsBar: View {
     }
 
     private var buttons: some View {
-        HStack(spacing: 8) {
-            actionButton(
-                actions.isToppingUpToFull ? strings.actions.stopTopUp : strings.t("Top Up", "充满"),
-                symbol: actions.isToppingUpToFull ? "arrow.up.circle.fill" : "arrow.up.circle",
-                active: actions.isToppingUpToFull,
-                tint: .green,
-                help: topUpHelp,
-                action: actions.toggleTopUp
-            )
-            .disabled(!actions.canToggleTopUp)
-            .contextMenu {
-                Button(strings.t("Charge to 100% Once", "单次充电至 100%")) {
-                    actions.toggleTopUp()
-                }
-                .monospacedDigit()
-                .disabled(!actions.canStartTopUp)
+        BrimGlassGroup(spacing: 8) {
+            HStack(spacing: 8) {
+                topUpControl
+                dischargeControl
+                calibrateOrPauseControl
+            }
+        }
+    }
 
-                if state.chargeControlMode != .native {
-                    ForEach([85, 90, 95].filter { $0 > state.upperLimit }, id: \.self) { target in
+    private var topUpControl: some View {
+        let active = actions.isToppingUpToFull
+        return Menu {
+            Button(strings.t("Charge to 100% Once", "单次充满至 100%")) {
+                actions.toggleTopUp()
+            }
+            .monospacedDigit()
+            .disabled(!actions.canStartTopUp)
+
+            if state.chargeControlMode != .native {
+                let targets = [85, 90, 95].filter { $0 > state.upperLimit }
+                if !targets.isEmpty {
+                    Divider()
+                    ForEach(targets, id: \.self) { target in
                         Button(strings.t("Charge to \(target)% Once", "单次充电至 \(target)%")) {
                             actions.chargeOnce(to: target, strings: strings)
                         }
@@ -53,36 +57,82 @@ struct QuickActionsBar: View {
                     }
                 }
             }
-
-            actionButton(
-                strings.actions.discharge,
-                symbol: discharging ? "arrow.down.circle.fill" : "arrow.down.circle",
-                active: discharging,
-                tint: .orange,
-                help: dischargeHelp,
-                action: actions.toggleDischarge
+        } label: {
+            actionLabel(
+                active ? strings.actions.stopTopUp : strings.t("Top Up", "充满"),
+                symbol: active ? "arrow.up.circle.fill" : "arrow.up.circle"
             )
-            .disabled(!actions.canToggleDischarge)
-
-            actionButton(
-                calibrationTitle,
-                symbol: actions.hasCalibration || state.capabilities.calibration ? "gauge.with.dots.needle.67percent" : "pause.circle",
-                active: actions.hasCalibration || paused,
-                tint: .blue,
-                help: calibrationHelp,
-                action: calibrateOrPause
-            )
-            .disabled(!actions.hasCalibration && (state.capabilities.calibration
-                ? actions.isBusy || store.pendingLimit != nil || paused
-                : !canPause || paused))
-            .contextMenu {
-                ForEach([1, 2, 4], id: \.self) { hours in
-                    Button(strings.t("Pause \(hours)h", "暂停 \(hours) 小时")) { pause(hours: hours) }
-                        .monospacedDigit()
-                        .disabled(!canPause)
-                }
-            }
+        } primaryAction: {
+            actions.toggleTopUp()
         }
+        .menuStyle(.button)
+        .brimAdaptiveGlassButton(active: active, tint: .green)
+        .controlSize(.regular)
+        .focusEffectDisabled()
+        .disabled(!actions.canToggleTopUp)
+        .help(topUpHelp)
+    }
+
+    private var dischargeControl: some View {
+        Button(action: actions.toggleDischarge) {
+            actionLabel(
+                strings.actions.discharge,
+                symbol: discharging ? "arrow.down.circle.fill" : "arrow.down.circle"
+            )
+        }
+        .brimAdaptiveGlassButton(active: discharging, tint: .orange)
+        .controlSize(.regular)
+        .focusEffectDisabled()
+        .disabled(!actions.canToggleDischarge)
+        .help(dischargeHelp)
+        .accessibilityAddTraits(discharging ? .isSelected : [])
+    }
+
+    private var calibrateOrPauseControl: some View {
+        let active = actions.hasCalibration || paused
+        return Menu {
+            if state.capabilities.calibration {
+                Button(actions.hasCalibration ? strings.t("Show Calibration", "查看校准进度") : strings.t("Start Calibration", "开始电池校准")) {
+                    calibrateOrPause()
+                }
+                .disabled(!actions.hasCalibration && (actions.isBusy || store.pendingLimit != nil || paused))
+                Divider()
+            }
+            ForEach([1, 2, 4], id: \.self) { hours in
+                Button(strings.t("Pause Limit \(hours)h", "暂停限充 \(hours) 小时")) {
+                    pause(hours: hours)
+                }
+                .monospacedDigit()
+                .disabled(!canPause)
+            }
+        } label: {
+            actionLabel(
+                calibrationTitle,
+                symbol: actions.hasCalibration || state.capabilities.calibration ? "gauge.with.dots.needle.67percent" : "pause.circle"
+            )
+        } primaryAction: {
+            calibrateOrPause()
+        }
+        .menuStyle(.button)
+        .brimAdaptiveGlassButton(active: active, tint: .blue)
+        .controlSize(.regular)
+        .focusEffectDisabled()
+        .disabled(!actions.hasCalibration && (state.capabilities.calibration
+            ? actions.isBusy || store.pendingLimit != nil || paused
+            : !canPause || paused))
+        .help(calibrationHelp)
+    }
+
+    private func actionLabel(_ title: String, symbol: String) -> some View {
+        HStack(spacing: 4) {
+            Image(systemName: symbol)
+                .font(.system(size: 12, weight: .semibold))
+            Text(title)
+                .font(.system(size: 11.5, weight: .medium))
+                .monospacedDigit()
+                .lineLimit(1)
+        }
+        .frame(maxWidth: .infinity, minHeight: 20)
     }
 
     @ViewBuilder
@@ -120,7 +170,7 @@ struct QuickActionsBar: View {
             Spacer(minLength: 0)
             trailing()
         }
-        .brimGlassCard(cornerRadius: 10, horizontalPadding: 10, verticalPadding: 4)
+        .brimGlassCard(cornerRadius: 12, horizontalPadding: 10, verticalPadding: 5)
     }
 
     private var topUpHelp: String {
@@ -128,8 +178,8 @@ struct QuickActionsBar: View {
             return strings.t("Top Up is unavailable during calibration", "校准期间无法使用充满功能")
         }
         return actions.isToppingUpToFull ? strings.t("Cancel charge to 100%", "取消充电至 100%")
-            : strings.t("Charge to 100% once. Control-click for more targets.",
-                        "单次充满至 100%。按住 Control 键点按可选择其他目标。")
+            : strings.t("Charge to 100% once, or open menu for 85%/90%/95%.",
+                        "单次充满至 100%，点击下拉可选择 85% / 90% / 95%。")
     }
 
     private var calibrationTitle: String {
@@ -140,9 +190,9 @@ struct QuickActionsBar: View {
     private var calibrationHelp: String {
         if actions.hasCalibration { return strings.t("Show calibration progress", "显示校准进度") }
         return state.capabilities.calibration
-            ? strings.t("Start calibration. Control-click for pause options.", "开始校准。按住 Control 键点按可选择暂停时长。")
-            : strings.t("Pause charge control for 2 hours. Control-click for other durations.",
-                        "暂停充电控制 2 小时。按住 Control 键点按可选择其他时长。")
+            ? strings.t("Start calibration, or open menu for timed pause.", "开始校准，点击下拉可暂停限充 1/2/4 小时。")
+            : strings.t("Pause charge control for 2 hours, or open menu for other durations.",
+                        "暂停充电控制 2 小时，点击下拉可选择其他时长。")
     }
 
     private var dischargeHelp: String {
@@ -176,65 +226,154 @@ struct QuickActionsBar: View {
         guard canPause else { return }
         actions.pauseChargeLimit(hours: hours, strings: strings)
     }
-
-    private func actionButton(
-        _ title: String,
-        symbol: String,
-        active: Bool,
-        tint: Color,
-        help: String,
-        action: @escaping () -> Void
-    ) -> some View {
-        Button(action: action) {
-            HStack(spacing: 5) {
-                Image(systemName: symbol)
-                    .font(.system(size: 12.5, weight: .semibold))
-                Text(title)
-                    .font(.system(size: 11.5, weight: .medium))
-                    .monospacedDigit()
-                    .lineLimit(1)
-            }
-            .frame(maxWidth: .infinity, minHeight: 33)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(QuickActionGlassStyle(active: active, tint: tint))
-        .focusEffectDisabled()
-        .help(help)
-        .accessibilityAddTraits(active ? .isSelected : [])
-    }
 }
 
-private struct QuickActionGlassStyle: ButtonStyle {
-    let active: Bool
-    let tint: Color
-    @Environment(\.isEnabled) private var isEnabled
-    @Environment(\.colorScheme) private var colorScheme
-    @State private var hovered = false
+// MARK: - AlDente Pro Quick Protection Switches in Popover
 
-    func makeBody(configuration: Configuration) -> some View {
-        let shape = RoundedRectangle(cornerRadius: BrimGlass.controlCornerRadius, style: .continuous)
-        configuration.label
-            .foregroundStyle(active ? Color.white : .primary)
-            .background {
-                ZStack {
-                    if active {
-                        shape.fill(tint.opacity(0.88))
-                    } else {
-                        shape.fill(BrimGlass.neutralFill(for: colorScheme))
+struct ProtectionQuickStrip: View {
+    let actions: PopoverActions
+    let state: TelemetryState
+    let strings: BrimL10n
+
+    private var store: BrimStore { actions.store }
+    private var config: DaemonConfig? { state.config }
+    private var sailingDelta: Int { config?.lowerLimitDelta ?? max(0, state.upperLimit - state.lowerLimit) }
+    private var sailingSupported: Bool { state.capabilities.chargingControl && state.chargeControlMode != .native }
+    private var sailingOn: Bool { sailingSupported && sailingDelta > 0 }
+    private var heatOn: Bool { config?.heatProtectionEnabled == true }
+    private var heatTriggered: Bool { state.heatProtectionActive == true || state.statusMode == .heatProtection }
+    private var autoDischargeOn: Bool { config?.autoDischarge == true }
+    private var sleepGuardOn: Bool { config?.disableChargingPreSleep == true }
+
+    var body: some View {
+        let items = availableItems
+        if !items.isEmpty {
+            VStack(alignment: .leading, spacing: 7) {
+                HStack {
+                    Text(strings.t("Protections", "智能保护"))
+                        .font(.system(size: 11.5, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    if let threshold = config?.heatProtectionThresholdC, heatOn {
+                        Text("\(strings.t("Heat", "温控")) \(Int(threshold.rounded()))°C")
+                            .font(.system(size: 10, weight: .medium))
+                            .foregroundStyle(heatTriggered ? Color.red : .secondary)
+                            .monospacedDigit()
                     }
-                    if isEnabled && (configuration.isPressed || hovered) {
-                        shape.fill(Color.primary.opacity(configuration.isPressed ? 0.12 : 0.05))
+                }
+
+                BrimGlassGroup(spacing: 6) {
+                    LazyVGrid(
+                        columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: min(items.count, 4)),
+                        spacing: 6
+                    ) {
+                        ForEach(items) { item in
+                            Button(action: item.action) {
+                                VStack(spacing: 3) {
+                                    Image(systemName: item.symbol)
+                                        .font(.system(size: 11.5, weight: .semibold))
+                                    Text(item.title)
+                                        .font(.system(size: 10, weight: .medium))
+                                        .lineLimit(1)
+                                        .minimumScaleFactor(0.8)
+                                }
+                                .frame(maxWidth: .infinity, minHeight: 34)
+                            }
+                            .brimAdaptiveGlassButton(active: item.active, tint: item.tint)
+                            .controlSize(.small)
+                            .focusEffectDisabled()
+                            .disabled(actions.isBusy)
+                            .help(item.help)
+                            .accessibilityAddTraits(item.active ? .isSelected : [])
+                        }
                     }
                 }
             }
-            .overlay {
-                if !active {
-                    shape.strokeBorder(BrimGlass.specularRim(for: colorScheme), lineWidth: 0.5)
+            .brimGlassCard(horizontalPadding: 13, verticalPadding: 10)
+        }
+    }
+
+    private struct QuickToggleItem: Identifiable {
+        let id: String
+        let title: String
+        let symbol: String
+        let active: Bool
+        let tint: Color
+        let help: String
+        let action: () -> Void
+    }
+
+    private var availableItems: [QuickToggleItem] {
+        var result: [QuickToggleItem] = []
+
+        if sailingSupported {
+            result.append(QuickToggleItem(
+                id: "sailing",
+                title: strings.t("Sailing", "航行"),
+                symbol: "wind",
+                active: sailingOn,
+                tint: .blue,
+                help: sailingOn
+                    ? strings.t("Sailing mode active (\(sailingDelta)% delta). Click to turn off.", "航行模式已开启（回差 \(sailingDelta)%），点击关闭。")
+                    : strings.t("Enable Sailing mode (5% hysteresis) to avoid micro-charging cycles.", "开启航行模式（5% 回差），减少高频微充。"),
+                action: {
+                    actions.clearFeedback()
+                    Task { await store.setLowerLimitDelta(sailingOn ? 0 : 5) }
                 }
-            }
-            .scaleEffect(configuration.isPressed && isEnabled ? 0.98 : 1.0)
-            .animation(.easeOut(duration: 0.1), value: configuration.isPressed)
-            .opacity(isEnabled ? 1 : 0.42)
-            .onHover { hovered = $0 }
+            ))
+        }
+
+        if state.capabilities.chargingControl {
+            result.append(QuickToggleItem(
+                id: "heat",
+                title: strings.t("Heat", "温控"),
+                symbol: heatTriggered ? "thermometer.high" : "thermometer.medium",
+                active: heatOn,
+                tint: heatTriggered ? .red : .orange,
+                help: heatOn
+                    ? strings.t("Heat Protection is enabled. Click to pause.", "高温保护已开启，点击关闭。")
+                    : strings.t("Enable Heat Protection to pause charging when battery warms up.", "开启高温保护，电池过热时自动暂停充电。"),
+                action: {
+                    actions.clearFeedback()
+                    Task { await store.setHeatProtection(enabled: !heatOn) }
+                }
+            ))
+        }
+
+        if state.capabilities.adapterControl {
+            result.append(QuickToggleItem(
+                id: "autodischarge",
+                title: strings.t("Auto Dis.", "自动放电"),
+                symbol: "arrow.down.to.line",
+                active: autoDischargeOn,
+                tint: .orange,
+                help: autoDischargeOn
+                    ? strings.t("Auto-Discharge is active when above charge limit.", "高于上限时自动切换电池放电已开启。")
+                    : strings.t("Automatically discharge down to your charge limit when plugged in.", "接入电源且电量高于上限时自动放电至上限。"),
+                action: {
+                    actions.clearFeedback()
+                    Task { await store.setAutoDischarge(enabled: !autoDischargeOn) }
+                }
+            ))
+        }
+
+        if state.capabilities.sleepHooks {
+            result.append(QuickToggleItem(
+                id: "sleep",
+                title: strings.t("Sleep", "睡眠护电"),
+                symbol: "moon.fill",
+                active: sleepGuardOn,
+                tint: .indigo,
+                help: sleepGuardOn
+                    ? strings.t("Stop Charging When Sleeping is enabled.", "睡眠前暂停充电已开启。")
+                    : strings.t("Pause charging automatically when your Mac goes to sleep.", "合盖或休眠时自动停止充电。"),
+                action: {
+                    actions.clearFeedback()
+                    Task { await store.setDisableChargingPreSleep(!sleepGuardOn) }
+                }
+            ))
+        }
+
+        return result
     }
 }

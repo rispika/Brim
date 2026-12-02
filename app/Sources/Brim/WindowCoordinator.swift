@@ -142,18 +142,35 @@ final class WindowCoordinator: NSObject, NSWindowDelegate {
         in window: NSWindow,
         material: NSVisualEffectView.Material
     ) {
-        let backdrop = GlassWindowBackdrop(material: material, frame: window.contentLayoutRect)
         let hostingView = NSHostingView(rootView: root)
         hostingView.sizingOptions = []
         hostingView.translatesAutoresizingMaskIntoConstraints = false
-        backdrop.addSubview(hostingView)
-        NSLayoutConstraint.activate([
-            hostingView.topAnchor.constraint(equalTo: backdrop.topAnchor),
-            hostingView.bottomAnchor.constraint(equalTo: backdrop.bottomAnchor),
-            hostingView.leadingAnchor.constraint(equalTo: backdrop.leadingAnchor),
-            hostingView.trailingAnchor.constraint(equalTo: backdrop.trailingAnchor),
-        ])
-        window.contentView = backdrop
+
+        if #available(macOS 26.0, *) {
+            let container = NSView(frame: window.contentLayoutRect)
+            let glass = NSGlassEffectView(frame: container.bounds)
+            glass.style = .clear
+            glass.translatesAutoresizingMaskIntoConstraints = false
+            glass.contentView = hostingView
+            container.addSubview(glass)
+            NSLayoutConstraint.activate([
+                glass.topAnchor.constraint(equalTo: container.topAnchor),
+                glass.bottomAnchor.constraint(equalTo: container.bottomAnchor),
+                glass.leadingAnchor.constraint(equalTo: container.leadingAnchor),
+                glass.trailingAnchor.constraint(equalTo: container.trailingAnchor),
+            ])
+            window.contentView = container
+        } else {
+            let backdrop = GlassWindowBackdrop(material: material, frame: window.contentLayoutRect)
+            backdrop.addSubview(hostingView)
+            NSLayoutConstraint.activate([
+                hostingView.topAnchor.constraint(equalTo: backdrop.topAnchor),
+                hostingView.bottomAnchor.constraint(equalTo: backdrop.bottomAnchor),
+                hostingView.leadingAnchor.constraint(equalTo: backdrop.leadingAnchor),
+                hostingView.trailingAnchor.constraint(equalTo: backdrop.trailingAnchor),
+            ])
+            window.contentView = backdrop
+        }
     }
 }
 

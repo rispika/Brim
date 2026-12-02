@@ -7,6 +7,7 @@ import (
 
 	"github.com/charlie0129/batt/pkg/compatibility"
 	"github.com/charlie0129/batt/pkg/lowpower"
+	"github.com/charlie0129/batt/pkg/powerinfo"
 	"github.com/charlie0129/batt/pkg/powerui"
 	"github.com/charlie0129/batt/pkg/smc"
 )
@@ -133,6 +134,97 @@ type BatterySnapshot struct {
 	// adapter, in volts and amperes.
 	InputVoltage  float64
 	InputAmperage float64
+	// Extended hardware, PD, cell, and lifetime forensics.
+	DesignCycleCount                int
+	AdapterPDProfiles               []powerinfo.PDProfile
+	AdapterActivePDIndex            int
+	PMUConfiguredMA                 int
+	ChargerID                       int
+	SlowChargingReason              int
+	NotChargingReason               int
+	EfficiencyLossW                 float64
+	HasEfficiencyLoss               bool
+	DeviceName                      string
+	Manufacturer                    string
+	Serial                          string
+	CellVoltagesMV                  []int
+	InternalResistanceMOhm          int
+	PermanentFailureStatus          int
+	CellDisconnectCount             int
+	PackReserveMAh                  int
+	DailyMinSoc                     int
+	DailyMaxSoc                     int
+	ChargingTargetVoltageV          float64
+	TimeChargingThermallyLimitedSec int
+	LifetimeOperatingMinutes        int
+	HasLifetimeTemp                 bool
+	LifetimeMinTempC                float64
+	LifetimeAvgTempC                float64
+	LifetimeMaxTempC                float64
+	LifetimeMinPackVoltageV         float64
+	LifetimeMaxPackVoltageV         float64
+	LifetimeMaxChargeCurrentA       float64
+	LifetimeMaxDischargeCurrentA    float64
+}
+
+// CellImbalanceMV returns the max-minus-min cell voltage spread in mV.
+func (s BatterySnapshot) CellImbalanceMV() int {
+	if len(s.CellVoltagesMV) < 2 {
+		return 0
+	}
+	minV, maxV := s.CellVoltagesMV[0], s.CellVoltagesMV[0]
+	for _, v := range s.CellVoltagesMV[1:] {
+		if v < minV {
+			minV = v
+		}
+		if v > maxV {
+			maxV = v
+		}
+	}
+	return maxV - minV
+}
+
+// AdapterEfficiencyPercent estimates adapter/PMU conversion efficiency when drawing AC power.
+func (s BatterySnapshot) AdapterEfficiencyPercent() float64 {
+	if !s.HasEfficiencyLoss {
+		return 0
+	}
+	ac := s.AdapterPower()
+	if ac < 0.5 {
+		return 0
+	}
+	loss := max(0.0, s.EfficiencyLossW)
+	total := ac + loss
+	if total <= 0 {
+		return 0
+	}
+	pct := (ac / total) * 100.0
+	return math.Min(100, math.Max(0, math.Round(pct*10)/10))
+}
+
+// WearPercent returns exact capacity wear percentage relative to DesignCapacity.
+func (s BatterySnapshot) WearPercent() float64 {
+	if s.DesignCapacity <= 0 || s.MaxCapacity <= 0 {
+		return 0
+	}
+	wear := (1.0 - float64(s.MaxCapacity)/float64(s.DesignCapacity)) * 100.0
+	return math.Max(0, math.Round(wear*10)/10)
+}
+
+// CycleUsagePercent returns cycle wear percentage relative to DesignCycleCount.
+func (s BatterySnapshot) CycleUsagePercent() float64 {
+	if s.DesignCycleCount <= 0 || s.CycleCount <= 0 {
+		return 0
+	}
+	return math.Round(float64(s.CycleCount)/float64(s.DesignCycleCount)*1000) / 10
+}
+
+// EnergyWh computes Watt-hours from capacity (mAh) and current pack voltage.
+func (s BatterySnapshot) EnergyWh(capacityMAh int) float64 {
+	if capacityMAh <= 0 || s.Voltage <= 0 {
+		return 0
+	}
+	return math.Round((float64(capacityMAh)*s.Voltage/1000.0)*10) / 10
 }
 
 // BatteryPower is the power flowing into the battery in watts, negative while

@@ -53,18 +53,31 @@ struct SettingsView<DiagnosticsContent: View>: View {
                 subtitle: section.title(strings)
             )
             HStack(spacing: 0) {
-                sidebar(strings: strings)
-                    .frame(width: 210)
-                    .background(.ultraThinMaterial)
-                    .overlay(alignment: .trailing) {
-                        Rectangle().fill(Color.primary.opacity(0.08)).frame(width: 0.6)
-                    }
+                sidebarContainer(strings: strings)
+                    .frame(width: 218)
 
                 detail(section)
+                    .scrollContentBackground(.hidden)
                     .frame(minWidth: 540, maxWidth: .infinity, maxHeight: .infinity)
             }
         }
         .frame(minWidth: 750, idealWidth: 840, minHeight: 480, idealHeight: 590)
+    }
+
+    @ViewBuilder
+    private func sidebarContainer(strings: BrimL10n) -> some View {
+        if #available(macOS 26.0, *) {
+            sidebar(strings: strings)
+                .glassEffect(.clear, in: .rect(cornerRadius: 16))
+                .padding(.leading, 10)
+                .padding(.vertical, 10)
+        } else {
+            sidebar(strings: strings)
+                .background(Color.primary.opacity(0.03))
+                .overlay(alignment: .trailing) {
+                    Rectangle().fill(Color.primary.opacity(0.08)).frame(width: 0.6)
+                }
+        }
     }
 
     private func sidebar(strings: BrimL10n) -> some View {

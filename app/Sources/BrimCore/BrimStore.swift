@@ -260,6 +260,11 @@ public final class BrimStore {
     }
 
     @discardableResult
+    public func setLowerLimitDelta(_ delta: Int) async -> String? {
+        await perform { try await $0.setLowerLimitDelta(delta) }
+    }
+
+    @discardableResult
     public func setHeatProtection(enabled: Bool, thresholdC: Double? = nil,
                                   hysteresisC: Double? = nil) async -> String? {
         await perform {

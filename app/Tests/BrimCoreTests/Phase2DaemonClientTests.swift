@@ -433,17 +433,27 @@ func phase2TelemetryJSON() -> String {
       "power": {
         "Adapter": {
           "InputVoltage": 20.5, "InputAmperage": 1.5, "RatedWatts": 96, "RatedVoltage": 20.0,
-          "RatedAmperage": 4.8, "Name": "pd charger", "IsWireless": false, "ExternalConnected": true
+          "RatedAmperage": 4.8, "Name": "pd charger", "IsWireless": false, "ExternalConnected": true,
+          "ActivePDIndex": 2,
+          "PDProfiles": [
+            {"VoltageV": 5.0, "MaxCurrentA": 3.0, "Watts": 15},
+            {"VoltageV": 20.0, "MaxCurrentA": 4.8, "Watts": 96, "Active": true}
+          ]
         },
         "Battery": {
-          "CycleCount": 180, "TemperatureC": 31.25, "Voltage": 12.4, "Amperage": -850.0,
+          "CycleCount": 180, "DesignCycleCount": 1000, "TemperatureC": 31.25, "Voltage": 12.4, "Amperage": -850.0,
           "DesignCapacity": 6000, "MaxCapacity": 5610, "NominalChargeCapacity": 5700,
           "RawCurrentCapacity": 4321, "SystemChargePercent": 77, "RawChargePercent": 76.5,
-          "Charging": false, "FullyCharged": false, "TimeRemainingMinutes": 214
+          "Charging": false, "FullyCharged": false, "TimeRemainingMinutes": 214,
+          "DeviceName": "bq40z651", "Manufacturer": "ATL", "CellCount": 3,
+          "CellVoltagesMV": [4096, 4095, 4095], "CellImbalanceMV": 1, "InternalResistanceMOhm": 39,
+          "LifetimeOperatingMinutes": 18353
         },
         "Calculations": {
           "ACPower": 30.75, "BatteryPower": -2.5, "SystemPower": 28.25,
-          "HealthByMaxCapacity": 95, "HealthByNominalCapacity": 93
+          "HealthByMaxCapacity": 95, "HealthByNominalCapacity": 93,
+          "AdapterEfficiencyPercent": 99.4, "EfficiencyLossW": 0.18,
+          "WearPercent": 6.5, "CycleUsagePercent": 18.0
         }
       },
       "calibration": {

@@ -3,6 +3,7 @@ package daemon
 import (
 	"errors"
 	"math"
+	"reflect"
 	"testing"
 
 	"github.com/charlie0129/gosmc"
@@ -94,7 +95,7 @@ func TestSmartBatterySnapshot(t *testing.T) {
 		InputVoltage:   20.152,
 		InputAmperage:  0.03,
 	}
-	if got != want {
+	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("snapshot() = %+v, want %+v", got, want)
 	}
 
@@ -148,7 +149,7 @@ func TestSmartBatterySnapshotDeepTelemetry(t *testing.T) {
 		InputVoltage:          19.96,
 		InputAmperage:         0.004,
 	}
-	if got != want {
+	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("snapshot() = %+v, want %+v", got, want)
 	}
 	// Two different health figures, and a raw charge below what macOS shows.

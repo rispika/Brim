@@ -84,32 +84,34 @@ struct PopoverRootView: View {
                 if panelState.isPinned { HeaderDragArea().accessibilityHidden(true) }
             }
 
-            HStack(spacing: 3) {
-                BrimChromeIconButton(
-                    symbol: preferences.compactPopoverMode ? "rectangle.expand.vertical" : "rectangle.compress.vertical",
-                    help: preferences.compactPopoverMode
-                        ? strings.t("Show Popover Widgets", "显示弹出面板组件")
-                        : strings.t("Use Compact Popover", "使用紧凑弹出面板"),
-                    active: preferences.compactPopoverMode
-                ) {
-                    preferences.compactPopoverMode.toggle()
+            BrimGlassGroup(spacing: 4) {
+                HStack(spacing: 4) {
+                    BrimChromeIconButton(
+                        symbol: preferences.compactPopoverMode ? "rectangle.expand.vertical" : "rectangle.compress.vertical",
+                        help: preferences.compactPopoverMode
+                            ? strings.t("Show Popover Widgets", "显示弹出面板组件")
+                            : strings.t("Use Compact Popover", "使用紧凑弹出面板"),
+                        active: preferences.compactPopoverMode
+                    ) {
+                        preferences.compactPopoverMode.toggle()
+                    }
+                    BrimChromeIconButton(
+                        symbol: "chart.xyaxis.line",
+                        help: strings.t("Open Dashboard", "打开仪表盘"),
+                        action: onOpenDashboard
+                    )
+                    BrimChromeIconButton(
+                        symbol: "gearshape",
+                        help: strings.t("Open Settings", "打开设置"),
+                        action: onOpenSettings
+                    )
+                    BrimChromeIconButton(
+                        symbol: panelState.isPinned ? "pin.fill" : "pin",
+                        help: panelState.isPinned ? strings.app.unpinPanel : strings.app.pinPanel,
+                        active: panelState.isPinned,
+                        action: togglePin
+                    )
                 }
-                BrimChromeIconButton(
-                    symbol: "chart.xyaxis.line",
-                    help: strings.t("Open Dashboard", "打开仪表盘"),
-                    action: onOpenDashboard
-                )
-                BrimChromeIconButton(
-                    symbol: "gearshape",
-                    help: strings.t("Open Settings", "打开设置"),
-                    action: onOpenSettings
-                )
-                BrimChromeIconButton(
-                    symbol: panelState.isPinned ? "pin.fill" : "pin",
-                    help: panelState.isPinned ? strings.app.unpinPanel : strings.app.pinPanel,
-                    active: panelState.isPinned,
-                    action: togglePin
-                )
             }
         }
         .padding(.horizontal, 12)
@@ -138,6 +140,9 @@ struct PopoverRootView: View {
                 isPopoverOpen: panelState.isOpen
             )
             QuickActionsBar(actions: actions, state: state, strings: strings, focusCalibration: focusCalibration)
+            if !preferences.compactPopoverMode {
+                ProtectionQuickStrip(actions: actions, state: state, strings: strings)
+            }
         } else {
             Label(strings.status.batteryStatusUnavailable, systemImage: "battery.0percent")
                 .font(.caption)

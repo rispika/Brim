@@ -352,9 +352,54 @@ func TestPowerTelemetryJSONKeepsTheOldKeys(t *testing.T) {
 	// An older snapshot's zeros are omitted rather than reported as readings.
 	f.battery.snapshot = BatterySnapshot{Voltage: 12, Amperage: 1, InputVoltage: 20, InputAmperage: 3}
 	body := rawPower(t, f)
-	for _, key := range []string{"TemperatureC", "TimeRemainingMinutes", "NominalChargeCapacity", "RatedWatts", "HealthByNominalCapacity"} {
+	for _, key := range []string{"TemperatureC", "TimeRemainingMinutes", "NominalChargeCapacity", "RatedWatts", "HealthByNominalCapacity", "CellVoltagesMV", "PDProfiles", "DeviceName"} {
 		if strings.Contains(body, `"`+key+`"`) {
 			t.Errorf("unknown %s must be omitted from %s", key, body)
 		}
+	}
+}
+
+func TestPowerTelemetryReportsExtendedHardwareForensics(t *testing.T) {
+	f := newFixture(t, firmwareLegacy)
+	s := fullSnapshot()
+	s.InputVoltage = 20
+	s.InputAmperage = 0.5 // 10 W
+	s.DesignCycleCount = 1000
+	s.DeviceName = "bq40z651"
+	s.Manufacturer = "ATL"
+	s.CellVoltagesMV = []int{4096, 4095, 4098}
+	s.InternalResistanceMOhm = 39
+	s.HasEfficiencyLoss = true
+	s.EfficiencyLossW = 0.06
+	s.AdapterActivePDIndex = 4
+	s.AdapterPDProfiles = []powerinfo.PDProfile{
+		{VoltageV: 5, MaxCurrentA: 3, Watts: 15},
+		{VoltageV: 20, MaxCurrentA: 3.25, Watts: 65, Active: true},
+	}
+	s.LifetimeOperatingMinutes = 18353
+	s.HasLifetimeTemp = true
+	s.LifetimeMinTempC = 7
+	s.LifetimeAvgTempC = 22.8
+	s.LifetimeMaxTempC = 41
+	f.battery.snapshot = s
+
+	telemetry, err := f.d.powerTelemetry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if telemetry.Battery.DesignCycleCount != 1000 || telemetry.Battery.CellCount != 3 || telemetry.Battery.CellImbalanceMV != 3 {
+		t.Fatalf("unexpected cell/cycle forensics: %+v", telemetry.Battery)
+	}
+	if telemetry.Battery.DeviceName != "bq40z651" || telemetry.Battery.Manufacturer != "ATL" || telemetry.Battery.InternalResistanceMOhm != 39 {
+		t.Fatalf("unexpected battery hardware identity: %+v", telemetry.Battery)
+	}
+	if telemetry.Adapter.ActivePDIndex != 5 || len(telemetry.Adapter.PDProfiles) != 2 {
+		t.Fatalf("unexpected adapter PD profiles: %+v", telemetry.Adapter)
+	}
+	if telemetry.Calculations.AdapterEfficiencyPercent < 99.0 || telemetry.Calculations.WearPercent < 2.5 || telemetry.Calculations.CycleUsagePercent != 3.4 {
+		t.Fatalf("unexpected calculations: %+v", telemetry.Calculations)
+	}
+	if got := parseBatteryManufacturer([]byte{0x00, 0x03, 'A', 'T', 'L', 0x00}); got != "ATL" {
+		t.Fatalf("parseBatteryManufacturer = %q, want ATL", got)
 	}
 }

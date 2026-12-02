@@ -85,10 +85,10 @@ final class MenuBarController: NSObject, NSWindowDelegate {
         hosting.translatesAutoresizingMaskIntoConstraints = false
 
         if #available(macOS 26.0, *) {
-            // Native Apple Liquid Glass hosted inside a plain container so window resizes never double-apply deltas.
+            // Native Apple Liquid Glass (.clear optics — crystal-clear, no milky blur) inside a plain container.
             let container = NSView(frame: panel.contentLayoutRect)
             let glass = NSGlassEffectView(frame: container.bounds)
-            glass.style = .regular
+            glass.style = .clear
             glass.cornerRadius = BrimGlass.panelCornerRadius
             glass.translatesAutoresizingMaskIntoConstraints = false
             glass.contentView = hosting

@@ -37,12 +37,14 @@ struct GeneralSettingsView: View {
                     Text("English").tag(AppLanguage.english)
                     Text("简体中文").tag(AppLanguage.simplifiedChinese)
                 }
+                .pickerStyle(.segmented)
 
                 Picker(strings.settings.temperatureUnit, selection: $preferences.temperatureUnit) {
                     ForEach(TemperatureUnit.allCases) { unit in
                         Text(strings.settings.temperatureUnitLabel(unit)).tag(unit)
                     }
                 }
+                .pickerStyle(.segmented)
 
                 Toggle(
                     strings.t("Prefer Hardware Battery Percentage", "优先使用硬件电量百分比"),

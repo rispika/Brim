@@ -136,30 +136,17 @@ struct DashboardView: View {
     }
 
     private var rangePicker: some View {
-        HStack(spacing: 2) {
+        Picker(strings.dashboard.history, selection: $selectedRange) {
             ForEach(DashboardRange.options, id: \.self) { range in
-                let selected = range == selectedRange
-                Button {
-                    selectedRange = range
-                } label: {
-                    HStack(spacing: 5) {
-                        if range == .live && selected && store.connection == .connected {
-                            Circle()
-                                .fill(Color(red: 0.20, green: 0.82, blue: 0.52))
-                                .frame(width: 5, height: 5)
-                                .accessibilityHidden(true)
-                        }
-                        Text(range.title(strings))
-                    }
-                }
-                .buttonStyle(BrimGlassSegmentStyle(selected: selected))
-                .focusEffectDisabled()
-                .accessibilityAddTraits(selected ? .isSelected : [])
+                Text(range.title(strings))
+                    .monospacedDigit()
+                    .tag(range)
             }
         }
-        .brimGlassSegments()
+        .pickerStyle(.segmented)
+        .labelsHidden()
+        .controlSize(.regular)
         .fixedSize()
-        .accessibilityElement(children: .contain)
         .accessibilityLabel(strings.dashboard.history)
     }
 

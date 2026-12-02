@@ -852,8 +852,17 @@ func (d *Daemon) powerTelemetry() (powerinfo.PowerTelemetry, error) {
 	telemetry.Adapter.Name = b.AdapterName
 	telemetry.Adapter.IsWireless = b.AdapterIsWireless
 	telemetry.Adapter.ExternalConnected = b.ExternalConnected
+	telemetry.Adapter.PDProfiles = b.AdapterPDProfiles
+	if b.AdapterActivePDIndex >= 0 && len(b.AdapterPDProfiles) > 0 {
+		telemetry.Adapter.ActivePDIndex = b.AdapterActivePDIndex + 1
+	}
+	telemetry.Adapter.PMUConfiguredMA = b.PMUConfiguredMA
+	telemetry.Adapter.ChargerID = b.ChargerID
+	telemetry.Adapter.SlowChargingReason = b.SlowChargingReason
+	telemetry.Adapter.NotChargingReason = b.NotChargingReason
 
 	telemetry.Battery.CycleCount = b.CycleCount
+	telemetry.Battery.DesignCycleCount = b.DesignCycleCount
 	telemetry.Battery.TemperatureC = d.batteryTemperature(b)
 	telemetry.Battery.Voltage = b.Voltage
 	telemetry.Battery.Amperage = b.Amperage
@@ -866,12 +875,45 @@ func (d *Daemon) powerTelemetry() (powerinfo.PowerTelemetry, error) {
 	telemetry.Battery.Charging = b.Charging
 	telemetry.Battery.FullyCharged = b.FullyCharged
 	telemetry.Battery.TimeRemainingMinutes = b.TimeRemainingMinutes
+	telemetry.Battery.DeviceName = b.DeviceName
+	telemetry.Battery.Manufacturer = b.Manufacturer
+	telemetry.Battery.Serial = b.Serial
+	telemetry.Battery.CellCount = len(b.CellVoltagesMV)
+	telemetry.Battery.CellVoltagesMV = b.CellVoltagesMV
+	telemetry.Battery.CellImbalanceMV = b.CellImbalanceMV()
+	telemetry.Battery.InternalResistanceMOhm = b.InternalResistanceMOhm
+	telemetry.Battery.PermanentFailureStatus = b.PermanentFailureStatus
+	telemetry.Battery.CellDisconnectCount = b.CellDisconnectCount
+	telemetry.Battery.PackReserveMAh = b.PackReserveMAh
+	telemetry.Battery.DailyMinSoc = b.DailyMinSoc
+	telemetry.Battery.DailyMaxSoc = b.DailyMaxSoc
+	telemetry.Battery.ChargingTargetVoltageV = b.ChargingTargetVoltageV
+	telemetry.Battery.TimeChargingThermallyLimitedSec = b.TimeChargingThermallyLimitedSec
+	telemetry.Battery.LifetimeOperatingMinutes = b.LifetimeOperatingMinutes
+	if b.HasLifetimeTemp {
+		telemetry.Battery.LifetimeMinTempC = b.LifetimeMinTempC
+		telemetry.Battery.LifetimeAvgTempC = b.LifetimeAvgTempC
+		telemetry.Battery.LifetimeMaxTempC = b.LifetimeMaxTempC
+	}
+	telemetry.Battery.LifetimeMinPackVoltageV = b.LifetimeMinPackVoltageV
+	telemetry.Battery.LifetimeMaxPackVoltageV = b.LifetimeMaxPackVoltageV
+	telemetry.Battery.LifetimeMaxChargeCurrentA = b.LifetimeMaxChargeCurrentA
+	telemetry.Battery.LifetimeMaxDischargeCurrentA = b.LifetimeMaxDischargeCurrentA
 
 	telemetry.Calculations.ACPower = b.AdapterPower()
 	telemetry.Calculations.BatteryPower = b.BatteryPower()
 	telemetry.Calculations.SystemPower = b.SystemPower()
 	telemetry.Calculations.HealthByMaxCapacity = b.Health()
 	telemetry.Calculations.HealthByNominalCapacity = b.NominalHealth()
+	if b.HasEfficiencyLoss {
+		telemetry.Calculations.EfficiencyLossW = b.EfficiencyLossW
+		telemetry.Calculations.AdapterEfficiencyPercent = b.AdapterEfficiencyPercent()
+	}
+	telemetry.Calculations.DesignEnergyWh = b.EnergyWh(b.DesignCapacity)
+	telemetry.Calculations.MaxEnergyWh = b.EnergyWh(b.MaxCapacity)
+	telemetry.Calculations.CurrentEnergyWh = b.EnergyWh(b.RawCurrentCapacity)
+	telemetry.Calculations.WearPercent = b.WearPercent()
+	telemetry.Calculations.CycleUsagePercent = b.CycleUsagePercent()
 	return telemetry, nil
 }
 

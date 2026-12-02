@@ -186,7 +186,8 @@ struct ChargeHeroCard: View {
 }
 
 extension TelemetryState {
-    var chargeControlPaused: Bool { statusMode == .disabled || config?.disableUntil != nil }
+    /// Only true during an explicit timed pause (not when the user raises the limit to 100%).
+    var chargeControlPaused: Bool { config?.disableUntil != nil }
 
     func presentation(battery: PowerTelemetry.Battery?, hasCalibration: Bool, strings: BrimL10n)
         -> (title: String, symbol: String, color: Color)
@@ -202,7 +203,14 @@ extension TelemetryState {
         case .heatProtection: (title, "thermometer.high", .red)
         case .calibrating: (title, "gauge.with.dots.needle.67percent", .blue)
         case .onBattery: (title, "battery.50percent", .secondary)
-        case .disabled: (strings.t("Paused", "已暂停"), "pause.circle", .secondary)
+        case .disabled:
+            if chargeControlPaused {
+                (strings.t("Paused", "已暂停"), "pause.circle", .secondary)
+            } else if upperLimit >= 100 {
+                (strings.t("No Limit", "无上限"), "bolt.circle", .green)
+            } else {
+                (strings.t("Off", "未启用"), "minus.circle", .secondary)
+            }
         case .unknown:
             if pluggedIn == true { (strings.status.pluggedIn, "powerplug", .secondary) }
             else { (strings.status.powerSourceUnavailable, "battery.0percent", .secondary) }
@@ -210,7 +218,13 @@ extension TelemetryState {
     }
 
     func displayStatusMode(battery: PowerTelemetry.Battery?, hasCalibration: Bool) -> BrimStatusMode {
-        if let statusMode, statusMode != .unknown { return statusMode }
+        if let statusMode, statusMode != .unknown {
+            // Legacy daemons reported "disabled" even while actively charging to 100%.
+            if statusMode == .disabled, !chargeControlPaused, (battery?.charging ?? charging) == true {
+                return .charging
+            }
+            return statusMode
+        }
         if hasCalibration { return .calibrating }
         if heatProtectionActive == true { return .heatProtection }
         if chargeControlPaused { return .disabled }
@@ -220,6 +234,7 @@ extension TelemetryState {
         if pluggedIn == true, adapterEnabled == false { return .discharging }
         if (battery?.charging ?? charging) == true { return .charging }
         if pluggedIn == true, capabilities.chargingControl {
+            if upperLimit >= 100 { return .disabled }
             if let charge = currentCharge ?? battery?.systemChargePercent,
                lowerLimit < upperLimit, charge >= lowerLimit, charge < upperLimit, chargeControlMode != .native {
                 return .sailing

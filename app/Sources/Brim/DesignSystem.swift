@@ -464,9 +464,15 @@ extension TelemetryState {
                 "正在使用电池供电，接入电源后将自动执行 \(upperLimit)% 限充。"
             )
         case .disabled:
+            if chargeControlPaused {
+                return strings.t(
+                    "Charge limit is temporarily paused.",
+                    "充电上限保护已临时暂停。"
+                )
+            }
             return strings.t(
-                "Charge limit is temporarily paused.",
-                "充电上限保护已临时暂停。"
+                "No charge limit set (100%). macOS manages charging normally.",
+                "当前上限为 100%（不限充），由 macOS 正常管理充电。"
             )
         case .unknown:
             return pluggedIn == true

@@ -61,10 +61,12 @@ func (d *Daemon) statusMode(state TelemetryState, b BatterySnapshot, hasSnapshot
 		return "discharging"
 	case !pluggedIn:
 		return "on_battery"
-	case state.UpperLimit >= 100 || !state.Capabilities.ChargingControl:
+	case state.Config != nil && state.Config.DisableUntil != nil:
 		return "disabled"
 	case charging:
 		return "charging"
+	case state.UpperLimit >= 100 || !state.Capabilities.ChargingControl:
+		return "disabled"
 	case b.BatteryPower() < 0:
 		return "sailing"
 	default:

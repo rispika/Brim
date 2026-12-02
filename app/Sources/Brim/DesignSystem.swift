@@ -43,19 +43,19 @@ enum BrimGlass {
 
     static func neutralFill(for scheme: ColorScheme, elevated: Bool = false) -> Color {
         if scheme == .dark {
-            return Color.black.opacity(elevated ? 0.34 : 0.24)
+            return Color(white: 0.16).opacity(elevated ? 0.40 : 0.28)
         }
-        return Color.white.opacity(elevated ? 0.66 : 0.50)
+        return Color.white.opacity(elevated ? 0.70 : 0.54)
     }
 
-    /// Deep smoked tint applied to `NSGlassEffectView(style: .clear)` so optical clarity stays blur-free
-    /// while text remains crisp over any desktop wallpaper.
+    /// Smoked graphite tint applied to `NSGlassEffectView(style: .clear)` so optical clarity stays
+    /// blur-free with restrained translucency and a lifted dark-gray tone instead of pitch black.
     static var smokedWindowTint: NSColor {
         NSColor(name: nil) { appearance in
             let isDark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
             return isDark
-                ? NSColor(white: 0.04, alpha: 0.62)
-                : NSColor(white: 0.96, alpha: 0.56)
+                ? NSColor(white: 0.14, alpha: 0.74)
+                : NSColor(white: 0.96, alpha: 0.66)
         }
     }
 
@@ -65,7 +65,7 @@ enum BrimGlass {
         tint: Color? = nil,
         interactive: Bool = false
     ) -> Glass {
-        let baseTint = tint ?? (scheme == .dark ? Color.black.opacity(0.42) : Color.white.opacity(0.48))
+        let baseTint = tint ?? (scheme == .dark ? Color(white: 0.16).opacity(0.54) : Color.white.opacity(0.56))
         return .clear.tint(baseTint).interactive(interactive)
     }
 }

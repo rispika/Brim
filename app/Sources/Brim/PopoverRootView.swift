@@ -13,21 +13,20 @@ struct PopoverRootView: View {
     let onOpenOnboarding: () -> Void
     let contentHeightChanged: (CGFloat) -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.colorScheme) private var colorScheme
     @State private var isCalibrationExpanded = true
 
     private var store: BrimStore { actions.store }
     private var strings: BrimL10n { preferences.strings }
     private var lowPower: LowPowerStatus? { store.snapshot?.state?.lowPowerMode ?? store.lowPowerStatus }
-    private let headerHeight: CGFloat = 46
+    private let headerHeight: CGFloat = 42
 
     var body: some View {
         VStack(spacing: 0) {
             customHeader
 
             ScrollViewReader { scroll in
-                ScrollView(.vertical, showsIndicators: false) {
-                    VStack(alignment: .leading, spacing: 10) {
+                ScrollView(.vertical) {
+                    VStack(alignment: .leading, spacing: 8) {
                         if store.connection == .connected {
                             connectedContent {
                                 isCalibrationExpanded = true
@@ -40,29 +39,19 @@ struct PopoverRootView: View {
                             actionFeedback
                         }
                     }
-                    .padding(.horizontal, 14)
+                    .padding(.horizontal, 12)
                     .padding(.top, 8)
-                    .padding(.bottom, 14)
+                    .padding(.bottom, 12)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .fixedSize(horizontal: false, vertical: true)
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
-                        contentHeightChanged(height + headerHeight)
+                        contentHeightChanged(height + headerHeight + 2)
                     }
                 }
+                .scrollIndicators(panelState.needsScroll ? .automatic : .hidden)
+                .scrollBounceBehavior(.basedOnSize)
                 .defaultScrollAnchor(.top)
             }
-        }
-        .background {
-            // Subtle top glass sheen so the entire panel feels translucent and crisp.
-            LinearGradient(
-                colors: [
-                    colorScheme == .dark ? Color.white.opacity(0.06) : Color.white.opacity(0.42),
-                    Color.clear,
-                ],
-                startPoint: .top,
-                endPoint: UnitPoint(x: 0.5, y: 0.35)
-            )
-            .allowsHitTesting(false)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .onChange(of: actions.hasCalibration) {
@@ -73,10 +62,10 @@ struct PopoverRootView: View {
 
     private var customHeader: some View {
         HStack(spacing: 8) {
-            HStack(spacing: 8) {
-                BrimGlyphMark(size: 16, accent: headerAccent)
+            HStack(spacing: 7) {
+                BrimGlyphMark(size: 15, accent: headerAccent)
                 Text("Brim")
-                    .font(.system(size: 14.5, weight: .semibold))
+                    .font(.system(size: 13.5, weight: .semibold))
                     .tracking(-0.2)
                 if store.connection != .connected {
                     Text(store.connection.badgeTitle(strings))
@@ -91,7 +80,7 @@ struct PopoverRootView: View {
                 if panelState.isPinned { HeaderDragArea().accessibilityHidden(true) }
             }
 
-            HStack(spacing: 4) {
+            HStack(spacing: 3) {
                 BrimChromeIconButton(
                     symbol: preferences.compactPopoverMode ? "rectangle.expand.vertical" : "rectangle.compress.vertical",
                     help: preferences.compactPopoverMode
@@ -119,20 +108,17 @@ struct PopoverRootView: View {
                 )
             }
         }
-        .padding(.horizontal, 14)
+        .padding(.horizontal, 12)
         .frame(height: headerHeight)
         .overlay(alignment: .bottom) { BrimHairline() }
     }
 
     private var headerAccent: Color {
-        guard store.connection == .connected, let state = store.snapshot?.state else {
-            return store.connection == .connecting ? .secondary : .orange
+        switch store.connection {
+        case .connected: .primary
+        case .connecting: .secondary
+        case .daemonNotRunning, .permissionDenied, .error: .orange
         }
-        return state.presentation(
-            battery: store.snapshot?.power?.battery,
-            hasCalibration: actions.hasCalibration,
-            strings: strings
-        ).color
     }
 
     @ViewBuilder
@@ -140,13 +126,13 @@ struct PopoverRootView: View {
         let snapshot = store.snapshot
         if let state = snapshot?.state {
             ChargeHeroCard(
+                actions: actions,
                 state: state,
                 power: snapshot?.power,
                 hasCalibration: actions.hasCalibration,
                 preferences: preferences,
                 isPopoverOpen: panelState.isOpen
             )
-            ChargeLimitSliderView(actions: actions, state: state, battery: snapshot?.power?.battery, strings: strings)
             QuickActionsBar(actions: actions, state: state, strings: strings, focusCalibration: focusCalibration)
         } else {
             Label(strings.status.batteryStatusUnavailable, systemImage: "battery.0percent")
@@ -270,7 +256,7 @@ private struct FeedbackBanner: View {
             }
             .font(.caption)
             .monospacedDigit()
-            .brimGlassCard(cornerRadius: 10, horizontalPadding: 10, verticalPadding: 7, tint: isError ? .red : nil)
+            .brimGlassCard(cornerRadius: 10, horizontalPadding: 10, verticalPadding: 7)
         }
     }
 }
@@ -296,10 +282,10 @@ struct PopoverDisclosureButton<Trailing: View>: View {
                 Spacer(minLength: 4)
                 trailing()
                 Image(systemName: "chevron.right")
-                    .font(.system(size: 9, weight: .semibold))
-                    .foregroundStyle(.tertiary)
+                    .font(.system(size: 9.5, weight: .semibold))
+                    .foregroundStyle(.secondary)
                     .rotationEffect(.degrees(isExpanded ? 90 : 0))
-                    .animation(.easeOut(duration: 0.15), value: isExpanded)
+                    .animation(.easeOut(duration: 0.14), value: isExpanded)
             }
             .frame(minHeight: 20)
             .contentShape(Rectangle())
@@ -315,7 +301,7 @@ struct PopoverHairline: View {
 }
 
 extension View {
-    func popoverSurface(verticalPadding: CGFloat = 11) -> some View {
+    func popoverSurface(verticalPadding: CGFloat = 10) -> some View {
         brimGlassCard(horizontalPadding: 13, verticalPadding: verticalPadding)
     }
 }

@@ -31,7 +31,7 @@ struct QuickActionsBar: View {
                 actions.isToppingUpToFull ? strings.actions.stopTopUp : strings.t("Top Up", "充满"),
                 symbol: actions.isToppingUpToFull ? "arrow.up.circle.fill" : "arrow.up.circle",
                 active: actions.isToppingUpToFull,
-                tint: Color(red: 0.20, green: 0.84, blue: 0.64),
+                tint: .green,
                 help: topUpHelp,
                 action: actions.toggleTopUp
             )
@@ -68,7 +68,7 @@ struct QuickActionsBar: View {
                 calibrationTitle,
                 symbol: actions.hasCalibration || state.capabilities.calibration ? "gauge.with.dots.needle.67percent" : "pause.circle",
                 active: actions.hasCalibration || paused,
-                tint: .indigo,
+                tint: .blue,
                 help: calibrationHelp,
                 action: calibrateOrPause
             )
@@ -188,13 +188,13 @@ struct QuickActionsBar: View {
         Button(action: action) {
             HStack(spacing: 5) {
                 Image(systemName: symbol)
-                    .font(.system(size: 13, weight: .semibold))
+                    .font(.system(size: 12.5, weight: .semibold))
                 Text(title)
                     .font(.system(size: 11.5, weight: .medium))
                     .monospacedDigit()
                     .lineLimit(1)
             }
-            .frame(maxWidth: .infinity, minHeight: 34)
+            .frame(maxWidth: .infinity, minHeight: 33)
             .contentShape(Rectangle())
         }
         .buttonStyle(QuickActionGlassStyle(active: active, tint: tint))
@@ -214,27 +214,23 @@ private struct QuickActionGlassStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         let shape = RoundedRectangle(cornerRadius: BrimGlass.controlCornerRadius, style: .continuous)
         configuration.label
-            .foregroundStyle(active ? tint : .primary)
+            .foregroundStyle(active ? Color.white : .primary)
             .background {
                 ZStack {
-                    shape.fill(.ultraThinMaterial)
                     if active {
-                        shape.fill(tint.opacity(colorScheme == .dark ? 0.18 : 0.12))
+                        shape.fill(tint.opacity(0.88))
                     } else {
-                        shape.fill(BrimGlass.surfaceWash(for: colorScheme))
+                        shape.fill(BrimGlass.neutralFill(for: colorScheme))
                     }
                     if isEnabled && (configuration.isPressed || hovered) {
-                        shape.fill(Color.primary.opacity(configuration.isPressed ? 0.10 : 0.05))
+                        shape.fill(Color.primary.opacity(configuration.isPressed ? 0.12 : 0.05))
                     }
                 }
             }
             .overlay {
-                shape.strokeBorder(
-                    active
-                        ? tint.opacity(0.40)
-                        : (colorScheme == .dark ? Color.white.opacity(0.14) : Color.black.opacity(0.09)),
-                    lineWidth: 0.6
-                )
+                if !active {
+                    shape.strokeBorder(BrimGlass.specularRim(for: colorScheme), lineWidth: 0.5)
+                }
             }
             .scaleEffect(configuration.isPressed && isEnabled ? 0.98 : 1.0)
             .animation(.easeOut(duration: 0.1), value: configuration.isPressed)

@@ -10,6 +10,7 @@ final class PanelState {
     var isOpen = false { didSet { updateEnergySampling() } }
     var isEnergyExpanded = false { didSet { updateEnergySampling() } }
     var isEnergyAvailable = false { didSet { updateEnergySampling() } }
+    var needsScroll = false
     let energyMonitor = EnergyMonitorViewModel()
 
     private func updateEnergySampling() {
@@ -26,7 +27,6 @@ final class MenuBarController: NSObject, NSWindowDelegate {
     private let panelState = PanelState()
     private static let panelWidth: CGFloat = BrimGlass.panelWidth
     private static let minimumHeight: CGFloat = 220
-    private static let maximumHeight: CGFloat = 660
     private var contentHeight: CGFloat = 440
     private let actions: PopoverActions
     private let panel = BrimPanel(
@@ -68,10 +68,6 @@ final class MenuBarController: NSObject, NSWindowDelegate {
         panel.level = .popUpMenu
         panel.animationBehavior = .utilityWindow
 
-        let background = PanelBackground(frame: panel.contentLayoutRect)
-        background.material = .hudWindow
-        background.blendingMode = .behindWindow
-        background.state = .active
         let root = PopoverRootView(
             actions: actions,
             preferences: preferences,
@@ -86,15 +82,29 @@ final class MenuBarController: NSObject, NSWindowDelegate {
         let hosting = NSHostingView(rootView: root)
         hosting.sizingOptions = []
         hosting.translatesAutoresizingMaskIntoConstraints = false
-        background.addSubview(hosting)
-        NSLayoutConstraint.activate([
-            hosting.topAnchor.constraint(equalTo: background.topAnchor),
-            hosting.bottomAnchor.constraint(equalTo: background.bottomAnchor),
-            hosting.leadingAnchor.constraint(equalTo: background.leadingAnchor),
-            hosting.trailingAnchor.constraint(equalTo: background.trailingAnchor),
-        ])
-        panel.contentView = background
-        background.configureLayer()
+
+        if #available(macOS 26.0, *) {
+            // Native Apple Liquid Glass container on macOS 26+/27.
+            let glass = NSGlassEffectView(frame: panel.contentLayoutRect)
+            glass.style = .regular
+            glass.cornerRadius = BrimGlass.panelCornerRadius
+            glass.contentView = hosting
+            panel.contentView = glass
+        } else {
+            let background = PanelBackground(frame: panel.contentLayoutRect)
+            background.material = .hudWindow
+            background.blendingMode = .behindWindow
+            background.state = .active
+            background.addSubview(hosting)
+            NSLayoutConstraint.activate([
+                hosting.topAnchor.constraint(equalTo: background.topAnchor),
+                hosting.bottomAnchor.constraint(equalTo: background.bottomAnchor),
+                hosting.leadingAnchor.constraint(equalTo: background.leadingAnchor),
+                hosting.trailingAnchor.constraint(equalTo: background.trailingAnchor),
+            ])
+            panel.contentView = background
+            background.configureLayer()
+        }
     }
 
     private func observeStatus() {
@@ -177,9 +187,11 @@ final class MenuBarController: NSObject, NSWindowDelegate {
 
     private func fitContent(height: CGFloat) {
         guard height.isFinite, height > 0 else { return }
-        contentHeight = ceil(height)
+        let rounded = ceil(height)
+        guard abs(rounded - contentHeight) >= 1 else { return }
+        contentHeight = rounded
         guard panelState.isOpen else { return }
-        resizePanel(anchorToStatusItem: !panelState.isPinned, animated: true)
+        resizePanel(anchorToStatusItem: !panelState.isPinned, animated: false)
     }
 
     private func resizePanel(anchorToStatusItem: Bool, animated: Bool) {
@@ -196,17 +208,20 @@ final class MenuBarController: NSObject, NSWindowDelegate {
             : (panel.screen ?? pointerScreen ?? NSScreen.main)
         guard let screen else { return }
 
-        let visible = screen.visibleFrame.insetBy(dx: 6, dy: 0)
+        let visible = screen.visibleFrame.insetBy(dx: 8, dy: 0)
         let top = if let anchor {
-            min(anchor.minY - 5, visible.maxY)
+            min(anchor.minY - 6, visible.maxY)
         } else if anchorToStatusItem {
             visible.maxY - 6
         } else {
             min(panel.frame.maxY, visible.maxY)
         }
         let minimum = min(Self.minimumHeight, visible.height)
-        let maximum = min(Self.maximumHeight, visible.height, max(minimum, top - visible.minY))
+        // Never artificially clamp at 660pt: grow seamlessly to the full available screen height.
+        let maximum = max(minimum, top - visible.minY - 12)
         let height = min(max(minimum, contentHeight), maximum)
+        let needsScroll = contentHeight > maximum + 1
+        if panelState.needsScroll != needsScroll { panelState.needsScroll = needsScroll }
         let preferredX = if let anchor {
             anchor.midX - Self.panelWidth / 2
         } else if anchorToStatusItem {
@@ -215,14 +230,14 @@ final class MenuBarController: NSObject, NSWindowDelegate {
             panel.frame.minX
         }
         let x = max(visible.minX, min(preferredX, visible.maxX - Self.panelWidth))
-        let y = max(visible.minY, top - height)
+        let y = max(visible.minY + 12, top - height)
         let frame = NSRect(x: x, y: y, width: Self.panelWidth, height: height)
         guard frame != panel.frame else { return }
 
         if animated, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
             NSAnimationContext.runAnimationGroup { context in
-                context.duration = 0.18
-                context.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+                context.duration = 0.14
+                context.timingFunction = CAMediaTimingFunction(name: .easeOut)
                 panel.animator().setFrame(frame, display: true)
             }
         } else {

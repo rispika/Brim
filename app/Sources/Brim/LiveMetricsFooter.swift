@@ -28,7 +28,8 @@ struct LiveMetricsFooter: View {
                             .monospacedDigit()
                     }
                 } action: {
-                    withAnimation(.easeOut(duration: 0.16)) { isExpanded.toggle() }
+                    // Synchronous state toggle so NSPanel auto-height immediately resizes without clipping.
+                    isExpanded.toggle()
                 }
 
                 if !preferences.showPowerModeInPopover, let lowPower, lowPower.supported {
@@ -42,24 +43,15 @@ struct LiveMetricsFooter: View {
                             Text(strings.t("Low Power", "低电量"))
                                 .font(.system(size: 10.5, weight: .medium))
                         }
-                        .foregroundStyle(lowPower.active ? Color(red: 0.96, green: 0.72, blue: 0.16) : .secondary)
+                        .foregroundStyle(lowPower.active ? Color.white : .secondary)
                         .padding(.horizontal, 8)
                         .padding(.vertical, 4)
                         .background(
                             lowPower.active
-                                ? Color(red: 0.96, green: 0.72, blue: 0.16).opacity(0.16)
-                                : Color.primary.opacity(0.06),
+                                ? Color.orange.opacity(0.88)
+                                : Color.primary.opacity(0.07),
                             in: Capsule()
                         )
-                        .overlay {
-                            Capsule()
-                                .strokeBorder(
-                                    lowPower.active
-                                        ? Color(red: 0.96, green: 0.72, blue: 0.16).opacity(0.35)
-                                        : Color.primary.opacity(0.08),
-                                    lineWidth: 0.5
-                                )
-                        }
                     }
                     .buttonStyle(.plain)
                     .focusEffectDisabled()
@@ -86,7 +78,7 @@ struct LiveMetricsFooter: View {
                 }
             }
         }
-        .brimGlassCard(horizontalPadding: 13, verticalPadding: 10)
+        .brimGlassCard(horizontalPadding: 13, verticalPadding: 9)
     }
 
     private var healthSummary: String {

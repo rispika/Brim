@@ -18,7 +18,7 @@ struct PowerFlowView: View {
     private var supplyWarning: Bool { power?.hasSupplyWarning(state: state) == true }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 9) {
             HStack(alignment: .firstTextBaseline) {
                 Text(strings.t("Power Flow", "功率流向"))
                     .font(.system(size: 12, weight: .semibold))
@@ -36,22 +36,23 @@ struct PowerFlowView: View {
                     strings.t("Adapter", "适配器"),
                     symbol: "powerplug.fill",
                     watts: watts(acPower),
-                    color: acFlow ? Color(red: 0.22, green: 0.78, blue: 0.88) : .secondary,
+                    active: acFlow,
+                    semanticTint: nil,
                     warning: supplyWarning
                 )
                 node(
                     strings.t("System", "系统"),
                     symbol: "laptopcomputer",
                     watts: watts(power?.calculations.systemPower),
-                    color: .primary.opacity(0.78)
+                    active: true,
+                    semanticTint: nil
                 )
                 node(
                     strings.t("Battery", "电池"),
                     symbol: batterySymbol,
                     watts: batteryWatts,
-                    color: batteryFlow
-                        ? (discharging ? .orange : Color(red: 0.20, green: 0.82, blue: 0.52))
-                        : .secondary
+                    active: batteryFlow,
+                    semanticTint: batteryFlow ? (discharging ? .orange : .green) : nil
                 )
             }
             .background(alignment: .top) {
@@ -63,35 +64,38 @@ struct PowerFlowView: View {
                 ) { timeline in
                     let phase = timeline.date.timeIntervalSinceReferenceDate
                         .truncatingRemainder(dividingBy: 1) * 18
+                    let neutralFlowColor: Color = colorScheme == .dark
+                        ? Color.white.opacity(0.68)
+                        : Color.black.opacity(0.55)
                     Canvas { context, size in
                         let spacing = size.width / 3
                         let center = size.width / 2
                         drawLink(
                             context,
-                            from: center - spacing + 21,
-                            to: center - 21,
+                            from: center - spacing + 20,
+                            to: center - 20,
                             active: acFlow,
-                            color: Color(red: 0.22, green: 0.78, blue: 0.88),
+                            color: neutralFlowColor,
                             phase: phase,
                             y: size.height / 2
                         )
                         drawLink(
                             context,
-                            from: center + 21,
-                            to: center + spacing - 21,
+                            from: center + 20,
+                            to: center + spacing - 20,
                             active: batteryFlow,
-                            color: discharging ? .orange : Color(red: 0.20, green: 0.82, blue: 0.52),
+                            color: discharging ? .orange : .green,
                             phase: phase,
                             y: size.height / 2,
                             reversed: discharging
                         )
                     }
-                    .frame(height: 34)
+                    .frame(height: 32)
                 }
                 .accessibilityHidden(true)
             }
         }
-        .brimGlassCard(horizontalPadding: 14, verticalPadding: 11)
+        .brimGlassCard(horizontalPadding: 13, verticalPadding: 10)
     }
 
     private var batterySymbol: String {
@@ -122,25 +126,39 @@ struct PowerFlowView: View {
         _ title: String,
         symbol: String,
         watts: String,
-        color: Color,
+        active: Bool,
+        semanticTint: Color?,
         warning: Bool = false
     ) -> some View {
-        VStack(spacing: 4) {
+        let iconColor: Color = if let semanticTint {
+            semanticTint
+        } else {
+            active ? .primary.opacity(0.92) : .secondary.opacity(0.65)
+        }
+        let circleFill: Color = if let semanticTint {
+            semanticTint.opacity(colorScheme == .dark ? 0.16 : 0.12)
+        } else if colorScheme == .dark {
+            Color.white.opacity(active ? 0.11 : 0.05)
+        } else {
+            Color.black.opacity(active ? 0.06 : 0.03)
+        }
+        let strokeColor: Color = if let semanticTint {
+            semanticTint.opacity(0.32)
+        } else if colorScheme == .dark {
+            Color.white.opacity(active ? 0.20 : 0.10)
+        } else {
+            Color.black.opacity(active ? 0.12 : 0.06)
+        }
+
+        return VStack(spacing: 4) {
             ZStack {
-                Circle()
-                    .fill(colorScheme == .dark ? Color.white.opacity(0.06) : Color.black.opacity(0.04))
-                Circle()
-                    .fill(color.opacity(color == .secondary ? 0.04 : 0.14))
-                Circle()
-                    .strokeBorder(
-                        color == .secondary ? Color.primary.opacity(0.10) : color.opacity(0.32),
-                        lineWidth: 0.6
-                    )
+                Circle().fill(circleFill)
+                Circle().strokeBorder(strokeColor, lineWidth: 0.5)
                 Image(systemName: symbol)
-                    .font(.system(size: 13.5, weight: .medium))
-                    .foregroundStyle(color)
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(iconColor)
             }
-            .frame(width: 34, height: 34)
+            .frame(width: 32, height: 32)
             .overlay(alignment: .topTrailing) {
                 if warning {
                     Image(systemName: "exclamationmark.triangle.fill")
@@ -157,7 +175,8 @@ struct PowerFlowView: View {
                 .font(.system(size: 10, weight: .medium))
                 .foregroundStyle(.secondary)
             Text(watts)
-                .font(.system(size: 14, weight: .semibold, design: .rounded))
+                .font(.system(size: 13.5, weight: .semibold, design: .rounded))
+                .foregroundStyle(active ? .primary : .secondary)
         }
         .monospacedDigit()
         .frame(maxWidth: .infinity)
@@ -173,26 +192,26 @@ struct PowerFlowView: View {
             path.move(to: CGPoint(x: start, y: y))
             path.addLine(to: CGPoint(x: end, y: y))
         }
-        context.stroke(line, with: .color(.primary.opacity(0.12)), lineWidth: 1)
+        context.stroke(line, with: .color(.primary.opacity(0.11)), lineWidth: 1)
         guard active else { return }
         context.stroke(
             line,
             with: .color(color),
             style: StrokeStyle(
-                lineWidth: 1.6,
+                lineWidth: 1.4,
                 lineCap: .round,
-                dash: [3, 4],
+                dash: [2.5, 4],
                 dashPhase: reversed ? phase : -phase
             )
         )
         let tip = reversed ? start : end
-        let tail = tip + (reversed ? 4.5 : -4.5)
+        let tail = tip + (reversed ? 4 : -4)
         let arrow = Path { path in
-            path.move(to: CGPoint(x: tail, y: y - 3))
+            path.move(to: CGPoint(x: tail, y: y - 2.8))
             path.addLine(to: CGPoint(x: tip, y: y))
-            path.addLine(to: CGPoint(x: tail, y: y + 3))
+            path.addLine(to: CGPoint(x: tail, y: y + 2.8))
         }
-        context.stroke(arrow, with: .color(color), style: StrokeStyle(lineWidth: 1.4, lineCap: .round, lineJoin: .round))
+        context.stroke(arrow, with: .color(color), style: StrokeStyle(lineWidth: 1.3, lineCap: .round, lineJoin: .round))
     }
 }
 

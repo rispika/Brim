@@ -2,27 +2,28 @@ import AppKit
 import BrimCore
 import SwiftUI
 
-// MARK: - Brim Liquid Glass Design System
+// MARK: - Brim Apple Liquid Glass Design System
 //
-// Shared visual tokens and surfaces used across the Popover, Dashboard, Settings,
-// and Onboarding windows. Keeps one disciplined accent per state, crisp translucent
-// glass layering, specular hairline rims, and zero generic card clutter.
+// Follows Apple macOS Control Center / Liquid Glass craft:
+// - Native NSGlassEffectView optical glass on macOS 26+/27 (HUD frost fallback on macOS 14–15).
+// - Pure neutral translucent layers — zero colored card washes, zero heavy dark shadows.
+// - Strict monochrome chrome with color reserved solely for active control states and quiet status dots.
 
 enum BrimGlass {
-    static let panelWidth: CGFloat = 344
-    static let panelCornerRadius: CGFloat = 18
-    static let cardCornerRadius: CGFloat = 13
-    static let controlCornerRadius: CGFloat = 10
+    static let panelWidth: CGFloat = 340
+    static let panelCornerRadius: CGFloat = 22
+    static let cardCornerRadius: CGFloat = 14
+    static let controlCornerRadius: CGFloat = 11
     static let windowHeaderHeight: CGFloat = 48
-    /// Left clearance on full-size-content macOS windows for the close/min/zoom traffic lights.
+    /// Left clearance on full-size-content macOS windows for close/min/zoom traffic lights.
     static let trafficLightInset: CGFloat = 78
 
     static func specularRim(for scheme: ColorScheme, emphasis: Double = 1.0) -> LinearGradient {
         if scheme == .dark {
             return LinearGradient(
                 colors: [
-                    Color.white.opacity(0.22 * emphasis),
-                    Color.white.opacity(0.08 * emphasis),
+                    Color.white.opacity(0.18 * emphasis),
+                    Color.white.opacity(0.07 * emphasis),
                     Color.white.opacity(0.04 * emphasis),
                 ],
                 startPoint: .top,
@@ -31,42 +32,31 @@ enum BrimGlass {
         }
         return LinearGradient(
             colors: [
-                Color.white.opacity(0.85 * emphasis),
-                Color.black.opacity(0.08 * emphasis),
-                Color.black.opacity(0.06 * emphasis),
+                Color.white.opacity(0.90 * emphasis),
+                Color.black.opacity(0.07 * emphasis),
+                Color.black.opacity(0.05 * emphasis),
             ],
             startPoint: .top,
             endPoint: .bottom
         )
     }
 
-    static func surfaceWash(for scheme: ColorScheme, elevated: Bool = false) -> LinearGradient {
+    static func neutralFill(for scheme: ColorScheme, elevated: Bool = false) -> Color {
         if scheme == .dark {
-            let top = elevated ? 0.11 : 0.075
-            let bottom = elevated ? 0.045 : 0.028
-            return LinearGradient(
-                colors: [Color.white.opacity(top), Color.white.opacity(bottom)],
-                startPoint: .top,
-                endPoint: .bottom
-            )
+            return Color.white.opacity(elevated ? 0.085 : 0.058)
         }
-        let top = elevated ? 0.72 : 0.56
-        let bottom = elevated ? 0.50 : 0.36
-        return LinearGradient(
-            colors: [Color.white.opacity(top), Color.white.opacity(bottom)],
-            startPoint: .top,
-            endPoint: .bottom
-        )
+        return Color.white.opacity(elevated ? 0.64 : 0.46)
     }
 }
 
-// MARK: - Glass Card Modifier
+// MARK: - Pure Neutral Glass Card Modifier
 
 struct BrimGlassCardModifier: ViewModifier {
     var cornerRadius: CGFloat = BrimGlass.cardCornerRadius
     var horizontalPadding: CGFloat = 14
     var verticalPadding: CGFloat = 12
     var elevated: Bool = false
+    /// Preserved for call-site compatibility; intentionally unused on card fills to keep glass pure neutral.
     var tint: Color? = nil
 
     @Environment(\.colorScheme) private var colorScheme
@@ -78,30 +68,13 @@ struct BrimGlassCardModifier: ViewModifier {
             .padding(.vertical, verticalPadding)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background {
-                ZStack {
-                    shape.fill(elevated ? .thinMaterial : .ultraThinMaterial)
-                    shape.fill(BrimGlass.surfaceWash(for: colorScheme, elevated: elevated))
-                    if let tint {
-                        shape.fill(
-                            LinearGradient(
-                                colors: [tint.opacity(colorScheme == .dark ? 0.14 : 0.08), .clear],
-                                startPoint: .topLeading,
-                                endPoint: .bottomTrailing
-                            )
-                        )
-                    }
-                }
+                shape.fill(BrimGlass.neutralFill(for: colorScheme, elevated: elevated))
             }
             .overlay {
                 shape
-                    .strokeBorder(BrimGlass.specularRim(for: colorScheme), lineWidth: 0.6)
+                    .strokeBorder(BrimGlass.specularRim(for: colorScheme), lineWidth: 0.5)
                     .allowsHitTesting(false)
             }
-            .shadow(
-                color: Color.black.opacity(colorScheme == .dark ? 0.22 : 0.055),
-                radius: elevated ? 10 : 5,
-                y: elevated ? 4 : 2
-            )
     }
 }
 
@@ -125,7 +98,7 @@ extension View {
     }
 }
 
-// MARK: - Hairline & Subtle Chrome Icon Button
+// MARK: - Hairline & Monochrome Chrome Icon Button
 
 struct BrimHairline: View {
     @Environment(\.displayScale) private var displayScale
@@ -133,7 +106,7 @@ struct BrimHairline: View {
 
     var body: some View {
         Rectangle()
-            .fill(colorScheme == .dark ? Color.white.opacity(0.09) : Color.black.opacity(0.08))
+            .fill(colorScheme == .dark ? Color.white.opacity(0.10) : Color.black.opacity(0.08))
             .frame(height: 1 / displayScale)
             .accessibilityHidden(true)
     }
@@ -153,7 +126,7 @@ struct BrimChromeIconButton: View {
         Button(action: action) {
             Image(systemName: symbol)
                 .font(.system(size: 12, weight: .medium))
-                .foregroundStyle(active ? Color.accentColor : (hovered ? .primary : .secondary))
+                .foregroundStyle(active ? .primary : (hovered ? .primary : .secondary))
                 .frame(width: size, height: size)
                 .background {
                     Circle().fill(fillColor)
@@ -161,10 +134,9 @@ struct BrimChromeIconButton: View {
                 .overlay {
                     if active || hovered {
                         Circle().strokeBorder(
-                            active
-                                ? Color.accentColor.opacity(0.32)
-                                : (colorScheme == .dark ? Color.white.opacity(0.14) : Color.black.opacity(0.10)),
-                            lineWidth: 0.6
+                            colorScheme == .dark ? Color.white.opacity(active ? 0.24 : 0.14)
+                                                 : Color.black.opacity(active ? 0.14 : 0.08),
+                            lineWidth: 0.5
                         )
                     }
                 }
@@ -178,8 +150,12 @@ struct BrimChromeIconButton: View {
     }
 
     private var fillColor: Color {
-        if active { return Color.accentColor.opacity(0.16) }
-        if hovered { return colorScheme == .dark ? Color.white.opacity(0.10) : Color.black.opacity(0.06) }
+        if active {
+            return colorScheme == .dark ? Color.white.opacity(0.18) : Color.black.opacity(0.10)
+        }
+        if hovered {
+            return colorScheme == .dark ? Color.white.opacity(0.10) : Color.black.opacity(0.06)
+        }
         return .clear
     }
 }
@@ -188,6 +164,7 @@ struct BrimGlassSegmentStyle: ButtonStyle {
     let selected: Bool
     var horizontalPadding: CGFloat = 10
     @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.colorScheme) private var colorScheme
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
@@ -195,12 +172,17 @@ struct BrimGlassSegmentStyle: ButtonStyle {
             .foregroundStyle(selected ? .primary : .secondary)
             .monospacedDigit()
             .padding(.horizontal, horizontalPadding)
-            .padding(.vertical, 4)
+            .padding(.vertical, 4.5)
             .background {
                 if selected || (isEnabled && configuration.isPressed) {
                     Capsule()
-                        .fill(Color.primary.opacity(0.13))
-                        .overlay { Capsule().strokeBorder(Color.primary.opacity(0.12), lineWidth: 0.5) }
+                        .fill(colorScheme == .dark ? Color.white.opacity(0.18) : Color.white.opacity(0.88))
+                        .overlay {
+                            Capsule().strokeBorder(
+                                colorScheme == .dark ? Color.white.opacity(0.20) : Color.black.opacity(0.08),
+                                lineWidth: 0.5
+                            )
+                        }
                 }
             }
             .contentShape(Capsule())
@@ -210,9 +192,26 @@ struct BrimGlassSegmentStyle: ButtonStyle {
 
 extension View {
     func brimGlassSegments() -> some View {
-        padding(3)
-            .background(.ultraThinMaterial, in: Capsule())
-            .overlay { Capsule().strokeBorder(Color.primary.opacity(0.10), lineWidth: 0.6) }
+        self.modifier(BrimGlassSegmentsModifier())
+    }
+}
+
+private struct BrimGlassSegmentsModifier: ViewModifier {
+    @Environment(\.colorScheme) private var colorScheme
+
+    func body(content: Content) -> some View {
+        content
+            .padding(2.5)
+            .background(
+                colorScheme == .dark ? Color.white.opacity(0.07) : Color.black.opacity(0.06),
+                in: Capsule()
+            )
+            .overlay {
+                Capsule().strokeBorder(
+                    colorScheme == .dark ? Color.white.opacity(0.10) : Color.black.opacity(0.06),
+                    lineWidth: 0.5
+                )
+            }
     }
 }
 
@@ -230,7 +229,7 @@ struct BrimWindowHeader<Center: View, Trailing: View>: View {
     var body: some View {
         HStack(spacing: 12) {
             HStack(spacing: 8) {
-                BrimGlyphMark(size: 16)
+                BrimGlyphMark(size: 15)
                 Text(title)
                     .font(.system(size: 13.5, weight: .semibold))
                     .foregroundStyle(.primary)
@@ -255,20 +254,10 @@ struct BrimWindowHeader<Center: View, Trailing: View>: View {
         }
         .frame(height: BrimGlass.windowHeaderHeight)
         .background {
-            ZStack {
-                Rectangle().fill(.ultraThinMaterial)
-                LinearGradient(
-                    colors: [
-                        colorScheme == .dark ? Color.white.opacity(0.05) : Color.white.opacity(0.55),
-                        Color.clear,
-                    ],
-                    startPoint: .top,
-                    endPoint: .bottom
-                )
-            }
-            .overlay {
-                WindowTitleDragArea().allowsHitTesting(true)
-            }
+            Color.clear
+                .overlay {
+                    WindowTitleDragArea().allowsHitTesting(true)
+                }
         }
         .overlay(alignment: .bottom) { BrimHairline() }
     }
@@ -299,23 +288,23 @@ extension BrimWindowHeader where Center == EmptyView, Trailing == EmptyView {
     }
 }
 
-// MARK: - Minimal Precision Brand Mark (80% Brim Ring)
+// MARK: - Minimal Monochrome Brand Mark
 
 struct BrimGlyphMark: View {
-    var size: CGFloat = 17
-    var accent: Color = Color(red: 0.16, green: 0.80, blue: 0.64)
+    var size: CGFloat = 16
+    var accent: Color = .primary
 
     var body: some View {
         ZStack {
             Circle()
-                .stroke(Color.primary.opacity(0.14), lineWidth: max(1.6, size * 0.13))
+                .stroke(Color.primary.opacity(0.18), lineWidth: max(1.5, size * 0.12))
             Circle()
                 .trim(from: 0, to: 0.80)
-                .stroke(accent, style: StrokeStyle(lineWidth: max(1.6, size * 0.13), lineCap: .round))
+                .stroke(accent.opacity(0.88), style: StrokeStyle(lineWidth: max(1.5, size * 0.12), lineCap: .round))
                 .rotationEffect(.degrees(-90))
             Image(systemName: "bolt.fill")
                 .font(.system(size: size * 0.44, weight: .bold))
-                .foregroundStyle(.primary.opacity(0.88))
+                .foregroundStyle(.primary.opacity(0.90))
         }
         .frame(width: size, height: size)
         .accessibilityHidden(true)
@@ -358,13 +347,6 @@ extension TelemetryState {
     func plainStatusExplanation(power: PowerTelemetry?, hasCalibration: Bool, strings: BrimL10n) -> String {
         let mode = displayStatusMode(battery: power?.battery, hasCalibration: hasCalibration)
         let adapterName = power?.adapter.ratedWatts.map { "\($0)W" } ?? strings.t("AC adapter", "电源适配器")
-        if let target = config?.chargeOnceTarget, (1..<100).contains(target),
-           mode == .charging || mode == .topUp {
-            return strings.t(
-                "Charging to \(target)% once. The \(upperLimit)% limit resumes afterward.",
-                "正在单次充电至 \(target)%，之后将恢复 \(upperLimit)% 的充电上限。"
-            )
-        }
         switch mode {
         case .holding:
             return strings.t(

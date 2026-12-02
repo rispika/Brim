@@ -75,7 +75,8 @@ struct EnergyConsumersSection: View {
                         .accessibilityLabel(strings.t("\(monitor.consumers.count) apps", "\(monitor.consumers.count) 个应用"))
                 }
             } action: {
-                withAnimation(.easeOut(duration: 0.16)) { panelState.isEnergyExpanded.toggle() }
+                // Synchronous toggle so NSPanel auto-height updates cleanly without clipping.
+                panelState.isEnergyExpanded.toggle()
             }
 
             if expanded {
@@ -96,7 +97,7 @@ struct EnergyConsumersSection: View {
                 }
             }
         }
-        .brimGlassCard(horizontalPadding: 13, verticalPadding: 10)
+        .brimGlassCard(horizontalPadding: 13, verticalPadding: 9)
     }
 
     private func emptyState(_ text: String) -> some View {
@@ -124,6 +125,8 @@ private struct EnergyConsumerRow: View {
         let runningApp = application
         let cpuPercent = consumer.cpuPercent.formatted(.number.precision(.fractionLength(1)))
         let quitHelp = strings.t("Quit \(consumer.name)", "退出 \(consumer.name)")
+        let barColor: Color = consumer.cpuPercent >= 40 ? Color.orange.opacity(0.85) : Color.primary.opacity(0.50)
+
         HStack(spacing: 8) {
             if let icon = runningApp?.icon {
                 Image(nsImage: icon).resizable().aspectRatio(contentMode: .fit)
@@ -145,9 +148,9 @@ private struct EnergyConsumerRow: View {
                 .monospacedDigit()
                 .foregroundStyle(.secondary)
             GeometryReader { geometry in
-                Capsule().fill(.primary.opacity(0.09))
+                Capsule().fill(.primary.opacity(0.10))
                     .overlay(alignment: .leading) {
-                        Capsule().fill(Color.orange.opacity(0.80))
+                        Capsule().fill(barColor)
                             .frame(width: max(4, geometry.size.width * min(1, consumer.energyScore / peak)))
                     }
             }

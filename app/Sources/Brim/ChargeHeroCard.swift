@@ -2,12 +2,14 @@ import BrimCore
 import SwiftUI
 
 struct ChargeHeroCard: View {
+    let actions: PopoverActions
     let state: TelemetryState
     let power: PowerTelemetry?
     let hasCalibration: Bool
     let preferences: AppPreferences
     let isPopoverOpen: Bool
     @State private var hardwareOverride: Bool?
+    @Environment(\.colorScheme) private var colorScheme
 
     private var battery: PowerTelemetry.Battery? { power?.battery }
     private var strings: BrimL10n { preferences.strings }
@@ -25,21 +27,37 @@ struct ChargeHeroCard: View {
         return systemCharge.map { "\($0)%" } ?? "—"
     }
 
+    private var statusTextColor: Color {
+        let mode = state.displayStatusMode(battery: battery, hasCalibration: hasCalibration)
+        switch mode {
+        case .heatProtection: return .red
+        case .discharging, .autoDischarging: return .orange
+        default: return .primary.opacity(0.88)
+        }
+    }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
+        VStack(alignment: .leading, spacing: 9) {
+            HStack(alignment: .center, spacing: 8) {
                 Button {
                     hardwareOverride = !hardwareVisible
                 } label: {
-                    HStack(alignment: .firstTextBaseline, spacing: 5) {
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
                         Text(chargeText)
-                            .font(.system(size: 40, weight: .semibold, design: .rounded))
-                            .tracking(-1.5)
+                            .font(.system(size: 38, weight: .semibold, design: .rounded))
+                            .tracking(-1.4)
                             .monospacedDigit()
+                            .foregroundStyle(.primary)
                         if rawCharge != nil {
                             Text(hardwareVisible ? strings.t("RAW", "硬件") : "macOS")
                                 .font(.system(size: 10, weight: .medium))
-                                .foregroundStyle(.tertiary)
+                                .foregroundStyle(.secondary)
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 2)
+                                .background(
+                                    colorScheme == .dark ? Color.white.opacity(0.08) : Color.black.opacity(0.06),
+                                    in: Capsule()
+                                )
                         }
                     }
                 }
@@ -60,60 +78,65 @@ struct ChargeHeroCard: View {
 
                 Spacer(minLength: 6)
 
-                // Single refined semantic status pill — no secondary badge spam.
-                HStack(spacing: 5) {
-                    Image(systemName: status.symbol)
-                        .font(.system(size: 10.5, weight: .semibold))
+                // Quiet Apple-style status indicator: single semantic dot + clean monochrome label.
+                HStack(spacing: 6) {
+                    Circle()
+                        .fill(status.color)
+                        .frame(width: 7, height: 7)
                     Text(status.title)
-                        .font(.system(size: 11.5, weight: .semibold))
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(statusTextColor)
                         .lineLimit(1)
                 }
-                .foregroundStyle(status.color)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 5)
-                .background(status.color.opacity(0.14), in: Capsule())
-                .overlay {
-                    Capsule()
-                        .strokeBorder(status.color.opacity(0.26), lineWidth: 0.6)
-                        .allowsHitTesting(false)
-                }
+                .accessibilityElement(children: .combine)
             }
 
-            chargeBar
+            // Plain-language status explanation + compact telemetry metadata.
+            VStack(alignment: .leading, spacing: 4) {
+                Text(state.plainStatusExplanation(power: power, hasCalibration: hasCalibration, strings: strings))
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(.secondary)
+                    .monospacedDigit()
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
 
-            // Plain-language AlDente-style status explanation.
-            Text(state.plainStatusExplanation(power: power, hasCalibration: hasCalibration, strings: strings))
-                .font(.system(size: 11.5))
-                .foregroundStyle(.secondary)
-                .monospacedDigit()
-                .lineLimit(2)
-                .fixedSize(horizontal: false, vertical: true)
-
-            // Clean typographic metadata strip — no nested pills.
-            if !metadataItems.isEmpty {
-                HStack(spacing: 0) {
-                    ForEach(Array(metadataItems.enumerated()), id: \.offset) { index, item in
-                        if index > 0 {
-                            Text("  ·  ")
-                                .foregroundStyle(.quaternary)
-                        }
-                        HStack(spacing: 3) {
-                            if let symbol = item.symbol {
-                                Image(systemName: symbol)
-                                    .font(.system(size: 9.5, weight: .medium))
+                if !metadataItems.isEmpty {
+                    HStack(spacing: 0) {
+                        ForEach(Array(metadataItems.enumerated()), id: \.offset) { index, item in
+                            if index > 0 {
+                                Text("  ·  ")
+                                    .foregroundStyle(.secondary.opacity(0.45))
                             }
-                            Text(item.text)
+                            HStack(spacing: 3) {
+                                if let symbol = item.symbol {
+                                    Image(systemName: symbol)
+                                        .font(.system(size: 9.5, weight: .medium))
+                                }
+                                Text(item.text)
+                            }
+                            .foregroundStyle(item.color)
                         }
-                        .foregroundStyle(item.color)
+                        Spacer(minLength: 0)
                     }
-                    Spacer(minLength: 0)
+                    .font(.system(size: 10.5, weight: .medium))
+                    .monospacedDigit()
+                    .lineLimit(1)
                 }
-                .font(.system(size: 10.5, weight: .medium))
-                .monospacedDigit()
-                .lineLimit(1)
             }
+
+            BrimHairline()
+                .padding(.vertical, 1)
+
+            // Unified Apple Control Center charge limit slider inside the primary glass module.
+            ChargeLimitSliderView(
+                actions: actions,
+                state: state,
+                battery: battery,
+                strings: strings,
+                embedded: true
+            )
         }
-        .brimGlassCard(elevated: true, tint: status.color)
+        .brimGlassCard(horizontalPadding: 14, verticalPadding: 12, elevated: true)
         .onChange(of: isPopoverOpen) { _, isOpen in
             if !isOpen { hardwareOverride = nil }
         }
@@ -143,7 +166,7 @@ struct ChargeHeroCard: View {
         items.append(MetadataItem(
             text: state.chargeControlMode.daemonLabel(strings: strings),
             symbol: nil,
-            color: .secondary.opacity(0.85)
+            color: .secondary
         ))
         return items
     }
@@ -160,43 +183,6 @@ struct ChargeHeroCard: View {
         }
         return strings.t("\(duration) left", "剩余 \(chineseDuration)")
     }
-
-    private var chargeBar: some View {
-        GeometryReader { geometry in
-            let width = geometry.size.width
-            let upper = width * Self.fraction(Double(state.upperLimit))
-            let lower = width * Self.fraction(Double(state.lowerLimit))
-            let charge = hardwareVisible ? rawCharge ?? 0 : Double(systemCharge ?? 0)
-            ZStack(alignment: .leading) {
-                Capsule().fill(.primary.opacity(0.10))
-                if lower < upper && state.chargeControlMode != .native {
-                    Rectangle().fill(Color.blue.opacity(0.24))
-                        .frame(width: upper - lower)
-                        .offset(x: lower)
-                }
-                Capsule()
-                    .fill(
-                        LinearGradient(
-                            colors: [status.color.opacity(0.85), status.color],
-                            startPoint: .leading,
-                            endPoint: .trailing
-                        )
-                    )
-                    .frame(width: max(0, width * Self.fraction(charge)))
-                if state.capabilities.chargingControl && state.upperLimit < 100 {
-                    Capsule()
-                        .fill(Color.primary.opacity(0.75))
-                        .frame(width: 2, height: 8)
-                        .offset(x: max(0, min(upper - 1, width - 2)))
-                }
-            }
-            .clipShape(Capsule())
-        }
-        .frame(height: 6)
-        .accessibilityHidden(true)
-    }
-
-    private static func fraction(_ value: Double) -> Double { min(max(value, 0), 100) / 100 }
 }
 
 extension TelemetryState {
@@ -208,13 +194,13 @@ extension TelemetryState {
         let mode = displayStatusMode(battery: battery, hasCalibration: hasCalibration)
         let title = strings.status.mode(mode)
         return switch mode {
-        case .charging: (title, "bolt.fill", Color(red: 0.20, green: 0.82, blue: 0.52))
-        case .holding: (title, "powerplug.fill", Color(red: 0.22, green: 0.78, blue: 0.80))
-        case .sailing: (title, "wind", Color(red: 0.30, green: 0.64, blue: 0.98))
-        case .topUp: (title, "arrow.up.circle.fill", Color(red: 0.22, green: 0.85, blue: 0.68))
+        case .charging: (title, "bolt.fill", .green)
+        case .holding: (title, "powerplug.fill", .green)
+        case .sailing: (title, "wind", .blue)
+        case .topUp: (title, "arrow.up.circle.fill", .green)
         case .autoDischarging, .discharging: (title, "arrow.down.circle.fill", .orange)
         case .heatProtection: (title, "thermometer.high", .red)
-        case .calibrating: (title, "gauge.with.dots.needle.67percent", .indigo)
+        case .calibrating: (title, "gauge.with.dots.needle.67percent", .blue)
         case .onBattery: (title, "battery.50percent", .secondary)
         case .disabled: (strings.t("Paused", "已暂停"), "pause.circle", .secondary)
         case .unknown:

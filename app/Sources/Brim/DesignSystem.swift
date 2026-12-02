@@ -2,11 +2,11 @@ import AppKit
 import BrimCore
 import SwiftUI
 
-// MARK: - Brim Apple macOS 26+/27 Clear Liquid Glass Design System
+// MARK: - Brim Apple macOS 26+/27 Frosted Liquid Glass Design System
 //
-// - macOS 26+/27: Native `NSGlassEffectView(style: .clear)`, SwiftUI `.glassEffect(.clear)`,
+// - macOS 26+/27: Native `NSGlassEffectView(style: .regular)`, SwiftUI `.glassEffect(.regular)`,
 //   `GlassEffectContainer`, `.buttonStyle(.glass)` / `.glassProminent`, and official segmented `Picker`
-//   for authentic Apple Liquid Glass clear optics and fluid water-droplet selection.
+//   for authentic Apple Liquid Glass frosted Gaussian blur and fluid water-droplet selection.
 // - macOS 14–15: Graceful native translucent & system control fallback with crisp specular hairlines.
 
 enum BrimGlass {
@@ -43,30 +43,9 @@ enum BrimGlass {
 
     static func neutralFill(for scheme: ColorScheme, elevated: Bool = false) -> Color {
         if scheme == .dark {
-            return Color(white: 0.16).opacity(elevated ? 0.40 : 0.28)
+            return Color.white.opacity(elevated ? 0.08 : 0.05)
         }
-        return Color.white.opacity(elevated ? 0.70 : 0.54)
-    }
-
-    /// Smoked graphite tint applied to `NSGlassEffectView(style: .clear)` so optical clarity stays
-    /// blur-free with restrained translucency and a lifted dark-gray tone instead of pitch black.
-    static var smokedWindowTint: NSColor {
-        NSColor(name: nil) { appearance in
-            let isDark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-            return isDark
-                ? NSColor(white: 0.14, alpha: 0.74)
-                : NSColor(white: 0.96, alpha: 0.66)
-        }
-    }
-
-    @available(macOS 26.0, *)
-    static func smokedClearGlass(
-        for scheme: ColorScheme,
-        tint: Color? = nil,
-        interactive: Bool = false
-    ) -> Glass {
-        let baseTint = tint ?? (scheme == .dark ? Color(white: 0.16).opacity(0.54) : Color.white.opacity(0.56))
-        return .clear.tint(baseTint).interactive(interactive)
+        return Color.white.opacity(elevated ? 0.58 : 0.42)
     }
 }
 
@@ -187,11 +166,8 @@ private struct BrimGlassPillButtonStyle: ButtonStyle {
             if #available(macOS 26.0, *) {
                 label
                     .glassEffect(
-                        BrimGlass.smokedClearGlass(
-                            for: colorScheme,
-                            tint: active ? tint.opacity(0.84) : nil,
-                            interactive: isEnabled
-                        ),
+                        active ? .regular.tint(tint.opacity(0.82)).interactive(isEnabled)
+                               : .regular.interactive(isEnabled),
                         in: .rect(cornerRadius: cornerRadius)
                     )
                     .scaleEffect(isEnabled && configuration.isPressed ? 0.97 : 1.0)

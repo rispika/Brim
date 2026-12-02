@@ -64,7 +64,7 @@ struct SettingsView<DiagnosticsContent: View>: View {
     private func sidebarContainer(strings: BrimL10n) -> some View {
         if #available(macOS 26.0, *) {
             sidebar(strings: strings, topClearance: 34)
-                .glassEffect(BrimGlass.smokedClearGlass(for: colorScheme), in: .rect(cornerRadius: 20))
+                .glassEffect(.regular, in: .rect(cornerRadius: 20))
                 .padding(10)
         } else {
             sidebar(strings: strings, topClearance: 44)
@@ -153,15 +153,8 @@ struct SettingsView<DiagnosticsContent: View>: View {
         let shape = RoundedRectangle(cornerRadius: 11, style: .continuous)
         if #available(macOS 26.0, *) {
             shape
-                .fill(Color.clear)
-                .glassEffect(
-                    BrimGlass.smokedClearGlass(
-                        for: colorScheme,
-                        tint: colorScheme == .dark ? Color.white.opacity(0.14) : Color.black.opacity(0.08),
-                        interactive: true
-                    ),
-                    in: .rect(cornerRadius: 11)
-                )
+                .fill(Color.primary.opacity(0.04))
+                .glassEffect(.regular.interactive(), in: .rect(cornerRadius: 11))
         } else {
             shape
                 .fill(colorScheme == .dark ? Color.white.opacity(0.11) : Color.black.opacity(0.07))

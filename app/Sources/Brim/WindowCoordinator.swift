@@ -150,8 +150,7 @@ final class WindowCoordinator: NSObject, NSWindowDelegate {
         if #available(macOS 26.0, *) {
             let container = NSView(frame: window.contentLayoutRect)
             let glass = NSGlassEffectView(frame: container.bounds)
-            glass.style = .clear
-            glass.tintColor = BrimGlass.smokedWindowTint
+            glass.style = .regular
             glass.translatesAutoresizingMaskIntoConstraints = false
             glass.contentView = hostingView
             container.addSubview(glass)
@@ -189,7 +188,7 @@ private struct BrimFloatingGlassCapsuleModifier: ViewModifier {
 
     func body(content: Content) -> some View {
         if #available(macOS 26.0, *) {
-            content.glassEffect(BrimGlass.smokedClearGlass(for: colorScheme), in: .capsule)
+            content.glassEffect(.regular, in: .capsule)
         } else {
             content
                 .background {
@@ -209,7 +208,7 @@ private struct BrimFloatingGlassCircleModifier: ViewModifier {
 
     func body(content: Content) -> some View {
         if #available(macOS 26.0, *) {
-            content.glassEffect(BrimGlass.smokedClearGlass(for: colorScheme), in: .circle)
+            content.glassEffect(.regular, in: .circle)
         } else {
             content
                 .background {

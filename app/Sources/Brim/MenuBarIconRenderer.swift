@@ -83,10 +83,10 @@ struct MenuBarRenderedContent {
             case regular, medium
         }
 
-        /// Status item metrics: 11 pt medium, matching the menu bar's own extras.
-        static let numeric = TitleStyle(size: 11, weight: .medium, monospacedDigits: true)
+        /// Status item metrics: 11.5 pt medium, crisp over transparent macOS 26 menu bars.
+        static let numeric = TitleStyle(size: 11.5, weight: .medium, monospacedDigits: true)
         /// Status words, which read better with proportional figures.
-        static let label = TitleStyle(size: 11, weight: .regular, monospacedDigits: false)
+        static let label = TitleStyle(size: 11.5, weight: .regular, monospacedDigits: false)
 
         var font: NSFont {
             let resolved: NSFont.Weight = weight == .medium ? .medium : .regular
@@ -257,11 +257,13 @@ enum MenuBarIconRenderer {
 
     private static func image(for plan: DrawingPlan) -> NSImage? {
         switch plan.style {
-        case .batteryOnly, .batteryAndPercent:
+        case .batteryOnly:
             return GlyphDrawing.batteryImage(plan)
+        case .batteryAndPercent:
+            return GlyphDrawing.batteryImage(plan, trailingGap: 2)
         case .percentOnly, .livePower:
             guard let symbol = plan.badgeSymbol else { return nil }
-            return GlyphDrawing.statusImage(symbol, height: 10, trailingGap: 2)
+            return GlyphDrawing.statusImage(symbol, height: 10.5, trailingGap: 2.5)
         case .ring:
             return GlyphDrawing.ringImage(plan, size: ringSize, lineWidth: ringLineWidth)
         }
@@ -325,19 +327,26 @@ enum MenuBarCanvas {
             // Filled badge glyphs must be fully opaque, otherwise they read as grey.
             context.setAlpha(1)
             context.setBlendMode(.normal)
-            fitted.image.draw(at: NSPoint(x: box.midX - fitted.ink.midX,
-                                         y: box.midY - fitted.ink.midY),
-                              from: .zero, operation: .sourceOver, fraction: 1)
+            fitted.image.draw(
+                at: NSPoint(
+                    x: snap(box.midX - fitted.ink.midX),
+                    y: snap(box.midY - fitted.ink.midY)
+                ),
+                from: .zero,
+                operation: .sourceOver,
+                fraction: 1
+            )
             context.restoreGState()
         }
     }
 
     /// Runs `body` on the current graphics context, reading the scale of the surface being drawn
-    /// into rather than the screen's, so off-screen and Retina surfaces are both pixel-exact.
+    /// into rather than the screen's, so off-screen, 2x, and 3x Retina surfaces are pixel-exact.
     static func draw(in rect: NSRect, _ body: (Surface) -> Void) {
         guard let graphics = NSGraphicsContext.current else { return }
         let context = graphics.cgContext
-        let scale = context.userSpaceToDeviceSpaceTransform.a
+        let t = context.userSpaceToDeviceSpaceTransform
+        let scale = hypot(t.a, t.b)
         graphics.shouldAntialias = true
         body(Surface(context: context, scale: scale > 0 ? scale : 2))
     }
@@ -457,16 +466,17 @@ enum GlyphDrawing {
     /// the taller box still sits well inside a 22 pt status item.
     static let ringSize: CGFloat = 16
 
-    /// macOS-style battery proportions, measured off `battery.0percent` at 26 pt and halved:
-    /// a 17 × 9.5 pt body, a 1 pt hairline outline, a 2 pt corner, and a 1.5 × 3.6 pt terminal
-    /// nub set 0.5 pt off the body.
-    static let body = CGSize(width: 17, height: 9)
-    static let bodyRadius: CGFloat = 1.9
-    static let nubGap: CGFloat = 0.5
+    /// macOS-style battery proportions refined for transparent macOS 26 menu bars:
+    /// an 18 × 10 pt body with a crisp 1.3 pt (device-pixel-snapped) outline, a 2.2 pt corner,
+    /// and a 1.5 × 4.0 pt terminal nub clearly separated from the body.
+    static let body = CGSize(width: 18, height: 10)
+    static let bodyRadius: CGFloat = 2.2
+    static let batteryStrokeWidth: CGFloat = 1.3
+    static let nubGap: CGFloat = 0.75
     static let nubWidth: CGFloat = 1.5
-    static let nubHeight: CGFloat = 3.6
-    static let badgeGap: CGFloat = 1
-    static let badgeBox = CGSize(width: 6, height: 7.2)
+    static let nubHeight: CGFloat = 4.0
+    static let badgeGap: CGFloat = 1.5
+    static let badgeBox = CGSize(width: 6.5, height: 8.0)
 
     /// Trailing edge of the battery outline, nub included.
     static var batteryWidth: CGFloat { body.width + nubGap + nubWidth }
@@ -478,16 +488,18 @@ enum GlyphDrawing {
     static func statusImage(_ symbol: String, height: CGFloat, trailingGap: CGFloat) -> NSImage? {
         guard let fitted = SymbolInk.fit(symbol, in: CGSize(width: height * 1.6, height: height),
                                          weight: .semibold) else { return nil }
-        let width = ceil(fitted.ink.width) + trailingGap
+        let width = ceil(fitted.ink.width + trailingGap)
         let image = NSImage(
             size: NSSize(width: width, height: GlyphDrawing.iconHeight), flipped: false
-        ) { _ in
-            fitted.image.draw(
-                at: NSPoint(x: (width - fitted.ink.width) / 2 - fitted.ink.minX,
-                            y: (GlyphDrawing.iconHeight - fitted.ink.height) / 2
-                                - fitted.ink.minY),
-                from: .zero, operation: .sourceOver, fraction: 1
-            )
+        ) { rect in
+            MenuBarCanvas.draw(in: rect) { canvas in
+                let x = canvas.snap((width - trailingGap - fitted.ink.width) / 2 - fitted.ink.minX)
+                let y = canvas.snap((GlyphDrawing.iconHeight - fitted.ink.height) / 2 - fitted.ink.minY)
+                fitted.image.draw(
+                    at: NSPoint(x: x, y: y),
+                    from: .zero, operation: .sourceOver, fraction: 1
+                )
+            }
             return true
         }
         image.isTemplate = true
@@ -496,10 +508,10 @@ enum GlyphDrawing {
 
     // MARK: Battery
 
-    static func batteryImage(_ plan: DrawingPlan) -> NSImage {
+    static func batteryImage(_ plan: DrawingPlan, trailingGap: CGFloat = 0) -> NSImage {
         let badgeWidth = plan.badgeSymbol == nil ? 0 : badgeGap + badgeBox.width
         let image = NSImage(
-            size: NSSize(width: ceil(batteryWidth + badgeWidth),
+            size: NSSize(width: ceil(batteryWidth + badgeWidth + trailingGap),
                          height: GlyphDrawing.iconHeight),
             flipped: false
         ) { rect in
@@ -515,13 +527,13 @@ enum GlyphDrawing {
     /// The charge-state glyph sits *outside* the body rather than being punched into it, which
     /// is a deliberate departure from `battery.100percent.bolt`.
     ///
-    /// A knockout was tried first. At 18 × 9 pt the hole needed to keep a bolt legible is about
+    /// A knockout was tried first. At 18 × 10 pt the hole needed to keep a bolt legible is about
     /// 8 × 8, and clearing that from the body removes roughly a third of a partly-filled bar, so
-    /// 80% starts to read as 55%. Worse, clearing with a `.clear` blend also eats the 1 pt
-    /// outline where the two overlap, which leaves the body looking broken rather than cut out.
+    /// 80% starts to read as 55%. Worse, clearing with a `.clear` blend also eats the outline
+    /// where the two overlap, which leaves the body looking broken rather than cut out.
     /// Keeping the badge adjacent keeps the bar an exact level indicator and the glyph whole.
     static func drawBattery(_ canvas: MenuBarCanvas.Surface, plan: DrawingPlan) {
-        let line = canvas.lineWidth(1)
+        let line = canvas.lineWidth(batteryStrokeWidth)
         let bodyRect = NSRect(
             x: canvas.snap(0),
             y: canvas.snap((GlyphDrawing.iconHeight - body.height) / 2),
@@ -534,13 +546,14 @@ enum GlyphDrawing {
         if plan.isChargeUnknown {
             // A dashed outline reads as "no reading", which an empty solid body would not: that
             // is exactly what a genuinely flat battery looks like.
-            let dash = canvas.lineWidth(1.4)
+            let dash = canvas.lineWidth(1.6)
             outline.setLineDash([dash, dash], count: 2, phase: 0)
             outline.lineCapStyle = .butt
         }
         canvas.stroke(outline, alpha: plan.dimming)
 
-        // Terminal nub: a filled half-capsule butted straight against the body, as macOS draws it.
+        // Terminal nub: a filled half-capsule set cleanly off the body so it stays sharp over
+        // transparent wallpapers.
         let nub = NSRect(
             x: canvas.snap(bodyRect.maxX + line / 2 + nubGap),
             y: canvas.snap(bodyRect.midY - nubHeight / 2),
@@ -594,13 +607,14 @@ enum GlyphDrawing {
     static func drawRing(
         _ canvas: MenuBarCanvas.Surface, plan: DrawingPlan, lineWidth: CGFloat, in rect: NSRect
     ) {
+        let stroke = canvas.lineWidth(lineWidth)
         let center = NSPoint(x: rect.midX, y: rect.midY)
-        let radius = (min(rect.width, rect.height) - lineWidth) / 2
+        let radius = (min(rect.width, rect.height) - stroke) / 2
 
         let track = NSBezierPath()
         track.appendArc(withCenter: center, radius: radius, startAngle: 0, endAngle: 360)
-        track.lineWidth = lineWidth
-        canvas.stroke(track, alpha: plan.dimming * 0.25)
+        track.lineWidth = stroke
+        canvas.stroke(track, alpha: plan.dimming * 0.34)
 
         if plan.showsFillPixels, plan.fillFraction > 0 {
             let arc = NSBezierPath()
@@ -608,19 +622,25 @@ enum GlyphDrawing {
             // fill clockwise from the top, the way every macOS progress ring fills.
             arc.appendArc(withCenter: center, radius: radius,
                           startAngle: 90 - 360 * plan.fillFraction, endAngle: 90)
-            arc.lineWidth = lineWidth
+            arc.lineWidth = stroke
             arc.lineCapStyle = .round
             canvas.stroke(arc, alpha: plan.dimming)
         }
 
         // The centre glyph is sized to clear the ring's inner edge with a visible margin, so it
         // never touches — let alone knocks a hole in — the arc at any charge level.
-        let clearance = (radius - lineWidth / 2) * 2 * 0.66
+        let clearance = (radius - stroke / 2) * 2 * 0.66
         switch plan.centerGlyph {
         case .none:
             break
         case .dot:
-            let dot = NSRect(x: center.x - 1.3, y: center.y - 1.3, width: 2.6, height: 2.6)
+            let dotSize = canvas.snap(2.8)
+            let dot = NSRect(
+                x: canvas.snap(center.x - dotSize / 2),
+                y: canvas.snap(center.y - dotSize / 2),
+                width: dotSize,
+                height: dotSize
+            )
             canvas.fill(NSBezierPath(ovalIn: dot), alpha: plan.dimming)
         case .symbol(let name):
             canvas.drawSymbol(name, fitted: CGSize(width: clearance, height: clearance),

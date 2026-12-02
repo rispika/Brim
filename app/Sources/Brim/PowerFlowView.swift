@@ -73,8 +73,9 @@ struct PowerFlowView: View {
                         paused: !panelState.isOpen || !hasAnyFlow || reduceMotion
                     )
                 ) { timeline in
-                    let phase = timeline.date.timeIntervalSinceReferenceDate
-                        .truncatingRemainder(dividingBy: 1) * 18
+                    let t = timeline.date.timeIntervalSinceReferenceDate
+                    let phase = t.truncatingRemainder(dividingBy: 1) * 18
+                    let pulse = 0.5 + 0.5 * sin(t * .pi * 1.4)
                     let neutralFlow: Color = colorScheme == .dark
                         ? Color.white.opacity(0.75)
                         : Color.black.opacity(0.62)
@@ -127,6 +128,24 @@ struct PowerFlowView: View {
                         context.stroke(acToBatt, with: .color(dormant), style: railStyle)
                         context.stroke(battToSys, with: .color(dormant), style: railStyle)
 
+                        // Luminous optical halo under active energy paths
+                        if hasAnyFlow && !reduceMotion {
+                            let haloStyle = StrokeStyle(
+                                lineWidth: 4.5 + 1.5 * pulse,
+                                lineCap: .round,
+                                lineJoin: .round
+                            )
+                            if acToSystemActive {
+                                context.stroke(acToSys, with: .color(neutralFlow.opacity(0.09 + 0.06 * pulse)), style: haloStyle)
+                            }
+                            if acToBatteryActive {
+                                context.stroke(acToBatt, with: .color(Color.green.opacity(0.15 + 0.09 * pulse)), style: haloStyle)
+                            }
+                            if batteryToSystemActive {
+                                context.stroke(battToSys, with: .color(Color.orange.opacity(0.15 + 0.09 * pulse)), style: haloStyle)
+                            }
+                        }
+
                         // Active animated flows
                         let flowStyle = StrokeStyle(
                             lineWidth: 1.8,
@@ -148,10 +167,30 @@ struct PowerFlowView: View {
                             drawLeftArrow(context, tipX: leftArrowTipX, y: bottomCircleY, color: .orange)
                         }
 
-                        // Central power bus junction dot
+                        // Central power bus junction dot with delicate luminous specular pulse
                         let junctionRect = CGRect(x: cx - 3, y: busY - 3, width: 6, height: 6)
                         let junctionColor: Color = acToBatteryActive ? .green : (acToSystemActive ? neutralFlow : dormant)
+                        if hasAnyFlow && !reduceMotion && (acToSystemActive || acToBatteryActive) {
+                            let haloRadius = 5.5 + 2.5 * pulse
+                            let haloRect = CGRect(
+                                x: cx - haloRadius,
+                                y: busY - haloRadius,
+                                width: haloRadius * 2,
+                                height: haloRadius * 2
+                            )
+                            context.fill(
+                                Path(ellipseIn: haloRect),
+                                with: .color(junctionColor.opacity(0.24 - 0.10 * pulse))
+                            )
+                        }
                         context.fill(Path(ellipseIn: junctionRect), with: .color(junctionColor))
+                        if hasAnyFlow && !reduceMotion && (acToSystemActive || acToBatteryActive) {
+                            let specularRect = CGRect(x: cx - 1.1, y: busY - 1.1, width: 2.2, height: 2.2)
+                            context.fill(
+                                Path(ellipseIn: specularRect),
+                                with: .color(Color.white.opacity(0.55 + 0.25 * pulse))
+                            )
+                        }
                     }
                 }
                 .accessibilityHidden(true)
@@ -216,7 +255,9 @@ struct PowerFlowView: View {
     }
 
     private var adapterNode: some View {
-        HStack(spacing: 7) {
+        let adapterText = watts(acPower)
+
+        return HStack(spacing: 7) {
             ZStack {
                 Circle()
                     .fill(colorScheme == .dark ? Color.white.opacity(acActive ? 0.14 : 0.06) : Color.black.opacity(acActive ? 0.07 : 0.03))
@@ -237,28 +278,21 @@ struct PowerFlowView: View {
                 }
             }
 
-            Text(watts(acPower))
+            Text(adapterText)
                 .font(.system(size: 12.5, weight: .semibold, design: .rounded))
                 .foregroundStyle(acActive ? .primary : .secondary)
                 .monospacedDigit()
+                .contentTransition(.numericText())
+                .animation(reduceMotion ? nil : .snappy(duration: 0.24), value: adapterText)
         }
         .padding(.leading, 4)
         .padding(.trailing, 10)
-        .padding(.vertical, 3)
-        .background {
-            Capsule()
-                .fill(colorScheme == .dark ? Color.white.opacity(acActive ? 0.09 : 0.04) : Color.black.opacity(acActive ? 0.05 : 0.025))
-                .overlay {
-                    Capsule().strokeBorder(
-                        colorScheme == .dark ? Color.white.opacity(acActive ? 0.22 : 0.10) : Color.black.opacity(acActive ? 0.12 : 0.06),
-                        lineWidth: 0.5
-                    )
-                }
-        }
-        .help(strings.t("Power Adapter: \(watts(acPower))", "电源适配器：\(watts(acPower))"))
+        .frame(height: 30)
+        .modifier(AdapterCapsuleGlassModifier(acActive: acActive, colorScheme: colorScheme))
+        .help(strings.t("Power Adapter: \(adapterText)", "电源适配器：\(adapterText)"))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(strings.t("Power Adapter", "电源适配器"))
-        .accessibilityValue(watts(acPower))
+        .accessibilityValue(adapterText)
     }
 
     private func bottomNode(
@@ -290,14 +324,27 @@ struct PowerFlowView: View {
         }
 
         return VStack(spacing: 2) {
-            ZStack {
-                Circle().fill(circleFill)
-                Circle().strokeBorder(strokeColor, lineWidth: 0.5)
-                Image(systemName: symbol)
-                    .font(.system(size: 13.5, weight: .medium))
-                    .foregroundStyle(iconColor)
+            Group {
+                if #available(macOS 26.0, *) {
+                    Image(systemName: symbol)
+                        .font(.system(size: 13.5, weight: .medium))
+                        .foregroundStyle(iconColor)
+                        .frame(width: diameter, height: diameter)
+                        .glassEffect(
+                            tint.map { Glass.regular.tint($0.opacity(0.28)) } ?? .regular,
+                            in: .circle
+                        )
+                } else {
+                    ZStack {
+                        Circle().fill(circleFill)
+                        Circle().strokeBorder(strokeColor, lineWidth: 0.5)
+                        Image(systemName: symbol)
+                            .font(.system(size: 13.5, weight: .medium))
+                            .foregroundStyle(iconColor)
+                    }
+                    .frame(width: diameter, height: diameter)
+                }
             }
-            .frame(width: diameter, height: diameter)
 
             Text(title)
                 .font(.system(size: 10, weight: .medium))
@@ -305,6 +352,8 @@ struct PowerFlowView: View {
             Text(watts)
                 .font(.system(size: 12.5, weight: .semibold, design: .rounded))
                 .foregroundStyle(tint ?? (active ? .primary : .secondary))
+                .contentTransition(.numericText())
+                .animation(reduceMotion ? nil : .snappy(duration: 0.24), value: watts)
         }
         .monospacedDigit()
         .accessibilityElement(children: .combine)
@@ -351,6 +400,30 @@ struct PowerFlowView: View {
             p.addLine(to: CGPoint(x: tipX + 4.2, y: y + 3.2))
         }
         context.stroke(arrow, with: .color(color), style: StrokeStyle(lineWidth: 1.4, lineCap: .round, lineJoin: .round))
+    }
+}
+
+private struct AdapterCapsuleGlassModifier: ViewModifier {
+    let acActive: Bool
+    let colorScheme: ColorScheme
+
+    func body(content: Content) -> some View {
+        if #available(macOS 26.0, *) {
+            content
+                .glassEffect(.regular, in: .capsule)
+        } else {
+            content
+                .background {
+                    Capsule()
+                        .fill(colorScheme == .dark ? Color.white.opacity(acActive ? 0.09 : 0.04) : Color.black.opacity(acActive ? 0.05 : 0.025))
+                        .overlay {
+                            Capsule().strokeBorder(
+                                colorScheme == .dark ? Color.white.opacity(acActive ? 0.22 : 0.10) : Color.black.opacity(acActive ? 0.12 : 0.06),
+                                lineWidth: 0.5
+                            )
+                        }
+                }
+        }
     }
 }
 

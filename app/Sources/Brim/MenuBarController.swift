@@ -28,6 +28,7 @@ final class MenuBarController: NSObject, NSWindowDelegate {
     private static let panelWidth: CGFloat = BrimGlass.panelWidth
     private static let minimumHeight: CGFloat = 220
     private var contentHeight: CGFloat = 440
+    private var resizeScheduled = false
     private let actions: PopoverActions
     private let panel = BrimPanel(
         contentRect: NSRect(x: 0, y: 0, width: panelWidth, height: minimumHeight),
@@ -84,12 +85,21 @@ final class MenuBarController: NSObject, NSWindowDelegate {
         hosting.translatesAutoresizingMaskIntoConstraints = false
 
         if #available(macOS 26.0, *) {
-            // Native Apple Liquid Glass container on macOS 26+/27.
-            let glass = NSGlassEffectView(frame: panel.contentLayoutRect)
+            // Native Apple Liquid Glass hosted inside a plain container so window resizes never double-apply deltas.
+            let container = NSView(frame: panel.contentLayoutRect)
+            let glass = NSGlassEffectView(frame: container.bounds)
             glass.style = .regular
             glass.cornerRadius = BrimGlass.panelCornerRadius
+            glass.translatesAutoresizingMaskIntoConstraints = false
             glass.contentView = hosting
-            panel.contentView = glass
+            container.addSubview(glass)
+            NSLayoutConstraint.activate([
+                glass.topAnchor.constraint(equalTo: container.topAnchor),
+                glass.bottomAnchor.constraint(equalTo: container.bottomAnchor),
+                glass.leadingAnchor.constraint(equalTo: container.leadingAnchor),
+                glass.trailingAnchor.constraint(equalTo: container.trailingAnchor),
+            ])
+            panel.contentView = container
         } else {
             let background = PanelBackground(frame: panel.contentLayoutRect)
             background.material = .hudWindow
@@ -190,8 +200,17 @@ final class MenuBarController: NSObject, NSWindowDelegate {
         let rounded = ceil(height)
         guard abs(rounded - contentHeight) >= 1 else { return }
         contentHeight = rounded
-        guard panelState.isOpen else { return }
-        resizePanel(anchorToStatusItem: !panelState.isPinned, animated: false)
+        guard panelState.isOpen, !resizeScheduled else { return }
+        resizeScheduled = true
+        // Defer out of SwiftUI's synchronous onGeometryChange layout pass to prevent AppKit double-delta frame shifts.
+        DispatchQueue.main.async { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.resizeScheduled = false
+                guard self.panelState.isOpen else { return }
+                self.resizePanel(anchorToStatusItem: !self.panelState.isPinned, animated: false)
+            }
+        }
     }
 
     private func resizePanel(anchorToStatusItem: Bool, animated: Bool) {
@@ -242,6 +261,9 @@ final class MenuBarController: NSObject, NSWindowDelegate {
             }
         } else {
             panel.setFrame(frame, display: panelState.isOpen)
+            if let contentView = panel.contentView, contentView.frame.size != frame.size {
+                contentView.frame = NSRect(origin: .zero, size: frame.size)
+            }
         }
     }
 

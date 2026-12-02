@@ -39,6 +39,7 @@ struct PopoverRootView: View {
                             actionFeedback
                         }
                     }
+                    .id("popover-top")
                     .padding(.horizontal, 12)
                     .padding(.top, 8)
                     .padding(.bottom, 12)
@@ -51,6 +52,9 @@ struct PopoverRootView: View {
                 .scrollIndicators(panelState.needsScroll ? .automatic : .hidden)
                 .scrollBounceBehavior(.basedOnSize)
                 .defaultScrollAnchor(.top)
+                .onChange(of: preferences.compactPopoverMode) {
+                    scroll.scrollTo("popover-top", anchor: .top)
+                }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)

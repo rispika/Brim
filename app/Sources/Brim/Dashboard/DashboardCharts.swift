@@ -466,7 +466,6 @@ private struct DashboardHistoryChart<Readings: View, Marks: ChartContent>: View 
 
                 if !isLoading && samples.count == 1 {
                     VStack {
-                        Spacer()
                         Text(range == .live
                             ? strings.t("Collecting every 2s…", "每 2 秒自动采集…")
                             : strings.t("Collecting history every minute…", "每分钟记录一次，曲线将随数据累积展开"))
@@ -475,8 +474,9 @@ private struct DashboardHistoryChart<Readings: View, Marks: ChartContent>: View 
                             .padding(.horizontal, 8)
                             .padding(.vertical, 2)
                             .background(Color.primary.opacity(0.06), in: Capsule())
+                        Spacer()
                     }
-                    .padding(.bottom, 6)
+                    .padding(.top, 4)
                     .allowsHitTesting(false)
                 }
             }

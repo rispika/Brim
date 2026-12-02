@@ -278,8 +278,11 @@ private struct QuickActionTile<MenuContent: View>: View {
             if #available(macOS 26.0, *) {
                 tile
                     .glassEffect(
-                        active ? .regular.tint(tint.opacity(0.84)).interactive(!disabled)
-                               : .regular.interactive(!disabled),
+                        BrimGlass.smokedClearGlass(
+                            for: colorScheme,
+                            tint: active ? tint.opacity(0.84) : nil,
+                            interactive: !disabled
+                        ),
                         in: .rect(cornerRadius: cornerRadius)
                     )
             } else {

@@ -43,9 +43,30 @@ enum BrimGlass {
 
     static func neutralFill(for scheme: ColorScheme, elevated: Bool = false) -> Color {
         if scheme == .dark {
-            return Color.white.opacity(elevated ? 0.08 : 0.05)
+            return Color.black.opacity(elevated ? 0.34 : 0.24)
         }
-        return Color.white.opacity(elevated ? 0.58 : 0.42)
+        return Color.white.opacity(elevated ? 0.66 : 0.50)
+    }
+
+    /// Deep smoked tint applied to `NSGlassEffectView(style: .clear)` so optical clarity stays blur-free
+    /// while text remains crisp over any desktop wallpaper.
+    static var smokedWindowTint: NSColor {
+        NSColor(name: nil) { appearance in
+            let isDark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+            return isDark
+                ? NSColor(white: 0.04, alpha: 0.62)
+                : NSColor(white: 0.96, alpha: 0.56)
+        }
+    }
+
+    @available(macOS 26.0, *)
+    static func smokedClearGlass(
+        for scheme: ColorScheme,
+        tint: Color? = nil,
+        interactive: Bool = false
+    ) -> Glass {
+        let baseTint = tint ?? (scheme == .dark ? Color.black.opacity(0.42) : Color.white.opacity(0.48))
+        return .clear.tint(baseTint).interactive(interactive)
     }
 }
 
@@ -166,8 +187,11 @@ private struct BrimGlassPillButtonStyle: ButtonStyle {
             if #available(macOS 26.0, *) {
                 label
                     .glassEffect(
-                        active ? .regular.tint(tint.opacity(0.82)).interactive(isEnabled)
-                               : .regular.interactive(isEnabled),
+                        BrimGlass.smokedClearGlass(
+                            for: colorScheme,
+                            tint: active ? tint.opacity(0.84) : nil,
+                            interactive: isEnabled
+                        ),
                         in: .rect(cornerRadius: cornerRadius)
                     )
                     .scaleEffect(isEnabled && configuration.isPressed ? 0.97 : 1.0)

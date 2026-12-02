@@ -85,10 +85,11 @@ final class MenuBarController: NSObject, NSWindowDelegate {
         hosting.translatesAutoresizingMaskIntoConstraints = false
 
         if #available(macOS 26.0, *) {
-            // Native Apple frosted Liquid Glass (.regular) for crisp legibility over busy desktops.
+            // Smoked `.clear` Liquid Glass: crisp blur-free optics with darkened tint for high contrast.
             let container = NSView(frame: panel.contentLayoutRect)
             let glass = NSGlassEffectView(frame: container.bounds)
-            glass.style = .regular
+            glass.style = .clear
+            glass.tintColor = BrimGlass.smokedWindowTint
             glass.cornerRadius = BrimGlass.panelCornerRadius
             glass.translatesAutoresizingMaskIntoConstraints = false
             glass.contentView = hosting

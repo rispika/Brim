@@ -331,7 +331,10 @@ struct PowerFlowView: View {
                         .foregroundStyle(iconColor)
                         .frame(width: diameter, height: diameter)
                         .glassEffect(
-                            tint.map { Glass.regular.tint($0.opacity(0.28)) } ?? .regular,
+                            BrimGlass.smokedClearGlass(
+                                for: colorScheme,
+                                tint: tint.map { $0.opacity(0.32) }
+                            ),
                             in: .circle
                         )
                 } else {
@@ -410,7 +413,7 @@ private struct AdapterCapsuleGlassModifier: ViewModifier {
     func body(content: Content) -> some View {
         if #available(macOS 26.0, *) {
             content
-                .glassEffect(.regular, in: .capsule)
+                .glassEffect(BrimGlass.smokedClearGlass(for: colorScheme), in: .capsule)
         } else {
             content
                 .background {

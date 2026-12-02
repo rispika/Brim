@@ -121,63 +121,48 @@ struct DashboardView: View {
     }
 
     private func floatingToolbar(isConnected: Bool, isLoading: Bool) -> some View {
-        HStack(spacing: 12) {
-            HStack(spacing: 7) {
-                BrimGlyphMark(size: 14)
-                Text(strings.t("Battery Analytics", "电池分析"))
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(.primary)
-                    .lineLimit(1)
-                if let subtitle = headerSubtitle, !subtitle.isEmpty {
-                    Text("·")
-                        .font(.system(size: 11.5, weight: .medium))
-                        .foregroundStyle(.tertiary)
-                        .accessibilityHidden(true)
-                    Text(subtitle)
-                        .font(.system(size: 11.5, weight: .medium))
-                        .foregroundStyle(.secondary)
-                        .monospacedDigit()
+        ZStack {
+            HStack(spacing: 12) {
+                HStack(spacing: 7) {
+                    BrimGlyphMark(size: 14)
+                    Text(strings.t("Battery Analytics", "电池分析"))
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(.primary)
                         .lineLimit(1)
-                        .brimNumericTransition(subtitle, reduceMotion: reduceMotion)
+                    if let subtitle = headerSubtitle, !subtitle.isEmpty {
+                        Text("·")
+                            .font(.system(size: 11.5, weight: .medium))
+                            .foregroundStyle(.tertiary)
+                            .accessibilityHidden(true)
+                        Text(subtitle)
+                            .font(.system(size: 11.5, weight: .medium))
+                            .foregroundStyle(.secondary)
+                            .monospacedDigit()
+                            .lineLimit(1)
+                            .brimNumericTransition(subtitle, reduceMotion: reduceMotion)
+                    }
                 }
-            }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 6)
-            .brimFloatingGlassCapsule()
-            .padding(.leading, BrimGlass.trafficLightInset)
-
-            Spacer(minLength: 8)
-
-            rangePicker
-                .padding(.horizontal, 4)
-                .padding(.vertical, 3)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 6)
                 .brimFloatingGlassCapsule()
+                .padding(.leading, BrimGlass.trafficLightInset)
 
-            Spacer(minLength: 8)
+                Spacer(minLength: 12)
 
-            BrimGlassGroup(spacing: 6) {
-                HStack(spacing: 6) {
-                    if isLoading {
-                        ProgressView()
-                            .controlSize(.small)
-                            .scaleEffect(0.75)
-                            .frame(width: 28, height: 28)
-                            .brimFloatingGlassCircle()
-                            .accessibilityLabel(strings.dashboard.loading)
-                            .transition(reduceMotion ? .opacity : .scale(scale: 0.85).combined(with: .opacity))
-                    }
-                    BrimChromeIconButton(
-                        symbol: "arrow.clockwise",
-                        help: strings.t("Refresh", "刷新"),
-                        size: 28
-                    ) {
-                        if isConnected && !isLoading { refreshCount += 1 }
-                    }
-                    .disabled(!isConnected || isLoading)
+                // No transient toolbar ProgressView — prevents horizontal jitter when switching ranges.
+                BrimChromeIconButton(
+                    symbol: "arrow.clockwise",
+                    help: strings.t("Refresh", "刷新"),
+                    size: 28
+                ) {
+                    if isConnected && !isLoading { refreshCount += 1 }
                 }
+                .disabled(!isConnected || isLoading)
+                .padding(.trailing, 16)
             }
-            .animation(reduceMotion ? nil : .snappy(duration: 0.24), value: isLoading)
-            .padding(.trailing, 16)
+
+            // Locked to horizontal center without extra capsule wrapper (single crisp native segmented rim).
+            rangePicker
         }
         .frame(height: 52)
         .background {

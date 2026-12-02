@@ -8,6 +8,7 @@ struct ChargeLimitSliderView: View {
     let battery: PowerTelemetry.Battery?
     let strings: BrimL10n
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var dragDraft: Double?
 
     private var store: BrimStore { actions.store }
@@ -76,6 +77,8 @@ struct ChargeLimitSliderView: View {
                     .font(.system(size: 13.5, weight: .semibold, design: .rounded))
                     .foregroundStyle(canAdjust ? .primary : .secondary)
                     .monospacedDigit()
+                    .contentTransition(.numericText())
+                    .animation(reduceMotion ? nil : BrimMotion.numeric, value: displayedLimit)
                     .fixedSize()
                     .frame(minWidth: 36, alignment: .trailing)
                     .accessibilityHidden(true)

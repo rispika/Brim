@@ -11,8 +11,8 @@ import SwiftUI
 
 enum BrimGlass {
     static let panelWidth: CGFloat = 348
-    static let panelCornerRadius: CGFloat = 24
-    static let cardCornerRadius: CGFloat = 16
+    static let panelCornerRadius: CGFloat = 26
+    static let cardCornerRadius: CGFloat = 18
     static let controlCornerRadius: CGFloat = 12
     static let windowHeaderHeight: CGFloat = 48
     /// Left clearance on full-size-content macOS windows for close/min/zoom traffic lights.
@@ -47,6 +47,12 @@ enum BrimGlass {
         }
         return Color.white.opacity(elevated ? 0.58 : 0.42)
     }
+}
+
+enum BrimMotion {
+    static let morph: Animation = .spring(response: 0.34, dampingFraction: 0.82, blendDuration: 0.10)
+    static let tactile: Animation = .spring(response: 0.22, dampingFraction: 0.74)
+    static let numeric: Animation = .snappy(duration: 0.24)
 }
 
 // MARK: - Cross-Version Liquid Glass Container
@@ -129,6 +135,7 @@ private struct BrimGlassPillButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.controlSize) private var controlSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var hovered = false
 
     private var horizontalPadding: CGFloat {
@@ -148,35 +155,51 @@ private struct BrimGlassPillButtonStyle: ButtonStyle {
     }
 
     func makeBody(configuration: Configuration) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
-        configuration.label
+        let cornerRadius: CGFloat = 10
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        let label = configuration.label
             .foregroundStyle(active ? Color.white : .primary)
             .padding(.horizontal, horizontalPadding)
             .padding(.vertical, verticalPadding)
-            .background {
-                ZStack {
-                    if active {
-                        shape.fill(tint.opacity(0.88))
-                    } else {
-                        shape.fill(BrimGlass.neutralFill(for: colorScheme, elevated: true))
+
+        Group {
+            if #available(macOS 26.0, *) {
+                label
+                    .glassEffect(
+                        active ? .regular.tint(tint.opacity(0.82)).interactive(isEnabled)
+                               : .regular.interactive(isEnabled),
+                        in: .rect(cornerRadius: cornerRadius)
+                    )
+                    .scaleEffect(isEnabled && configuration.isPressed ? 0.97 : 1.0)
+                    .animation(reduceMotion ? nil : BrimMotion.tactile, value: configuration.isPressed)
+            } else {
+                label
+                    .background {
+                        ZStack {
+                            if active {
+                                shape.fill(tint.opacity(0.88))
+                            } else {
+                                shape.fill(BrimGlass.neutralFill(for: colorScheme, elevated: true))
+                            }
+                            if isEnabled && (configuration.isPressed || hovered) {
+                                shape.fill(Color.primary.opacity(configuration.isPressed ? 0.12 : 0.06))
+                            }
+                        }
                     }
-                    if isEnabled && (configuration.isPressed || hovered) {
-                        shape.fill(Color.primary.opacity(configuration.isPressed ? 0.12 : 0.06))
+                    .overlay {
+                        if active {
+                            shape.strokeBorder(Color.white.opacity(0.18), lineWidth: 0.5)
+                                .allowsHitTesting(false)
+                        } else {
+                            shape.strokeBorder(BrimGlass.specularRim(for: colorScheme), lineWidth: 0.5)
+                                .allowsHitTesting(false)
+                        }
                     }
-                }
+                    .onHover { hovered = $0 }
             }
-            .overlay {
-                if active {
-                    shape.strokeBorder(Color.white.opacity(0.18), lineWidth: 0.5)
-                        .allowsHitTesting(false)
-                } else {
-                    shape.strokeBorder(BrimGlass.specularRim(for: colorScheme), lineWidth: 0.5)
-                        .allowsHitTesting(false)
-                }
-            }
-            .contentShape(shape)
-            .opacity(isEnabled ? 1 : 0.42)
-            .onHover { hovered = $0 }
+        }
+        .contentShape(shape)
+        .opacity(isEnabled ? 1 : 0.42)
     }
 }
 

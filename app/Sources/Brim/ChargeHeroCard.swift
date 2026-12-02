@@ -10,6 +10,7 @@ struct ChargeHeroCard: View {
     let isPopoverOpen: Bool
     @State private var hardwareOverride: Bool?
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var battery: PowerTelemetry.Battery? { power?.battery }
     private var strings: BrimL10n { preferences.strings }
@@ -130,6 +131,8 @@ struct ChargeHeroCard: View {
                     .font(.system(size: 28, weight: .semibold, design: .rounded))
                     .monospacedDigit()
                     .foregroundStyle(.primary)
+                    .contentTransition(.numericText())
+                    .animation(reduceMotion ? nil : BrimMotion.numeric, value: chargeText)
                 if rawCharge != nil {
                     Text(hardwareVisible ? strings.t("RAW", "硬件") : "macOS")
                         .font(.system(size: 9.5, weight: .medium))

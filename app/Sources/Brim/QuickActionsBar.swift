@@ -26,71 +26,73 @@ struct QuickActionsBar: View {
     }
 
     private var buttons: some View {
-        HStack(spacing: 7) {
-            QuickActionTile(
-                title: actions.isToppingUpToFull ? strings.actions.stopTopUp : strings.t("Top Up", "充满"),
-                symbol: actions.isToppingUpToFull ? "arrow.up.circle.fill" : "arrow.up.circle",
-                active: actions.isToppingUpToFull,
-                tint: .green,
-                disabled: !actions.canToggleTopUp,
-                help: topUpHelp,
-                primaryAction: actions.toggleTopUp
-            ) {
-                Button(strings.t("Charge to 100% Once", "单次充满至 100%")) {
-                    actions.toggleTopUp()
-                }
-                .monospacedDigit()
-                .disabled(!actions.canStartTopUp)
+        BrimGlassGroup(spacing: 7) {
+            HStack(spacing: 7) {
+                QuickActionTile(
+                    title: actions.isToppingUpToFull ? strings.actions.stopTopUp : strings.t("Top Up", "充满"),
+                    symbol: actions.isToppingUpToFull ? "arrow.up.circle.fill" : "arrow.up.circle",
+                    active: actions.isToppingUpToFull,
+                    tint: .green,
+                    disabled: !actions.canToggleTopUp,
+                    help: topUpHelp,
+                    primaryAction: actions.toggleTopUp
+                ) {
+                    Button(strings.t("Charge to 100% Once", "单次充满至 100%")) {
+                        actions.toggleTopUp()
+                    }
+                    .monospacedDigit()
+                    .disabled(!actions.canStartTopUp)
 
-                if state.chargeControlMode != .native {
-                    let targets = [85, 90, 95].filter { $0 > state.upperLimit }
-                    if !targets.isEmpty {
-                        Divider()
-                        ForEach(targets, id: \.self) { target in
-                            Button(strings.t("Charge to \(target)% Once", "单次充电至 \(target)%")) {
-                                actions.chargeOnce(to: target, strings: strings)
+                    if state.chargeControlMode != .native {
+                        let targets = [85, 90, 95].filter { $0 > state.upperLimit }
+                        if !targets.isEmpty {
+                            Divider()
+                            ForEach(targets, id: \.self) { target in
+                                Button(strings.t("Charge to \(target)% Once", "单次充电至 \(target)%")) {
+                                    actions.chargeOnce(to: target, strings: strings)
+                                }
+                                .monospacedDigit()
+                                .disabled(!actions.canStartTopUp || target <= currentCharge)
                             }
-                            .monospacedDigit()
-                            .disabled(!actions.canStartTopUp || target <= currentCharge)
                         }
                     }
                 }
-            }
 
-            QuickActionTile(
-                title: strings.actions.discharge,
-                symbol: discharging ? "arrow.down.circle.fill" : "arrow.down.circle",
-                active: discharging,
-                tint: .orange,
-                disabled: !actions.canToggleDischarge,
-                help: dischargeHelp,
-                primaryAction: actions.toggleDischarge
-            )
+                QuickActionTile(
+                    title: strings.actions.discharge,
+                    symbol: discharging ? "arrow.down.circle.fill" : "arrow.down.circle",
+                    active: discharging,
+                    tint: .orange,
+                    disabled: !actions.canToggleDischarge,
+                    help: dischargeHelp,
+                    primaryAction: actions.toggleDischarge
+                )
 
-            QuickActionTile(
-                title: calibrationTitle,
-                symbol: actions.hasCalibration || state.capabilities.calibration ? "gauge.with.dots.needle.67percent" : "pause.circle",
-                active: actions.hasCalibration || paused,
-                tint: .blue,
-                disabled: !actions.hasCalibration && (state.capabilities.calibration
-                    ? actions.isBusy || store.pendingLimit != nil || paused
-                    : !canPause || paused),
-                help: calibrationHelp,
-                primaryAction: calibrateOrPause
-            ) {
-                if state.capabilities.calibration {
-                    Button(actions.hasCalibration ? strings.t("Show Calibration", "查看校准进度") : strings.t("Start Calibration", "开始电池校准")) {
-                        calibrateOrPause()
+                QuickActionTile(
+                    title: calibrationTitle,
+                    symbol: actions.hasCalibration || state.capabilities.calibration ? "gauge.with.dots.needle.67percent" : "pause.circle",
+                    active: actions.hasCalibration || paused,
+                    tint: .blue,
+                    disabled: !actions.hasCalibration && (state.capabilities.calibration
+                        ? actions.isBusy || store.pendingLimit != nil || paused
+                        : !canPause || paused),
+                    help: calibrationHelp,
+                    primaryAction: calibrateOrPause
+                ) {
+                    if state.capabilities.calibration {
+                        Button(actions.hasCalibration ? strings.t("Show Calibration", "查看校准进度") : strings.t("Start Calibration", "开始电池校准")) {
+                            calibrateOrPause()
+                        }
+                        .disabled(!actions.hasCalibration && (actions.isBusy || store.pendingLimit != nil || paused))
+                        Divider()
                     }
-                    .disabled(!actions.hasCalibration && (actions.isBusy || store.pendingLimit != nil || paused))
-                    Divider()
-                }
-                ForEach([1, 2, 4], id: \.self) { hours in
-                    Button(strings.t("Pause Limit \(hours)h", "暂停限充 \(hours) 小时")) {
-                        pause(hours: hours)
+                    ForEach([1, 2, 4], id: \.self) { hours in
+                        Button(strings.t("Pause Limit \(hours)h", "暂停限充 \(hours) 小时")) {
+                            pause(hours: hours)
+                        }
+                        .monospacedDigit()
+                        .disabled(!canPause)
                     }
-                    .monospacedDigit()
-                    .disabled(!canPause)
                 }
             }
         }
@@ -227,8 +229,9 @@ private struct QuickActionTile<MenuContent: View>: View {
     }
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
-        HStack(spacing: 0) {
+        let cornerRadius: CGFloat = 11
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        let tile = HStack(spacing: 0) {
             Button(action: primaryAction) {
                 HStack(spacing: 4) {
                     Image(systemName: symbol)
@@ -270,26 +273,40 @@ private struct QuickActionTile<MenuContent: View>: View {
         .foregroundStyle(active ? Color.white : .primary)
         .frame(maxWidth: .infinity)
         .frame(height: 30)
-        .background {
-            ZStack {
-                if active {
-                    shape.fill(tint.opacity(0.88))
-                } else {
-                    shape.fill(BrimGlass.neutralFill(for: colorScheme, elevated: true))
-                }
-                if !disabled && hovered {
-                    shape.fill(Color.primary.opacity(0.06))
-                }
+
+        Group {
+            if #available(macOS 26.0, *) {
+                tile
+                    .glassEffect(
+                        active ? .regular.tint(tint.opacity(0.84)).interactive(!disabled)
+                               : .regular.interactive(!disabled),
+                        in: .rect(cornerRadius: cornerRadius)
+                    )
+            } else {
+                tile
+                    .background {
+                        ZStack {
+                            if active {
+                                shape.fill(tint.opacity(0.88))
+                            } else {
+                                shape.fill(BrimGlass.neutralFill(for: colorScheme, elevated: true))
+                            }
+                            if !disabled && hovered {
+                                shape.fill(Color.primary.opacity(0.06))
+                            }
+                        }
+                    }
+                    .overlay {
+                        if !active {
+                            shape.strokeBorder(BrimGlass.specularRim(for: colorScheme), lineWidth: 0.5)
+                                .allowsHitTesting(false)
+                        }
+                    }
+                    .onHover { hovered = $0 }
             }
         }
-        .overlay {
-            if !active {
-                shape.strokeBorder(BrimGlass.specularRim(for: colorScheme), lineWidth: 0.5)
-                    .allowsHitTesting(false)
-            }
-        }
+        .contentShape(shape)
         .opacity(disabled ? 0.42 : 1)
-        .onHover { hovered = $0 }
         .help(help)
         .accessibilityAddTraits(active ? .isSelected : [])
     }
@@ -349,8 +366,8 @@ struct ProtectionQuickStrip: View {
     var body: some View {
         let items = availableItems
         if !items.isEmpty {
-            BrimGlassGroup(spacing: 4) {
-                HStack(spacing: 4) {
+            BrimGlassGroup(spacing: 5) {
+                HStack(spacing: 5) {
                     ForEach(items) { item in
                         Button(action: item.action) {
                             HStack(spacing: 3) {

@@ -13,6 +13,7 @@ struct PopoverRootView: View {
     let onOpenOnboarding: () -> Void
     let contentHeightChanged: (CGFloat) -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Namespace private var headerGlassNS
     @State private var isCalibrationExpanded = true
 
     private var store: BrimStore { actions.store }
@@ -53,6 +54,7 @@ struct PopoverRootView: View {
                 .scrollDisabled(!panelState.needsScroll)
                 .scrollBounceBehavior(.basedOnSize)
                 .defaultScrollAnchor(.top)
+                .brimTopScrollEdgeSoft()
                 .onChange(of: preferences.compactPopoverMode) {
                     if panelState.needsScroll {
                         scroll.scrollTo("popover-top", anchor: .top)
@@ -98,28 +100,36 @@ struct PopoverRootView: View {
                     ) {
                         preferences.compactPopoverMode.toggle()
                     }
+                    .brimGlassID("compact", in: headerGlassNS)
                     BrimChromeIconButton(
                         symbol: "chart.xyaxis.line",
                         help: strings.t("Open Dashboard", "打开仪表盘"),
                         action: onOpenDashboard
                     )
+                    .brimGlassID("dashboard", in: headerGlassNS)
                     BrimChromeIconButton(
                         symbol: "gearshape",
                         help: strings.t("Open Settings", "打开设置"),
                         action: onOpenSettings
                     )
+                    .brimGlassID("settings", in: headerGlassNS)
                     BrimChromeIconButton(
                         symbol: panelState.isPinned ? "pin.fill" : "pin",
                         help: panelState.isPinned ? strings.app.unpinPanel : strings.app.pinPanel,
                         active: panelState.isPinned,
                         action: togglePin
                     )
+                    .brimGlassID("pin", in: headerGlassNS)
                 }
             }
         }
         .padding(.horizontal, 11)
         .frame(height: headerHeight)
-        .overlay(alignment: .bottom) { BrimHairline() }
+        .overlay(alignment: .bottom) {
+            if #unavailable(macOS 26.0) {
+                BrimHairline()
+            }
+        }
     }
 
     private var headerAccent: Color {
@@ -335,6 +345,26 @@ extension DaemonConnectionState {
         case .daemonNotRunning: strings.errors.daemonNotRunning
         case .permissionDenied: strings.errors.permissionDenied
         case .error(let error): error
+        }
+    }
+}
+
+private extension View {
+    @ViewBuilder
+    func brimTopScrollEdgeSoft() -> some View {
+        if #available(macOS 26.0, *) {
+            self.scrollEdgeEffectStyle(.soft, for: .top)
+        } else {
+            self
+        }
+    }
+
+    @ViewBuilder
+    func brimGlassID(_ id: String, in namespace: Namespace.ID) -> some View {
+        if #available(macOS 26.0, *) {
+            self.glassEffectID(id, in: namespace)
+        } else {
+            self
         }
     }
 }

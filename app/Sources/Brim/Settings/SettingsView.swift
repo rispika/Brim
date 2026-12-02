@@ -42,37 +42,32 @@ struct SettingsView<DiagnosticsContent: View>: View {
     @ViewBuilder let diagnosticsContent: () -> DiagnosticsContent
 
     @State private var selection: SettingsSection? = .general
+    @Namespace private var sidebarNS
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         let strings = preferences.strings
         let section = selection ?? .general
 
-        VStack(spacing: 0) {
-            BrimWindowHeader(
-                title: strings.settingsTitle,
-                subtitle: section.title(strings)
-            )
-            HStack(spacing: 0) {
-                sidebarContainer(strings: strings)
-                    .frame(width: 218)
+        HStack(spacing: 0) {
+            sidebarContainer(strings: strings)
+                .frame(width: 222)
 
-                detail(section)
-                    .scrollContentBackground(.hidden)
-                    .frame(minWidth: 540, maxWidth: .infinity, maxHeight: .infinity)
-            }
+            detailContainer(section: section, strings: strings)
+                .frame(minWidth: 538, maxWidth: .infinity, maxHeight: .infinity)
         }
-        .frame(minWidth: 750, idealWidth: 840, minHeight: 480, idealHeight: 590)
+        .frame(minWidth: 760, idealWidth: 840, minHeight: 520, idealHeight: 590)
     }
 
     @ViewBuilder
     private func sidebarContainer(strings: BrimL10n) -> some View {
         if #available(macOS 26.0, *) {
-            sidebar(strings: strings)
-                .glassEffect(.regular, in: .rect(cornerRadius: 16))
-                .padding(.leading, 10)
-                .padding(.vertical, 10)
+            sidebar(strings: strings, topClearance: 34)
+                .glassEffect(.regular, in: .rect(cornerRadius: 20))
+                .padding(10)
         } else {
-            sidebar(strings: strings)
+            sidebar(strings: strings, topClearance: 44)
                 .background(Color.primary.opacity(0.03))
                 .overlay(alignment: .trailing) {
                     Rectangle().fill(Color.primary.opacity(0.08)).frame(width: 0.6)
@@ -80,46 +75,149 @@ struct SettingsView<DiagnosticsContent: View>: View {
         }
     }
 
-    private func sidebar(strings: BrimL10n) -> some View {
-        ScrollView {
-            VStack(spacing: 3) {
-                ForEach(SettingsSection.allCases) { item in
-                    let isSelected = (selection ?? .general) == item
-                    Button {
-                        selection = item
-                    } label: {
-                        HStack(spacing: 9) {
-                            Image(systemName: item.symbol)
-                                .font(.system(size: 12.5, weight: .medium))
-                                .foregroundStyle(isSelected ? Color.accentColor : .secondary)
-                                .frame(width: 18)
-                            Text(item.title(strings))
-                                .font(.system(size: 12.5, weight: isSelected ? .semibold : .regular))
-                                .foregroundStyle(isSelected ? .primary : .secondary)
-                                .lineLimit(1)
-                            Spacer(minLength: 0)
-                        }
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 7)
-                        .background {
-                            if isSelected {
-                                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                    .fill(Color.primary.opacity(0.09))
-                                    .overlay {
-                                        RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                            .strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5)
-                                    }
-                            }
-                        }
-                        .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-                    }
-                    .buttonStyle(.plain)
-                    .focusEffectDisabled()
+    private func sidebar(strings: BrimL10n, topClearance: CGFloat) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Color.clear
+                .frame(height: topClearance)
+                .overlay {
+                    WindowTitleDragArea().allowsHitTesting(true)
+                }
+
+            HStack(spacing: 8) {
+                BrimGlyphMark(size: 14)
+                Text(strings.settingsTitle)
+                    .font(.system(size: 13.5, weight: .semibold))
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 14)
+            .padding(.bottom, 8)
+            .background {
+                Color.clear.overlay {
+                    WindowTitleDragArea().allowsHitTesting(true)
                 }
             }
-            .padding(10)
+
+            ScrollView {
+                VStack(spacing: 3) {
+                    ForEach(SettingsSection.allCases) { item in
+                        let isSelected = (selection ?? .general) == item
+                        Button {
+                            selectSection(item)
+                        } label: {
+                            HStack(spacing: 9) {
+                                Image(systemName: item.symbol)
+                                    .font(.system(size: 12.5, weight: .medium))
+                                    .foregroundStyle(isSelected ? Color.accentColor : .secondary)
+                                    .frame(width: 18)
+                                Text(item.title(strings))
+                                    .font(.system(size: 12.5, weight: isSelected ? .semibold : .regular))
+                                    .foregroundStyle(isSelected ? .primary : .secondary)
+                                    .lineLimit(1)
+                                Spacer(minLength: 0)
+                            }
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 7)
+                            .background {
+                                if isSelected {
+                                    sidebarSelectionHighlight
+                                        .matchedGeometryEffect(id: "settings-selection", in: sidebarNS)
+                                }
+                            }
+                            .contentShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
+                        }
+                        .buttonStyle(.plain)
+                        .focusEffectDisabled()
+                        .accessibilityAddTraits(isSelected ? .isSelected : [])
+                    }
+                }
+                .padding(.horizontal, 10)
+                .padding(.top, 2)
+                .padding(.bottom, 10)
+            }
         }
         .accessibilityLabel(strings.t("Settings Sections", "设置分类"))
+        .onKeyPress(.upArrow) {
+            moveSelection(by: -1)
+            return .handled
+        }
+        .onKeyPress(.downArrow) {
+            moveSelection(by: 1)
+            return .handled
+        }
+    }
+
+    @ViewBuilder
+    private var sidebarSelectionHighlight: some View {
+        let shape = RoundedRectangle(cornerRadius: 11, style: .continuous)
+        if #available(macOS 26.0, *) {
+            shape
+                .fill(Color.primary.opacity(0.04))
+                .glassEffect(.regular.interactive(), in: .rect(cornerRadius: 11))
+        } else {
+            shape
+                .fill(colorScheme == .dark ? Color.white.opacity(0.11) : Color.black.opacity(0.07))
+                .overlay {
+                    shape.strokeBorder(BrimGlass.specularRim(for: colorScheme), lineWidth: 0.5)
+                }
+        }
+    }
+
+    private func selectSection(_ item: SettingsSection) {
+        if reduceMotion {
+            selection = item
+        } else {
+            withAnimation(.spring(response: 0.30, dampingFraction: 0.80)) {
+                selection = item
+            }
+        }
+    }
+
+    private func moveSelection(by offset: Int) {
+        let all = SettingsSection.allCases
+        let current = selection ?? .general
+        guard let index = all.firstIndex(of: current) else { return }
+        let nextIndex = min(max(index + offset, 0), all.count - 1)
+        guard nextIndex != index else { return }
+        selectSection(all[nextIndex])
+    }
+
+    private func detailContainer(section: SettingsSection, strings: BrimL10n) -> some View {
+        ZStack(alignment: .topLeading) {
+            detail(section)
+                .scrollContentBackground(.hidden)
+                .contentMargins(.top, 46, for: .scrollContent)
+                .brimSoftTopScrollEdge()
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+            HStack(spacing: 8) {
+                HStack(spacing: 7) {
+                    Image(systemName: section.symbol)
+                        .font(.system(size: 11.5, weight: .semibold))
+                        .foregroundStyle(Color.accentColor)
+                    Text(section.title(strings))
+                        .font(.system(size: 12.5, weight: .semibold))
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 6)
+                .brimFloatingGlassCapsule()
+                .accessibilityAddTraits(.isHeader)
+
+                Spacer(minLength: 0)
+            }
+            .padding(.leading, 18)
+            .padding(.trailing, 16)
+            .padding(.top, 10)
+            .frame(height: 46, alignment: .top)
+            .background {
+                Color.clear.overlay {
+                    WindowTitleDragArea().allowsHitTesting(true)
+                }
+            }
+        }
     }
 
     @ViewBuilder

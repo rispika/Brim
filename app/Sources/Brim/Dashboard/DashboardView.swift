@@ -28,6 +28,7 @@ struct DashboardView: View {
     @State private var loadedActivityRefresh: Int?
     @State private var retryCount = 0
     @State private var waitingForStore = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private struct DashboardRequest: Equatable {
         let range: DashboardRange
@@ -63,52 +64,35 @@ struct DashboardView: View {
         let isLoading = request.isConnected && request != finishedRequest
 
         GeometryReader { geometry in
-            VStack(spacing: 0) {
-                BrimWindowHeader(
-                    title: strings.t("Battery Analytics", "电池分析"),
-                    subtitle: headerSubtitle
-                ) {
-                    rangePicker
-                } trailing: {
-                    if isLoading {
-                        ProgressView()
-                            .controlSize(.small)
-                            .scaleEffect(0.75)
-                            .accessibilityLabel(strings.dashboard.loading)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    summaryStrip(compact: geometry.size.width < 680)
+                    if let power = snapshot?.power {
+                        DashboardPowerBudgetCard(power: power, state: snapshot?.state, strings: strings)
                     }
-                    BrimChromeIconButton(
-                        symbol: "arrow.clockwise",
-                        help: strings.t("Refresh", "刷新"),
-                        size: 28
-                    ) {
-                        if request.isConnected && !isLoading { refreshCount += 1 }
-                    }
-                    .disabled(!request.isConnected || isLoading)
+                    historyContent(isLoading: isLoading, columns: geometry.size.width < 760 ? 1 : 2)
+                    DashboardActivityCard(
+                        events: request.isConnected ? store.recentEvents : [],
+                        isConnected: request.isConnected,
+                        isLoading: isLoading && loadedActivityRefresh != request.refreshCount,
+                        strings: strings
+                    )
+                    DashboardHardwareCard(
+                        snapshot: snapshot,
+                        lowPowerStatus: store.lowPowerStatus,
+                        strings: strings
+                    )
                 }
-
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 14) {
-                        summaryStrip(compact: geometry.size.width < 680)
-                        if let power = snapshot?.power {
-                            DashboardPowerBudgetCard(power: power, state: snapshot?.state, strings: strings)
-                        }
-                        historyContent(isLoading: isLoading, columns: geometry.size.width < 760 ? 1 : 2)
-                        DashboardActivityCard(
-                            events: request.isConnected ? store.recentEvents : [],
-                            isConnected: request.isConnected,
-                            isLoading: isLoading && loadedActivityRefresh != request.refreshCount,
-                            strings: strings
-                        )
-                        DashboardHardwareCard(
-                            snapshot: snapshot,
-                            lowPowerStatus: store.lowPowerStatus,
-                            strings: strings
-                        )
-                    }
-                    .padding(.horizontal, 20)
-                    .padding(.vertical, 16)
-                    .frame(maxWidth: .infinity)
-                }
+                .padding(.horizontal, 20)
+                .padding(.top, 8)
+                .padding(.bottom, 18)
+                .frame(maxWidth: .infinity)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .contentMargins(.top, 58, for: .scrollContent)
+            .brimSoftTopScrollEdge()
+            .overlay(alignment: .top) {
+                floatingToolbar(isConnected: request.isConnected, isLoading: isLoading)
             }
         }
         .task(id: request) { await loadDashboard(request) }
@@ -134,6 +118,74 @@ struct DashboardView: View {
             return "\(charge)% · \(mode)"
         }
         return mode
+    }
+
+    private func floatingToolbar(isConnected: Bool, isLoading: Bool) -> some View {
+        HStack(spacing: 12) {
+            HStack(spacing: 7) {
+                BrimGlyphMark(size: 14)
+                Text(strings.t("Battery Analytics", "电池分析"))
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+                if let subtitle = headerSubtitle, !subtitle.isEmpty {
+                    Text("·")
+                        .font(.system(size: 11.5, weight: .medium))
+                        .foregroundStyle(.tertiary)
+                        .accessibilityHidden(true)
+                    Text(subtitle)
+                        .font(.system(size: 11.5, weight: .medium))
+                        .foregroundStyle(.secondary)
+                        .monospacedDigit()
+                        .lineLimit(1)
+                        .brimNumericTransition(subtitle, reduceMotion: reduceMotion)
+                }
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 6)
+            .brimFloatingGlassCapsule()
+            .padding(.leading, BrimGlass.trafficLightInset)
+
+            Spacer(minLength: 8)
+
+            rangePicker
+                .padding(.horizontal, 4)
+                .padding(.vertical, 3)
+                .brimFloatingGlassCapsule()
+
+            Spacer(minLength: 8)
+
+            BrimGlassGroup(spacing: 6) {
+                HStack(spacing: 6) {
+                    if isLoading {
+                        ProgressView()
+                            .controlSize(.small)
+                            .scaleEffect(0.75)
+                            .frame(width: 28, height: 28)
+                            .brimFloatingGlassCircle()
+                            .accessibilityLabel(strings.dashboard.loading)
+                            .transition(reduceMotion ? .opacity : .scale(scale: 0.85).combined(with: .opacity))
+                    }
+                    BrimChromeIconButton(
+                        symbol: "arrow.clockwise",
+                        help: strings.t("Refresh", "刷新"),
+                        size: 28
+                    ) {
+                        if isConnected && !isLoading { refreshCount += 1 }
+                    }
+                    .disabled(!isConnected || isLoading)
+                }
+            }
+            .animation(reduceMotion ? nil : .snappy(duration: 0.24), value: isLoading)
+            .padding(.trailing, 16)
+        }
+        .frame(height: 52)
+        .background {
+            Color.clear
+                .overlay {
+                    WindowTitleDragArea().allowsHitTesting(true)
+                }
+        }
     }
 
     private var rangePicker: some View {
@@ -367,6 +419,8 @@ private struct DashboardStat: View {
     let firstDetail: String
     let secondDetail: String?
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 5) {
@@ -380,6 +434,7 @@ private struct DashboardStat: View {
             Text(value)
                 .font(.system(size: 26, weight: .semibold, design: .rounded))
                 .tracking(-0.6)
+                .brimNumericTransition(value, reduceMotion: reduceMotion)
             VStack(alignment: .leading, spacing: 2) {
                 Text(firstDetail)
                 if let secondDetail {

@@ -95,7 +95,7 @@ struct DashboardCharts: View {
             .frame(height: 156)
             .background(Color.primary.opacity(0.03), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
         }
-        .brimGlassCard(horizontalPadding: 16, verticalPadding: 14)
+        .brimGlassCard(cornerRadius: 18, horizontalPadding: 16, verticalPadding: 14)
     }
 
     private func chargeChart(_ samples: [HistorySample], time: ClosedRange<Date>) -> some View {
@@ -482,7 +482,7 @@ private struct DashboardHistoryChart<Readings: View, Marks: ChartContent>: View 
             }
             .frame(height: 156)
         }
-        .brimGlassCard(horizontalPadding: 16, verticalPadding: 14)
+        .brimGlassCard(cornerRadius: 18, horizontalPadding: 16, verticalPadding: 14)
         .onChange(of: range) { selectedTimestamp = nil }
     }
 
@@ -561,6 +561,8 @@ private struct DashboardChartReading: View {
     let value: String
     let color: Color
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     init(_ label: String, _ value: String, color: Color) {
         self.label = label
         self.value = value
@@ -572,7 +574,9 @@ private struct DashboardChartReading: View {
             Circle().fill(color).frame(width: 6, height: 6)
                 .accessibilityHidden(true)
             Text(label).foregroundStyle(.secondary)
-            Text(value).fontWeight(.semibold)
+            Text(value)
+                .fontWeight(.semibold)
+                .brimNumericTransition(value, reduceMotion: reduceMotion)
         }
         .lineLimit(1)
         .minimumScaleFactor(0.85)

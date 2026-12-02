@@ -8,6 +8,7 @@ struct DashboardActivityCard: View {
     let strings: BrimL10n
 
     @State private var showAll = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private let visibleLimit = 8
 
     var body: some View {
@@ -19,7 +20,13 @@ struct DashboardActivityCard: View {
                 Spacer(minLength: 8)
                 if events.count > visibleLimit {
                     Button(showAll ? strings.t("Show Less", "收起") : strings.t("Show All", "显示全部")) {
-                        showAll.toggle()
+                        if reduceMotion {
+                            showAll.toggle()
+                        } else {
+                            withAnimation(.snappy(duration: 0.24)) {
+                                showAll.toggle()
+                            }
+                        }
                     }
                     .font(.system(size: 11.5, weight: .medium))
                     .foregroundStyle(.secondary)
@@ -40,7 +47,7 @@ struct DashboardActivityCard: View {
                 }
             }
         }
-        .brimGlassCard(horizontalPadding: 16, verticalPadding: 12)
+        .brimGlassCard(cornerRadius: 18, horizontalPadding: 16, verticalPadding: 12)
     }
 
     private var emptyMessage: String {

@@ -85,6 +85,7 @@ struct ChargeHeroCard: View {
             Text(state.plainStatusExplanation(power: power, hasCalibration: hasCalibration, strings: strings))
                 .font(.system(size: 11.5))
                 .foregroundStyle(.secondary)
+                .monospacedDigit()
                 .lineLimit(2)
                 .fixedSize(horizontal: false, vertical: true)
 

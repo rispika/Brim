@@ -26,6 +26,7 @@ struct ProtectionSettingsView: View {
             }
         }
         .formStyle(.grouped)
+        .focusEffectDisabled()
         .task(id: store.connection) {
             if store.connection == .connected, state?.lowPowerMode == nil {
                 await store.refreshLowPowerMode()
@@ -103,6 +104,14 @@ struct ProtectionSettingsView: View {
                     get: { config?.preventSystemSleep == true },
                     set: { enabled in Task { await store.setPreventSystemSleep(enabled) } }
                 ))
+                Toggle(strings.t("Turn Display Off When Inactive", "闲置时关闭显示器"), isOn: Binding(
+                    get: { config?.allowDisplaySleep ?? true },
+                    set: { enabled in Task { await store.setAllowDisplaySleep(enabled) } }
+                ))
+                SettingsNote(text: strings.t(
+                    "Let macOS turn off the display while Brim keeps your Mac awake during charging.",
+                    "当 Brim 在充电期间保持 Mac 唤醒时，允许 macOS 关闭显示器。"
+                ))
             }
             .settingsGate(issue, busy: busy)
 
@@ -133,32 +142,32 @@ struct ProtectionSettingsView: View {
             "此 Mac 无法使用低电量模式。"
         ))
 
-        return Section(strings.dashboard.lowPowerMode) {
+        return Section(strings.t("Power Mode", "电源模式")) {
             if let lowPower, lowPower.supported {
-                LabeledContent(strings.t("Current Status", "当前状态")) {
-                    HStack(spacing: 8) {
-                        if let key = lowPower.backendKey {
-                            Text(key).font(.system(.caption, design: .monospaced))
-                                .foregroundStyle(.secondary)
-                        }
-                        SettingsBadge(title: lowPower.active ? strings.t("Active", "已激活")
-                                      : strings.t("Inactive", "未激活"))
-                    }
+                LabeledContent(strings.dashboard.lowPowerMode) {
+                    SettingsBadge(title: lowPower.active ? strings.t("Active", "已激活")
+                                  : strings.t("Inactive", "未激活"))
                 }
-                LabeledContent(strings.t("Power Sources", "供电来源"), value: lowPowerSources(lowPower))
+                LabeledContent(strings.t("Low Power Sources", "启用低电量模式的供电来源"), value: lowPowerSources(lowPower))
             }
 
             Group {
-                Toggle(strings.t("Low Power Mode on All Power Sources", "在所有供电来源下启用低电量模式"),
-                       isOn: Binding(
-                    get: { lowPower?.batteryActive == true && lowPower?.acActive == true },
-                    set: { enabled in Task {
-                        if await store.setLowPowerMode(scope: "all", enabled: enabled) != nil,
-                           state?.lowPowerMode == nil {
-                            await store.refreshLowPowerMode()
-                        }
-                    } }
-                ))
+                if let lowPower, lowPower.supportsHighPower == true {
+                    LabeledContent(strings.t("Mode on All Power Sources", "所有供电来源的模式")) {
+                        PowerModeSegments(store: store, status: lowPower, strings: strings)
+                    }
+                } else {
+                    Toggle(strings.t("Low Power Mode on All Power Sources", "在所有供电来源下启用低电量模式"),
+                           isOn: Binding(
+                        get: { lowPower?.batteryActive == true && lowPower?.acActive == true },
+                        set: { enabled in Task {
+                            if await store.setLowPowerMode(scope: "all", enabled: enabled) != nil,
+                               state?.lowPowerMode == nil {
+                                await store.refreshLowPowerMode()
+                            }
+                        } }
+                    ))
+                }
                 Toggle(strings.t("Auto-enable during Discharge", "放电时自动启用"), isOn: Binding(
                     get: { config?.lowPowerModeOnDischarge == true },
                     set: { enabled in Task { await store.setLowPowerModeAuto(onDischarge: enabled) } }

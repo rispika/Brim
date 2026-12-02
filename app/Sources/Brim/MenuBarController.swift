@@ -99,12 +99,17 @@ final class MenuBarController: NSObject, NSWindowDelegate {
 
     private func observeStatus() {
         let (state, strings, energyAvailable) = withObservationTracking {
-            (renderState, preferences.strings, store.connection == .connected && preferences.showEnergySectionInPopover)
+            let state = preferences.hideMenuBarIcon ? nil : renderState
+            let energyAvailable = store.connection == .connected && !preferences.compactPopoverMode
+                && preferences.showEnergySectionInPopover
+            return (state, preferences.strings, energyAvailable)
         } onChange: { [weak self] in
             Task { @MainActor in self?.observeStatus() }
         }
         if panelState.isEnergyAvailable != energyAvailable { panelState.isEnergyAvailable = energyAvailable }
-        updateStatusItem(state, strings: strings)
+        let visible = state != nil
+        if statusItem.isVisible != visible { statusItem.isVisible = visible }
+        if let state { updateStatusItem(state, strings: strings) }
     }
 
     private var renderState: MenuBarRenderState {
@@ -149,7 +154,7 @@ final class MenuBarController: NSObject, NSWindowDelegate {
     }
 
     private func openPanel() {
-        guard !panelState.isOpen, statusItem.button?.window != nil else { return }
+        guard !panelState.isOpen else { return }
         resizePanel(anchorToStatusItem: true, animated: false)
         panelState.isOpen = true
         store.setPopoverOpen(true)
@@ -178,18 +183,37 @@ final class MenuBarController: NSObject, NSWindowDelegate {
     }
 
     private func resizePanel(anchorToStatusItem: Bool, animated: Bool) {
-        guard let button = statusItem.button, let window = button.window else { return }
-        let item = window.convertToScreen(button.convert(button.bounds, to: nil))
-        let statusScreen = NSScreen.screens.first { $0.frame.contains(NSPoint(x: item.midX, y: item.midY)) }
-        let screen = (anchorToStatusItem ? statusScreen : panel.screen) ?? window.screen ?? NSScreen.main
+        let button = statusItem.button
+        let statusWindow = statusItem.isVisible ? button?.window : nil
+        let anchor = if anchorToStatusItem, let button, let statusWindow {
+            statusWindow.convertToScreen(button.convert(button.bounds, to: nil))
+        } else {
+            nil as NSRect?
+        }
+        let pointerScreen = NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) }
+        let screen = anchorToStatusItem
+            ? (statusWindow?.screen ?? pointerScreen ?? NSScreen.main)
+            : (panel.screen ?? pointerScreen ?? NSScreen.main)
         guard let screen else { return }
 
         let visible = screen.visibleFrame.insetBy(dx: 6, dy: 0)
-        let top = anchorToStatusItem ? min(item.minY - 5, visible.maxY) : min(panel.frame.maxY, visible.maxY)
+        let top = if let anchor {
+            min(anchor.minY - 5, visible.maxY)
+        } else if anchorToStatusItem {
+            visible.maxY - 6
+        } else {
+            min(panel.frame.maxY, visible.maxY)
+        }
         let minimum = min(Self.minimumHeight, visible.height)
         let maximum = min(Self.maximumHeight, visible.height, max(minimum, top - visible.minY))
         let height = min(max(minimum, contentHeight), maximum)
-        let preferredX = anchorToStatusItem ? item.midX - Self.panelWidth / 2 : panel.frame.minX
+        let preferredX = if let anchor {
+            anchor.midX - Self.panelWidth / 2
+        } else if anchorToStatusItem {
+            visible.maxX - Self.panelWidth
+        } else {
+            panel.frame.minX
+        }
         let x = max(visible.minX, min(preferredX, visible.maxX - Self.panelWidth))
         let y = max(visible.minY, top - height)
         let frame = NSRect(x: x, y: y, width: Self.panelWidth, height: height)

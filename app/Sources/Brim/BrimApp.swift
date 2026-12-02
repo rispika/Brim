@@ -8,7 +8,7 @@ enum BrimApp {
     static func main() {
         let application = NSApplication.shared
         let delegate = BrimAppDelegate()
-        application.setActivationPolicy(.accessory)
+        delegate.observeDockIcon()
         application.delegate = delegate
         withExtendedLifetime(delegate) { application.run() }
     }
@@ -43,7 +43,15 @@ private final class BrimAppDelegate: NSObject, NSApplicationDelegate {
 
         if !preferences.onboardingCompleted, ProcessInfo.processInfo.environment["BRIM_SKIP_ONBOARDING"] != "1" {
             windowCoordinator.showOnboarding()
+        } else if preferences.showDockIcon || preferences.hideMenuBarIcon {
+            windowCoordinator.showDashboard()
         }
+    }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
+        if hasVisibleWindows { return true }
+        windowCoordinator.showDashboard()
+        return false
     }
 
     func applicationWillTerminate(_ notification: Notification) {
@@ -64,6 +72,15 @@ private final class BrimAppDelegate: NSObject, NSApplicationDelegate {
         guard connection != lastConnection else { return }
         lastConnection = connection
         notificationService.handleConnectionChange(connection, preferences: preferences)
+    }
+
+    func observeDockIcon() {
+        let showDockIcon = withObservationTracking {
+            preferences.showDockIcon
+        } onChange: { [weak self] in
+            Task { @MainActor in self?.observeDockIcon() }
+        }
+        NSApp.setActivationPolicy(showDockIcon ? .regular : .accessory)
     }
 
     private func observeLanguage() {

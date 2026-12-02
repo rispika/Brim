@@ -12,22 +12,68 @@ struct AppearanceSettingsView: View {
 
     var body: some View {
         Form {
-            iconSection
-
-            Section(strings.t("Popover Modules", "弹出面板模块")) {
-                Toggle(strings.settings.showPowerFlow, isOn: $preferences.showPowerFlowInPopover)
-                Toggle(strings.settings.showEnergySection, isOn: $preferences.showEnergySectionInPopover)
-                Toggle(strings.settings.showMetricsFooter, isOn: $preferences.showMetricsFooterInPopover)
+            Section(strings.t("App Visibility", "应用显示")) {
+                Toggle(strings.t("Show Dock Icon", "显示程序坞图标"), isOn: $preferences.showDockIcon)
+                Toggle(strings.t("Hide Menu Bar Icon", "隐藏菜单栏图标"), isOn: $preferences.hideMenuBarIcon)
+                SettingsNote(text: strings.t(
+                    "Reopen Brim to show the Dashboard, or use your Show Brim Panel hotkey if you’ve set one.",
+                    "重新打开 Brim 可进入仪表盘。若已设置「显示 Brim 面板」热键，也可用它打开面板。"
+                ))
             }
+
+            iconSection
+                .disabled(preferences.hideMenuBarIcon)
+
+            Section(strings.t("Popover", "弹出面板")) {
+                Toggle(strings.t("Compact Popover Mode", "紧凑弹出面板模式"), isOn: $preferences.compactPopoverMode)
+            }
+            widgetSection
 
             notificationSection
         }
         .formStyle(.grouped)
+        .focusEffectDisabled()
         .task { await notificationService.refreshAuthorizationStatus() }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             guard !isRequestingPermission else { return }
             Task { await notificationService.refreshAuthorizationStatus() }
         }
+    }
+
+    private var widgetSection: some View {
+        let widgets = preferences.orderedPopoverWidgets
+        return Section(strings.t("Popover Widgets", "弹出面板组件")) {
+            ForEach(widgets) { widget in
+                let (title, visible) = widgetControl(widget)
+                HStack(spacing: 6) {
+                    Toggle(title, isOn: visible)
+                    BrimChromeIconButton(symbol: "arrow.up", help: strings.t("Move \(title) Up", "上移\(title)"), size: 24) {
+                        moveWidget(widget, by: -1)
+                    }
+                    .disabled(widget == widgets.first)
+                    BrimChromeIconButton(symbol: "arrow.down", help: strings.t("Move \(title) Down", "下移\(title)"), size: 24) {
+                        moveWidget(widget, by: 1)
+                    }
+                    .disabled(widget == widgets.last)
+                }
+            }
+        }
+    }
+
+    private func widgetControl(_ widget: PopoverWidgetID) -> (String, Binding<Bool>) {
+        switch widget {
+        case .powerFlow: (strings.t("Power Flow", "功率流向"), $preferences.showPowerFlowInPopover)
+        case .powerMode: (strings.t("Power Mode", "电源模式"), $preferences.showPowerModeInPopover)
+        case .energyConsumers: (strings.t("Significant Energy", "高耗能应用"), $preferences.showEnergySectionInPopover)
+        case .specifications: (strings.t("Battery Specifications", "电池规格"), $preferences.showMetricsFooterInPopover)
+        }
+    }
+
+    private func moveWidget(_ widget: PopoverWidgetID, by offset: Int) {
+        var widgets = preferences.orderedPopoverWidgets
+        guard let index = widgets.firstIndex(of: widget), widgets.indices.contains(index + offset) else { return }
+        widgets.swapAt(index, index + offset)
+        preferences.popoverWidgetOrder = widgets
     }
 
     private var iconSection: some View {
@@ -73,6 +119,7 @@ struct AppearanceSettingsView: View {
             .contentShape(shape)
         }
         .buttonStyle(.plain)
+        .focusEffectDisabled()
         .accessibilityLabel(title)
         .accessibilityAddTraits(selected ? .isSelected : [])
     }

@@ -12,7 +12,10 @@ final class PopoverActions {
     private var usesDirectFeedback = false
 
     var actionError: String? { usesDirectFeedback ? directError : store.actionError }
-    var actionMessage: String? { usesDirectFeedback ? directMessage : store.actionMessage }
+    var actionMessage: String? {
+        if usesDirectFeedback { return directMessage }
+        return store.actionMessage == "ok" ? nil : store.actionMessage
+    }
 
     init(store: BrimStore) {
         self.store = store
@@ -23,13 +26,23 @@ final class PopoverActions {
     var hasCalibration: Bool { store.snapshot?.activeCalibration != nil }
     private var state: TelemetryState? { store.snapshot?.state }
     var isToppingUpToFull: Bool {
-        state?.config?.chargeOnceTarget == 100 || state?.statusMode == .topUp
+        if let target = state?.config?.chargeOnceTarget, target > 0 { return target == 100 }
+        return state?.statusMode == .topUp
     }
     var hasChargeOnce: Bool { isToppingUpToFull || (state?.config?.chargeOnceTarget ?? 0) > 0 }
 
     var canToggleTopUp: Bool {
         guard store.connection == .connected, !isBusy, !hasCalibration else { return false }
-        return isToppingUpToFull || (store.canQuickTopUp && state?.chargeControlPaused == false)
+        return isToppingUpToFull || canStartTopUp
+    }
+
+    var canStartTopUp: Bool {
+        guard let state else { return false }
+        return store.canQuickTopUp && !isBusy && !hasCalibration && !hasChargeOnce
+            && !state.chargeControlPaused && state.upperLimit < 100
+            && (state.currentCharge ?? store.snapshot?.power?.battery.systemChargePercent ?? 0) < 100
+            && state.config?.adapterDisableUntil == nil
+            && (state.adapterEnabled != false || state.autoDischargeActive == true)
     }
 
     var canToggleDischarge: Bool {
@@ -55,10 +68,41 @@ final class PopoverActions {
         }
     }
 
+    func cancelOneTimeCharge(strings: BrimL10n) {
+        guard store.connection == .connected, !isBusy, !hasCalibration, hasChargeOnce else { return }
+        perform(successMessage: strings.t("One-time charge canceled", "已取消单次充电")) {
+            try await $0.cancelChargeOnce()
+        }
+    }
+
+    func chargeOnce(to target: Int, strings: BrimL10n) {
+        guard canStartTopUp else { return }
+        clearFeedback()
+        Task {
+            if await store.chargeOnce(target: target) != nil {
+                showMessage(strings.t("Charging to \(target)% once", "正在单次充电至 \(target)%"))
+            }
+        }
+    }
+
+    func pauseChargeLimit(hours: Int, strings: BrimL10n) {
+        clearFeedback()
+        Task {
+            if await store.disable(for: "\(hours)h") != nil {
+                showMessage(strings.t("Charge limit paused for \(hours)h", "充电上限已暂停 \(hours) 小时"))
+            }
+        }
+    }
+
     func clearFeedback() {
         usesDirectFeedback = false
         directError = nil
         directMessage = nil
+    }
+
+    private func showMessage(_ message: String) {
+        usesDirectFeedback = true
+        directMessage = message
     }
 
     private func perform(

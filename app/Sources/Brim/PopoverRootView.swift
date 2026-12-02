@@ -18,6 +18,7 @@ struct PopoverRootView: View {
 
     private var store: BrimStore { actions.store }
     private var strings: BrimL10n { preferences.strings }
+    private var lowPower: LowPowerStatus? { store.snapshot?.state?.lowPowerMode ?? store.lowPowerStatus }
     private let headerHeight: CGFloat = 46
 
     var body: some View {
@@ -92,6 +93,15 @@ struct PopoverRootView: View {
 
             HStack(spacing: 4) {
                 BrimChromeIconButton(
+                    symbol: preferences.compactPopoverMode ? "rectangle.expand.vertical" : "rectangle.compress.vertical",
+                    help: preferences.compactPopoverMode
+                        ? strings.t("Show Popover Widgets", "显示弹出面板组件")
+                        : strings.t("Use Compact Popover", "使用紧凑弹出面板"),
+                    active: preferences.compactPopoverMode
+                ) {
+                    preferences.compactPopoverMode.toggle()
+                }
+                BrimChromeIconButton(
                     symbol: "chart.xyaxis.line",
                     help: strings.t("Open Dashboard", "打开仪表盘"),
                     action: onOpenDashboard
@@ -158,14 +168,27 @@ struct PopoverRootView: View {
             .id("calibration")
         }
 
-        if preferences.showPowerFlowInPopover {
-            PowerFlowView(power: snapshot?.power, state: snapshot?.state, panelState: panelState, strings: strings)
-        }
-        if preferences.showEnergySectionInPopover {
-            EnergyConsumersSection(panelState: panelState, strings: strings)
-        }
-        if preferences.showMetricsFooterInPopover {
-            LiveMetricsFooter(actions: actions, preferences: preferences)
+        if !preferences.compactPopoverMode {
+            ForEach(preferences.orderedPopoverWidgets) { widget in
+                switch widget {
+                case .powerFlow:
+                    if preferences.showPowerFlowInPopover {
+                        PowerFlowView(power: snapshot?.power, state: snapshot?.state, panelState: panelState, strings: strings)
+                    }
+                case .powerMode:
+                    if preferences.showPowerModeInPopover, let lowPower, lowPower.supported {
+                        PowerModeWidget(actions: actions, status: lowPower, strings: strings)
+                    }
+                case .energyConsumers:
+                    if preferences.showEnergySectionInPopover {
+                        EnergyConsumersSection(panelState: panelState, strings: strings)
+                    }
+                case .specifications:
+                    if preferences.showMetricsFooterInPopover {
+                        LiveMetricsFooter(actions: actions, preferences: preferences)
+                    }
+                }
+            }
         }
     }
 
@@ -195,6 +218,7 @@ struct PopoverRootView: View {
                     .buttonStyle(.borderedProminent)
             }
             .controlSize(.small)
+            .focusEffectDisabled()
         }
         .brimGlassCard(elevated: true)
     }
@@ -208,6 +232,13 @@ struct PopoverRootView: View {
             FeedbackBanner(text: message, isError: false, strings: strings)
                 .id(message)
         }
+    }
+}
+
+extension AppPreferences {
+    var orderedPopoverWidgets: [PopoverWidgetID] {
+        var seen = Set<PopoverWidgetID>()
+        return (popoverWidgetOrder + PopoverWidgetID.allCases).filter { seen.insert($0).inserted }
     }
 }
 
@@ -238,6 +269,7 @@ private struct FeedbackBanner: View {
                 .accessibilityLabel(strings.t("Dismiss message", "关闭消息"))
             }
             .font(.caption)
+            .monospacedDigit()
             .brimGlassCard(cornerRadius: 10, horizontalPadding: 10, verticalPadding: 7, tint: isError ? .red : nil)
         }
     }

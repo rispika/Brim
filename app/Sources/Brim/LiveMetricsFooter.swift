@@ -8,7 +8,7 @@ struct LiveMetricsFooter: View {
 
     private var strings: BrimL10n { preferences.strings }
     private var telemetry: TelemetrySnapshot? { actions.store.snapshot }
-    private var lowPower: LowPowerStatus? { telemetry?.state?.lowPowerMode }
+    private var lowPower: LowPowerStatus? { telemetry?.state?.lowPowerMode ?? actions.store.lowPowerStatus }
     private var battery: PowerTelemetry.Battery? { telemetry?.power?.battery }
     private var health: PowerTelemetry.Calculations? { telemetry?.power?.calculations }
 
@@ -31,7 +31,7 @@ struct LiveMetricsFooter: View {
                     withAnimation(.easeOut(duration: 0.16)) { isExpanded.toggle() }
                 }
 
-                if let lowPower, lowPower.supported {
+                if !preferences.showPowerModeInPopover, let lowPower, lowPower.supported {
                     Button {
                         actions.clearFeedback()
                         Task { await actions.store.setLowPowerMode(enabled: !lowPower.active) }

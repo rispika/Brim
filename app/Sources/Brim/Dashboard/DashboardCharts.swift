@@ -8,15 +8,21 @@ struct DashboardCharts: View {
     let to: Int64?
     let range: DashboardRange
     let columns: Int
+    let isLoading: Bool
+    let emptyMessage: String?
     let currentLimit: Int?
+    let liveHealthPercent: Int?
+    let liveCapacityDetail: String?
     let config: DaemonConfig?
     let temperatureUnit: TemperatureUnit
     let strings: BrimL10n
+    let onSwitchToHistory: () -> Void
 
     var body: some View {
         let samples = range == .live ? self.samples : self.samples.sorted { $0.ts < $1.ts }
-        let start = min(from ?? .max, samples.first?.ts ?? 0)
-        let end = max(to ?? .min, samples.last?.ts ?? start)
+        let nowTs = Int64(Date.now.timeIntervalSince1970)
+        let start = samples.isEmpty ? (from ?? nowTs - 60) : min(from ?? .max, samples.first?.ts ?? nowTs)
+        let end = samples.isEmpty ? (to ?? nowTs) : max(to ?? .min, samples.last?.ts ?? start)
         let startDate = Date(timeIntervalSince1970: TimeInterval(range == .live ? min(start, end - 10) : start))
         let endDate = Date(timeIntervalSince1970: TimeInterval(range == .live ? end : max(start + 60, end)))
         let time = startDate...endDate
@@ -25,10 +31,71 @@ struct DashboardCharts: View {
             chargeChart(samples, time: time)
             powerChart(samples, time: time)
             temperatureChart(samples, time: time)
-            if range != .live {
+            if range == .live {
+                liveHealthPlaceholderCard
+            } else {
                 healthChart(samples, time: time)
             }
         }
+    }
+
+    private var liveHealthPlaceholderCard: some View {
+        let healthColor = Color(red: 0.20, green: 0.82, blue: 0.56)
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(strings.t("Health & Capacity Trend", "健康度与容量趋势"))
+                    .font(.system(size: 13.5, weight: .semibold))
+                    .accessibilityAddTraits(.isHeader)
+                Spacer(minLength: 8)
+                Text(strings.t("History Only", "仅历史统计"))
+                    .font(.system(size: 10.5, weight: .medium))
+                    .foregroundStyle(.secondary)
+            }
+
+            HStack(spacing: 12) {
+                DashboardChartReading(
+                    strings.dashboard.health,
+                    DashboardValue.percent(liveHealthPercent),
+                    color: healthColor
+                )
+                if let liveCapacityDetail, liveCapacityDetail != DashboardValue.unavailable {
+                    DashboardChartReading(
+                        strings.t("Capacity", "容量"),
+                        liveCapacityDetail,
+                        color: .secondary
+                    )
+                }
+                Spacer(minLength: 0)
+            }
+            .font(.system(size: 11.5))
+            .monospacedDigit()
+            .frame(minHeight: 16)
+
+            VStack(spacing: 7) {
+                Image(systemName: "chart.line.uptrend.xyaxis")
+                    .font(.system(size: 18, weight: .medium))
+                    .foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
+                Text(strings.t("Long-term health trend is unavailable in Live mode", "实时模式暂不支持统计长期健康趋势"))
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(.primary.opacity(0.85))
+                    .multilineTextAlignment(.center)
+                Text(strings.t("Battery health changes gradually over days and cycles.", "电池健康度随长期充放电循环缓慢变化，切换历史区间即可查看。"))
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                Button(strings.t("View 30d Trend", "查看 30d 趋势"), action: onSwitchToHistory)
+                    .controlSize(.small)
+                    .brimAdaptiveGlassButton(active: false)
+                    .focusEffectDisabled()
+                    .padding(.top, 2)
+            }
+            .padding(.horizontal, 12)
+            .frame(maxWidth: .infinity)
+            .frame(height: 156)
+            .background(Color.primary.opacity(0.03), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        }
+        .brimGlassCard(horizontalPadding: 16, verticalPadding: 14)
     }
 
     private func chargeChart(_ samples: [HistorySample], time: ClosedRange<Date>) -> some View {
@@ -52,6 +119,8 @@ struct DashboardCharts: View {
             range: range,
             yDomain: 0...100,
             unit: "%",
+            isLoading: isLoading,
+            emptyMessage: emptyMessage,
             strings: strings
         ) { sample in
             DashboardChartReading(charge, DashboardValue.percent(sample.charge), color: chargeColor)
@@ -145,6 +214,8 @@ struct DashboardCharts: View {
             range: range,
             yDomain: domain,
             unit: "W",
+            isLoading: isLoading,
+            emptyMessage: emptyMessage,
             strings: strings
         ) { sample in
             ForEach(series, id: \.title) { trace in
@@ -195,6 +266,8 @@ struct DashboardCharts: View {
             range: range,
             yDomain: domain,
             unit: temperatureUnit.symbol,
+            isLoading: isLoading,
+            emptyMessage: emptyMessage,
             strings: strings
         ) { sample in
             DashboardChartReading(temperature, DashboardValue.temperature(sample.temperatureC, unit: temperatureUnit), color: .orange)
@@ -249,6 +322,8 @@ struct DashboardCharts: View {
             range: range,
             yDomain: domain,
             unit: "%",
+            isLoading: isLoading,
+            emptyMessage: emptyMessage,
             strings: strings
         ) { sample in
             DashboardChartReading(health, DashboardValue.percent(sample.health), color: healthColor)
@@ -291,6 +366,8 @@ private struct DashboardHistoryChart<Readings: View, Marks: ChartContent>: View 
     let range: DashboardRange
     let yDomain: ClosedRange<Double>
     let unit: String
+    let isLoading: Bool
+    let emptyMessage: String?
     let strings: BrimL10n
     @ViewBuilder let readings: (HistorySample) -> Readings
     @ChartContentBuilder let marks: () -> Marks
@@ -319,50 +396,94 @@ private struct DashboardHistoryChart<Readings: View, Marks: ChartContent>: View 
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .firstTextBaseline) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text(title)
                     .font(.system(size: 13.5, weight: .semibold))
                     .accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 8)
-                if let sample = selectedSample ?? samples.last {
+                if isLoading {
+                    HStack(spacing: 5) {
+                        ProgressView()
+                            .controlSize(.mini)
+                            .scaleEffect(0.75)
+                        Text(strings.dashboard.loading)
+                            .font(.system(size: 10.5, weight: .medium))
+                            .foregroundStyle(.secondary)
+                    }
+                } else if let sample = selectedSample ?? samples.last {
                     Text(range == .live ? liveTime(sample.date)
                         : sample.date.formatted(.dateTime.month(.abbreviated).day().hour().minute().locale(dateLocale)))
                         .font(.system(size: 10.5))
-                        .foregroundStyle(.tertiary)
+                        .foregroundStyle(.secondary)
                         .monospacedDigit()
                 }
             }
 
-            if let sample = selectedSample ?? samples.last {
-                HStack(spacing: 12) {
+            // Fixed-height legend slot so switching ranges never changes card height.
+            HStack(spacing: 12) {
+                if let sample = selectedSample ?? samples.last {
                     readings(sample)
-                    Spacer(minLength: 0)
+                } else {
+                    Text(DashboardValue.unavailable)
+                        .foregroundStyle(.secondary)
                 }
-                .font(.system(size: 11.5))
-                .monospacedDigit()
-
-                plot.frame(height: 156)
-
-                if samples.count < 2 {
-                    Text(range == .live
-                        ? strings.t("Collecting a reading every 2 seconds.", "每 2 秒采集一次读数。")
-                        : strings.t("Collecting history every minute — trend lines appear as samples accumulate.",
-                                    "后台每分钟采集一次样本，曲线将随记录累积自动展开。"))
-                        .font(.system(size: 10))
-                        .foregroundStyle(.tertiary)
-                        .monospacedDigit()
-                }
-            } else {
-                ContentUnavailableView(
-                    strings.dashboard.noData,
-                    systemImage: "chart.xyaxis.line",
-                    description: Text(strings.t("No readings for this metric in the selected range.",
-                                                "所选时间范围内暂无此指标记录。"))
-                )
-                .frame(height: 196)
+                Spacer(minLength: 0)
             }
+            .font(.system(size: 11.5))
+            .monospacedDigit()
+            .frame(minHeight: 16)
+
+            // Fixed-height plot area with localized loading/empty overlay — zero layout jump.
+            ZStack {
+                if !samples.isEmpty {
+                    plot
+                        .opacity(isLoading ? 0.35 : 1)
+                        .animation(.easeOut(duration: 0.15), value: isLoading)
+                } else if isLoading {
+                    VStack(spacing: 6) {
+                        ProgressView()
+                            .controlSize(.small)
+                        Text(strings.dashboard.loading)
+                            .font(.system(size: 11))
+                            .foregroundStyle(.secondary)
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(Color.primary.opacity(0.03), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                } else {
+                    VStack(spacing: 5) {
+                        Image(systemName: "chart.xyaxis.line")
+                            .font(.system(size: 17, weight: .medium))
+                            .foregroundStyle(.secondary)
+                        Text(emptyMessage ?? strings.t("No readings in this range yet.", "所选时间范围内暂无此指标记录。"))
+                            .font(.system(size: 11))
+                            .foregroundStyle(.secondary)
+                            .multilineTextAlignment(.center)
+                    }
+                    .padding(.horizontal, 12)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(Color.primary.opacity(0.03), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                }
+
+                if !isLoading && samples.count == 1 {
+                    VStack {
+                        Spacer()
+                        Text(range == .live
+                            ? strings.t("Collecting every 2s…", "每 2 秒自动采集…")
+                            : strings.t("Collecting history every minute…", "每分钟记录一次，曲线将随数据累积展开"))
+                            .font(.system(size: 9.5))
+                            .foregroundStyle(.secondary)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 2)
+                            .background(Color.primary.opacity(0.06), in: Capsule())
+                    }
+                    .padding(.bottom, 6)
+                    .allowsHitTesting(false)
+                }
+            }
+            .frame(height: 156)
         }
         .brimGlassCard(horizontalPadding: 16, verticalPadding: 14)
+        .onChange(of: range) { selectedTimestamp = nil }
     }
 
     private var plot: some View {

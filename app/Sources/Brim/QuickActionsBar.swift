@@ -26,113 +26,74 @@ struct QuickActionsBar: View {
     }
 
     private var buttons: some View {
-        BrimGlassGroup(spacing: 8) {
-            HStack(spacing: 8) {
-                topUpControl
-                dischargeControl
-                calibrateOrPauseControl
-            }
-        }
-    }
+        HStack(spacing: 7) {
+            QuickActionTile(
+                title: actions.isToppingUpToFull ? strings.actions.stopTopUp : strings.t("Top Up", "充满"),
+                symbol: actions.isToppingUpToFull ? "arrow.up.circle.fill" : "arrow.up.circle",
+                active: actions.isToppingUpToFull,
+                tint: .green,
+                disabled: !actions.canToggleTopUp,
+                help: topUpHelp,
+                primaryAction: actions.toggleTopUp
+            ) {
+                Button(strings.t("Charge to 100% Once", "单次充满至 100%")) {
+                    actions.toggleTopUp()
+                }
+                .monospacedDigit()
+                .disabled(!actions.canStartTopUp)
 
-    private var topUpControl: some View {
-        let active = actions.isToppingUpToFull
-        return Menu {
-            Button(strings.t("Charge to 100% Once", "单次充满至 100%")) {
-                actions.toggleTopUp()
-            }
-            .monospacedDigit()
-            .disabled(!actions.canStartTopUp)
-
-            if state.chargeControlMode != .native {
-                let targets = [85, 90, 95].filter { $0 > state.upperLimit }
-                if !targets.isEmpty {
-                    Divider()
-                    ForEach(targets, id: \.self) { target in
-                        Button(strings.t("Charge to \(target)% Once", "单次充电至 \(target)%")) {
-                            actions.chargeOnce(to: target, strings: strings)
+                if state.chargeControlMode != .native {
+                    let targets = [85, 90, 95].filter { $0 > state.upperLimit }
+                    if !targets.isEmpty {
+                        Divider()
+                        ForEach(targets, id: \.self) { target in
+                            Button(strings.t("Charge to \(target)% Once", "单次充电至 \(target)%")) {
+                                actions.chargeOnce(to: target, strings: strings)
+                            }
+                            .monospacedDigit()
+                            .disabled(!actions.canStartTopUp || target <= currentCharge)
                         }
-                        .monospacedDigit()
-                        .disabled(!actions.canStartTopUp || target <= currentCharge)
                     }
                 }
             }
-        } label: {
-            actionLabel(
-                active ? strings.actions.stopTopUp : strings.t("Top Up", "充满"),
-                symbol: active ? "arrow.up.circle.fill" : "arrow.up.circle"
-            )
-        } primaryAction: {
-            actions.toggleTopUp()
-        }
-        .menuStyle(.button)
-        .brimAdaptiveGlassButton(active: active, tint: .green)
-        .controlSize(.small)
-        .focusEffectDisabled()
-        .disabled(!actions.canToggleTopUp)
-        .help(topUpHelp)
-    }
 
-    private var dischargeControl: some View {
-        Button(action: actions.toggleDischarge) {
-            actionLabel(
-                strings.actions.discharge,
-                symbol: discharging ? "arrow.down.circle.fill" : "arrow.down.circle"
+            QuickActionTile(
+                title: strings.actions.discharge,
+                symbol: discharging ? "arrow.down.circle.fill" : "arrow.down.circle",
+                active: discharging,
+                tint: .orange,
+                disabled: !actions.canToggleDischarge,
+                help: dischargeHelp,
+                primaryAction: actions.toggleDischarge
             )
-        }
-        .brimAdaptiveGlassButton(active: discharging, tint: .orange)
-        .controlSize(.small)
-        .focusEffectDisabled()
-        .disabled(!actions.canToggleDischarge)
-        .help(dischargeHelp)
-        .accessibilityAddTraits(discharging ? .isSelected : [])
-    }
 
-    private var calibrateOrPauseControl: some View {
-        let active = actions.hasCalibration || paused
-        return Menu {
-            if state.capabilities.calibration {
-                Button(actions.hasCalibration ? strings.t("Show Calibration", "查看校准进度") : strings.t("Start Calibration", "开始电池校准")) {
-                    calibrateOrPause()
+            QuickActionTile(
+                title: calibrationTitle,
+                symbol: actions.hasCalibration || state.capabilities.calibration ? "gauge.with.dots.needle.67percent" : "pause.circle",
+                active: actions.hasCalibration || paused,
+                tint: .blue,
+                disabled: !actions.hasCalibration && (state.capabilities.calibration
+                    ? actions.isBusy || store.pendingLimit != nil || paused
+                    : !canPause || paused),
+                help: calibrationHelp,
+                primaryAction: calibrateOrPause
+            ) {
+                if state.capabilities.calibration {
+                    Button(actions.hasCalibration ? strings.t("Show Calibration", "查看校准进度") : strings.t("Start Calibration", "开始电池校准")) {
+                        calibrateOrPause()
+                    }
+                    .disabled(!actions.hasCalibration && (actions.isBusy || store.pendingLimit != nil || paused))
+                    Divider()
                 }
-                .disabled(!actions.hasCalibration && (actions.isBusy || store.pendingLimit != nil || paused))
-                Divider()
-            }
-            ForEach([1, 2, 4], id: \.self) { hours in
-                Button(strings.t("Pause Limit \(hours)h", "暂停限充 \(hours) 小时")) {
-                    pause(hours: hours)
+                ForEach([1, 2, 4], id: \.self) { hours in
+                    Button(strings.t("Pause Limit \(hours)h", "暂停限充 \(hours) 小时")) {
+                        pause(hours: hours)
+                    }
+                    .monospacedDigit()
+                    .disabled(!canPause)
                 }
-                .monospacedDigit()
-                .disabled(!canPause)
             }
-        } label: {
-            actionLabel(
-                calibrationTitle,
-                symbol: actions.hasCalibration || state.capabilities.calibration ? "gauge.with.dots.needle.67percent" : "pause.circle"
-            )
-        } primaryAction: {
-            calibrateOrPause()
         }
-        .menuStyle(.button)
-        .brimAdaptiveGlassButton(active: active, tint: .blue)
-        .controlSize(.small)
-        .focusEffectDisabled()
-        .disabled(!actions.hasCalibration && (state.capabilities.calibration
-            ? actions.isBusy || store.pendingLimit != nil || paused
-            : !canPause || paused))
-        .help(calibrationHelp)
-    }
-
-    private func actionLabel(_ title: String, symbol: String) -> some View {
-        HStack(spacing: 4) {
-            Image(systemName: symbol)
-                .font(.system(size: 12, weight: .semibold))
-            Text(title)
-                .font(.system(size: 11.5, weight: .medium))
-                .monospacedDigit()
-                .lineLimit(1)
-        }
-        .frame(maxWidth: .infinity, minHeight: 18)
     }
 
     @ViewBuilder
@@ -225,6 +186,134 @@ struct QuickActionsBar: View {
     private func pause(hours: Int) {
         guard canPause else { return }
         actions.pauseChargeLimit(hours: hours, strings: strings)
+    }
+}
+
+/// Uniform frosted-glass quick action tile so plain buttons and split-menu buttons share identical height,
+/// radius, fill, and border across macOS 14–27.
+private struct QuickActionTile<MenuContent: View>: View {
+    let title: String
+    let symbol: String
+    let active: Bool
+    let tint: Color
+    let disabled: Bool
+    let help: String
+    let primaryAction: () -> Void
+    let hasMenu: Bool
+    @ViewBuilder let menuContent: () -> MenuContent
+
+    @Environment(\.colorScheme) private var colorScheme
+    @State private var hovered = false
+
+    init(
+        title: String,
+        symbol: String,
+        active: Bool,
+        tint: Color,
+        disabled: Bool,
+        help: String,
+        primaryAction: @escaping () -> Void,
+        @ViewBuilder menuContent: @escaping () -> MenuContent
+    ) {
+        self.title = title
+        self.symbol = symbol
+        self.active = active
+        self.tint = tint
+        self.disabled = disabled
+        self.help = help
+        self.primaryAction = primaryAction
+        self.hasMenu = true
+        self.menuContent = menuContent
+    }
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
+        HStack(spacing: 0) {
+            Button(action: primaryAction) {
+                HStack(spacing: 4) {
+                    Image(systemName: symbol)
+                        .font(.system(size: 12, weight: .semibold))
+                    Text(title)
+                        .font(.system(size: 11.5, weight: .medium))
+                        .monospacedDigit()
+                        .lineLimit(1)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .padding(.leading, hasMenu ? 6 : 8)
+                .padding(.trailing, hasMenu ? 3 : 8)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .focusEffectDisabled()
+            .disabled(disabled)
+
+            if hasMenu {
+                Rectangle()
+                    .fill(active ? Color.white.opacity(0.24) : Color.primary.opacity(0.12))
+                    .frame(width: 0.6, height: 14)
+
+                Menu {
+                    menuContent()
+                } label: {
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: 8.5, weight: .semibold))
+                        .frame(width: 22, height: 30)
+                        .contentShape(Rectangle())
+                }
+                .menuStyle(.borderlessButton)
+                .menuIndicator(.hidden)
+                .fixedSize()
+                .focusEffectDisabled()
+                .disabled(disabled)
+            }
+        }
+        .foregroundStyle(active ? Color.white : .primary)
+        .frame(maxWidth: .infinity)
+        .frame(height: 30)
+        .background {
+            ZStack {
+                if active {
+                    shape.fill(tint.opacity(0.88))
+                } else {
+                    shape.fill(BrimGlass.neutralFill(for: colorScheme, elevated: true))
+                }
+                if !disabled && hovered {
+                    shape.fill(Color.primary.opacity(0.06))
+                }
+            }
+        }
+        .overlay {
+            if !active {
+                shape.strokeBorder(BrimGlass.specularRim(for: colorScheme), lineWidth: 0.5)
+                    .allowsHitTesting(false)
+            }
+        }
+        .opacity(disabled ? 0.42 : 1)
+        .onHover { hovered = $0 }
+        .help(help)
+        .accessibilityAddTraits(active ? .isSelected : [])
+    }
+}
+
+private extension QuickActionTile where MenuContent == EmptyView {
+    init(
+        title: String,
+        symbol: String,
+        active: Bool,
+        tint: Color,
+        disabled: Bool,
+        help: String,
+        primaryAction: @escaping () -> Void
+    ) {
+        self.title = title
+        self.symbol = symbol
+        self.active = active
+        self.tint = tint
+        self.disabled = disabled
+        self.help = help
+        self.primaryAction = primaryAction
+        self.hasMenu = false
+        self.menuContent = { EmptyView() }
     }
 }
 

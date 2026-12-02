@@ -22,6 +22,7 @@ struct DashboardView: View {
     @State private var selectedRange = DashboardRange.live
     @State private var liveSamples = LiveSampleBuffer()
     @State private var liveSnapshot: TelemetrySnapshot?
+    @State private var lastHistory: HistoryQueryResult?
     @State private var refreshCount = 0
     @State private var finishedRequest: DashboardRequest?
     @State private var loadedActivityRefresh: Int?
@@ -171,6 +172,9 @@ struct DashboardView: View {
         if case .history(let range) = request.range {
             await store.loadHistory(range: range)
             guard !Task.isCancelled else { return }
+            if let loaded = store.history, loaded.range == range.rawValue {
+                lastHistory = loaded
+            }
         }
         finishedRequest = request
     }
@@ -227,58 +231,40 @@ struct DashboardView: View {
 
     @ViewBuilder
     private func historyContent(isLoading: Bool, columns: Int) -> some View {
+        let activeHistory = history ?? (isLoading ? lastHistory : nil)
         let samples = selectedRange == .live && store.connection == .connected
-            ? liveSamples.chronological : history?.samples ?? []
-        if !samples.isEmpty {
-            DashboardCharts(
-                samples: samples,
-                from: history?.from,
-                to: history?.to,
-                range: selectedRange,
-                columns: columns,
-                currentLimit: snapshot?.state?.upperLimit,
-                config: snapshot?.state?.config,
-                temperatureUnit: preferences.temperatureUnit,
-                strings: strings
-            )
-            .id(selectedRange)
-        } else if isLoading {
-            historyStatus(strings.dashboard.loading, icon: "clock", detail: nil)
-        } else if store.connection != .connected {
-            historyStatus(
-                selectedRange == .live ? selectedRange.title(strings) : strings.dashboard.history,
-                icon: "chart.xyaxis.line",
-                detail: strings.t("Connect to the Brim daemon to view battery readings.", "连接 Brim 守护进程以查看电池读数。")
-            )
+            ? liveSamples.chronological
+            : activeHistory?.samples ?? []
+        let chartLoading = selectedRange != .live && isLoading && history == nil
+        let emptyMessage: String? = if store.connection != .connected {
+            strings.t("Connect to the Brim daemon to view battery readings.", "连接 Brim 守护进程以查看电池读数。")
         } else if selectedRange == .live {
-            historyStatus(strings.t("Waiting for Live Readings", "正在等待实时读数"), icon: "waveform", detail: nil)
-        } else if history == nil {
-            historyStatus(strings.t("Couldn’t Load History", "无法加载历史记录"), icon: "exclamationmark.circle", detail: nil)
+            strings.t("Waiting for live readings…", "正在等待实时读数…")
+        } else if !chartLoading && history == nil {
+            strings.t("Couldn’t load history for this range.", "无法加载该时间范围的历史记录。")
         } else {
-            historyStatus(
-                strings.dashboard.noData,
-                icon: "chart.xyaxis.line",
-                detail: strings.t("No battery readings were recorded in this range yet.", "此时间范围内暂无历史记录，后台每分钟会自动采集。")
-            )
+            nil
         }
-    }
+        let battery = snapshot?.power?.battery
+        let liveHealth = snapshot?.power?.calculations.healthByMaxCapacity
+        let liveCapacity = DashboardValue.capacityPair(battery?.maxCapacity, battery?.designCapacity)
 
-    private func historyStatus(_ title: String, icon: String, detail: String?) -> some View {
-        VStack(spacing: 8) {
-            Image(systemName: icon)
-                .font(.system(size: 22, weight: .medium))
-                .foregroundStyle(.secondary)
-                .accessibilityHidden(true)
-            Text(title).font(.headline)
-            if let detail {
-                Text(detail)
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
-            }
-        }
-        .frame(maxWidth: .infinity, minHeight: 168)
-        .brimGlassCard()
+        DashboardCharts(
+            samples: samples,
+            from: selectedRange == .live ? nil : activeHistory?.from,
+            to: selectedRange == .live ? nil : activeHistory?.to,
+            range: selectedRange,
+            columns: columns,
+            isLoading: chartLoading,
+            emptyMessage: emptyMessage,
+            currentLimit: snapshot?.state?.upperLimit,
+            liveHealthPercent: liveHealth.flatMap { $0 > 0 ? $0 : nil },
+            liveCapacityDetail: liveCapacity,
+            config: snapshot?.state?.config,
+            temperatureUnit: preferences.temperatureUnit,
+            strings: strings,
+            onSwitchToHistory: { selectedRange = .history(.thirtyDays) }
+        )
     }
 
     private func summaryStrip(compact: Bool) -> some View {

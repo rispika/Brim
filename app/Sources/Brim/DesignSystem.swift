@@ -198,22 +198,20 @@ struct BrimChromeIconButton: View {
 
     var body: some View {
         if #available(macOS 26.0, *) {
-            let button = Button(action: action) {
+            // Keep one uniform `.glass` circle geometry for active & inactive states so icons never resize.
+            Button(action: action) {
                 Image(systemName: symbol)
-                    .font(.system(size: 11.5, weight: .medium))
+                    .font(.system(size: 11.5, weight: active ? .semibold : .medium))
+                    .foregroundStyle(active ? Color.accentColor : .primary)
                     .frame(width: max(18, size - 8), height: max(18, size - 8))
             }
+            .buttonStyle(.glass)
             .buttonBorderShape(.circle)
             .controlSize(.small)
+            .tint(active ? .accentColor : nil)
             .focusEffectDisabled()
             .help(help)
             .accessibilityLabel(help)
-
-            if active {
-                button.buttonStyle(.glassProminent)
-            } else {
-                button.buttonStyle(.glass)
-            }
         } else {
             Button(action: action) {
                 Image(systemName: symbol)

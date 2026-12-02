@@ -67,7 +67,7 @@ struct QuickActionsBar: View {
         }
         .menuStyle(.button)
         .brimAdaptiveGlassButton(active: active, tint: .green)
-        .controlSize(.regular)
+        .controlSize(.small)
         .focusEffectDisabled()
         .disabled(!actions.canToggleTopUp)
         .help(topUpHelp)
@@ -81,7 +81,7 @@ struct QuickActionsBar: View {
             )
         }
         .brimAdaptiveGlassButton(active: discharging, tint: .orange)
-        .controlSize(.regular)
+        .controlSize(.small)
         .focusEffectDisabled()
         .disabled(!actions.canToggleDischarge)
         .help(dischargeHelp)
@@ -115,7 +115,7 @@ struct QuickActionsBar: View {
         }
         .menuStyle(.button)
         .brimAdaptiveGlassButton(active: active, tint: .blue)
-        .controlSize(.regular)
+        .controlSize(.small)
         .focusEffectDisabled()
         .disabled(!actions.hasCalibration && (state.capabilities.calibration
             ? actions.isBusy || store.pendingLimit != nil || paused
@@ -132,7 +132,7 @@ struct QuickActionsBar: View {
                 .monospacedDigit()
                 .lineLimit(1)
         }
-        .frame(maxWidth: .infinity, minHeight: 20)
+        .frame(maxWidth: .infinity, minHeight: 18)
     }
 
     @ViewBuilder
@@ -242,54 +242,49 @@ struct ProtectionQuickStrip: View {
     private var sailingOn: Bool { sailingSupported && sailingDelta > 0 }
     private var heatOn: Bool { config?.heatProtectionEnabled == true }
     private var heatTriggered: Bool { state.heatProtectionActive == true || state.statusMode == .heatProtection }
+    private var heatHelp: String {
+        guard heatOn else {
+            return strings.t("Enable Heat Protection to pause charging when battery warms up.",
+                             "开启高温保护，电池过热时自动暂停充电。")
+        }
+        if let threshold = config?.heatProtectionThresholdC {
+            let limit = threshold.formatted(.number.precision(.fractionLength(0...1)))
+            return strings.t("Heat Protection is enabled at \(limit)°C. Click to turn off.",
+                             "高温保护已开启，阈值为 \(limit)°C，点击关闭。")
+        }
+        return strings.t("Heat Protection is enabled. Click to turn off.", "高温保护已开启，点击关闭。")
+    }
     private var autoDischargeOn: Bool { config?.autoDischarge == true }
     private var sleepGuardOn: Bool { config?.disableChargingPreSleep == true }
 
     var body: some View {
         let items = availableItems
         if !items.isEmpty {
-            VStack(alignment: .leading, spacing: 7) {
-                HStack {
-                    Text(strings.t("Protections", "智能保护"))
-                        .font(.system(size: 11.5, weight: .semibold))
-                        .foregroundStyle(.secondary)
-                    Spacer()
-                    if let threshold = config?.heatProtectionThresholdC, heatOn {
-                        Text("\(strings.t("Heat", "温控")) \(Int(threshold.rounded()))°C")
-                            .font(.system(size: 10, weight: .medium))
-                            .foregroundStyle(heatTriggered ? Color.red : .secondary)
-                            .monospacedDigit()
-                    }
-                }
-
-                BrimGlassGroup(spacing: 6) {
-                    LazyVGrid(
-                        columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: min(items.count, 4)),
-                        spacing: 6
-                    ) {
-                        ForEach(items) { item in
-                            Button(action: item.action) {
-                                VStack(spacing: 3) {
-                                    Image(systemName: item.symbol)
-                                        .font(.system(size: 11.5, weight: .semibold))
-                                    Text(item.title)
-                                        .font(.system(size: 10, weight: .medium))
-                                        .lineLimit(1)
-                                        .minimumScaleFactor(0.8)
-                                }
-                                .frame(maxWidth: .infinity, minHeight: 34)
+            BrimGlassGroup(spacing: 4) {
+                HStack(spacing: 4) {
+                    ForEach(items) { item in
+                        Button(action: item.action) {
+                            HStack(spacing: 3) {
+                                Image(systemName: item.symbol)
+                                    .font(.system(size: 10.5, weight: .semibold))
+                                    .accessibilityHidden(true)
+                                Text(item.title)
+                                    .font(.system(size: 10, weight: .medium))
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.85)
                             }
-                            .brimAdaptiveGlassButton(active: item.active, tint: item.tint)
-                            .controlSize(.small)
-                            .focusEffectDisabled()
-                            .disabled(actions.isBusy)
-                            .help(item.help)
-                            .accessibilityAddTraits(item.active ? .isSelected : [])
+                            .frame(maxWidth: .infinity, minHeight: 18)
                         }
+                        .brimAdaptiveGlassButton(active: item.active, tint: item.tint)
+                        .controlSize(.small)
+                        .focusEffectDisabled()
+                        .disabled(actions.isBusy)
+                        .help(item.help)
+                        .accessibilityAddTraits(item.active ? .isSelected : [])
                     }
                 }
             }
-            .brimGlassCard(horizontalPadding: 13, verticalPadding: 10)
+            .brimGlassCard(horizontalPadding: 10, verticalPadding: 7)
         }
     }
 
@@ -330,9 +325,7 @@ struct ProtectionQuickStrip: View {
                 symbol: heatTriggered ? "thermometer.high" : "thermometer.medium",
                 active: heatOn,
                 tint: heatTriggered ? .red : .orange,
-                help: heatOn
-                    ? strings.t("Heat Protection is enabled. Click to pause.", "高温保护已开启，点击关闭。")
-                    : strings.t("Enable Heat Protection to pause charging when battery warms up.", "开启高温保护，电池过热时自动暂停充电。"),
+                help: heatHelp,
                 action: {
                     actions.clearFeedback()
                     Task { await store.setHeatProtection(enabled: !heatOn) }
@@ -360,7 +353,7 @@ struct ProtectionQuickStrip: View {
         if state.capabilities.sleepHooks {
             result.append(QuickToggleItem(
                 id: "sleep",
-                title: strings.t("Sleep", "睡眠护电"),
+                title: strings.t("Sleep", "睡眠"),
                 symbol: "moon.fill",
                 active: sleepGuardOn,
                 tint: .indigo,

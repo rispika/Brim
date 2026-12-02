@@ -105,7 +105,7 @@ struct LiveMetricsFooter: View {
                 }
             }
         }
-        .brimGlassCard(horizontalPadding: 13, verticalPadding: 9)
+        .brimGlassCard(horizontalPadding: 12, verticalPadding: 8)
     }
 
     private var collapsedSummary: String? {

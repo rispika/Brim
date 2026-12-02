@@ -16,7 +16,7 @@ struct PowerModeWidget: View {
             }
             .disabled(actions.isBusy)
         }
-        .brimGlassCard(horizontalPadding: 13, verticalPadding: 9)
+        .brimGlassCard(horizontalPadding: 12, verticalPadding: 8)
     }
 }
 

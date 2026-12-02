@@ -97,7 +97,7 @@ struct EnergyConsumersSection: View {
                 }
             }
         }
-        .brimGlassCard(horizontalPadding: 13, verticalPadding: 9)
+        .brimGlassCard(horizontalPadding: 12, verticalPadding: 8)
     }
 
     private func emptyState(_ text: String) -> some View {

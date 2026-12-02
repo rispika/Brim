@@ -27,161 +27,184 @@ struct ChargeHeroCard: View {
         return systemCharge.map { "\($0)%" } ?? "—"
     }
 
-    private var statusTextColor: Color {
-        let mode = state.displayStatusMode(battery: battery, hasCalibration: hasCalibration)
-        switch mode {
-        case .heatProtection: return .red
-        case .discharging, .autoDischarging: return .orange
-        default: return .primary.opacity(0.88)
+    private var statusMode: BrimStatusMode {
+        state.displayStatusMode(battery: battery, hasCalibration: hasCalibration)
+    }
+
+    private var statusExplanation: String {
+        state.plainStatusExplanation(power: power, hasCalibration: hasCalibration, strings: strings)
+    }
+
+    private var statusNotice: String? {
+        switch statusMode {
+        case .heatProtection:
+            return strings.t("Charging paused until the battery cools.", "电池冷却后将恢复充电。")
+        case .calibrating:
+            return strings.t("Rechecking battery charge readings.", "正在校准电池电量读数。")
+        case .topUp:
+            return strings.t("The \(state.upperLimit)% limit resumes after this charge.", "本次充电结束后恢复 \(state.upperLimit)% 上限。")
+        case .autoDischarging:
+            return strings.t("Discharging down to \(state.upperLimit)%.", "正在放电至 \(state.upperLimit)%。")
+        case .discharging:
+            return strings.t("Adapter power is paused.", "已暂停适配器供电。")
+        default:
+            return state.chargeControlPaused
+                ? strings.t("Charge limit is temporarily paused.", "充电上限已临时暂停。")
+                : nil
         }
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 9) {
-            HStack(alignment: .center, spacing: 8) {
-                Button {
-                    hardwareOverride = !hardwareVisible
-                } label: {
-                    HStack(alignment: .firstTextBaseline, spacing: 6) {
-                        Text(chargeText)
-                            .font(.system(size: 38, weight: .semibold, design: .rounded))
-                            .tracking(-1.4)
-                            .monospacedDigit()
-                            .foregroundStyle(.primary)
-                        if rawCharge != nil {
-                            Text(hardwareVisible ? strings.t("RAW", "硬件") : "macOS")
-                                .font(.system(size: 10, weight: .medium))
-                                .foregroundStyle(.secondary)
-                                .padding(.horizontal, 6)
-                                .padding(.vertical, 2)
-                                .background(
-                                    colorScheme == .dark ? Color.white.opacity(0.08) : Color.black.opacity(0.06),
-                                    in: Capsule()
-                                )
-                        }
-                    }
-                }
-                .buttonStyle(.plain)
-                .focusEffectDisabled()
-                .disabled(rawCharge == nil)
-                .help(
-                    rawCharge == nil
-                        ? strings.t("Hardware charge is unavailable", "硬件电量不可用")
-                        : strings.t("Click to switch between macOS and hardware charge", "点击切换 macOS 与硬件原始电量")
-                )
-                .accessibilityLabel(
-                    hardwareVisible
-                        ? strings.t("Hardware charge", "硬件电量")
-                        : strings.t("macOS charge", "macOS 电量")
-                )
-                .accessibilityValue(chargeText)
+        VStack(alignment: .leading, spacing: 7) {
+            statusHeader
 
-                Spacer(minLength: 6)
-
-                // Quiet Apple-style status indicator: single semantic dot + clean monochrome label.
-                HStack(spacing: 6) {
-                    Circle()
-                        .fill(status.color)
-                        .frame(width: 7, height: 7)
-                    Text(status.title)
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(statusTextColor)
-                        .lineLimit(1)
-                }
-                .accessibilityElement(children: .combine)
-            }
-
-            // Plain-language status explanation + compact telemetry metadata.
-            VStack(alignment: .leading, spacing: 4) {
-                Text(state.plainStatusExplanation(power: power, hasCalibration: hasCalibration, strings: strings))
-                    .font(.system(size: 11.5))
+            if let statusNotice {
+                Text(statusNotice)
+                    .font(.system(size: 10.5, weight: .medium))
                     .foregroundStyle(.secondary)
                     .monospacedDigit()
-                    .lineLimit(2)
-                    .fixedSize(horizontal: false, vertical: true)
-
-                if !metadataItems.isEmpty {
-                    HStack(spacing: 0) {
-                        ForEach(Array(metadataItems.enumerated()), id: \.offset) { index, item in
-                            if index > 0 {
-                                Text("  ·  ")
-                                    .foregroundStyle(.secondary.opacity(0.45))
-                            }
-                            HStack(spacing: 3) {
-                                if let symbol = item.symbol {
-                                    Image(systemName: symbol)
-                                        .font(.system(size: 9.5, weight: .medium))
-                                }
-                                Text(item.text)
-                            }
-                            .foregroundStyle(item.color)
-                        }
-                        Spacer(minLength: 0)
-                    }
-                    .font(.system(size: 10.5, weight: .medium))
-                    .monospacedDigit()
                     .lineLimit(1)
-                }
+                    .help(statusExplanation)
             }
 
-            BrimHairline()
-                .padding(.vertical, 1)
-
-            // Unified Apple Control Center charge limit slider inside the primary glass module.
             ChargeLimitSliderView(
                 actions: actions,
                 state: state,
                 battery: battery,
-                strings: strings,
-                embedded: true
+                strings: strings
             )
         }
-        .brimGlassCard(horizontalPadding: 14, verticalPadding: 12, elevated: true)
+        .brimGlassCard(horizontalPadding: 12, verticalPadding: 10, elevated: true)
         .onChange(of: isPopoverOpen) { _, isOpen in
             if !isOpen { hardwareOverride = nil }
         }
         .onChange(of: preferences.preferHardwareCharge) { hardwareOverride = nil }
     }
 
+    private var statusHeader: some View {
+        HStack(spacing: 8) {
+            chargeReading
+            VStack(alignment: .trailing, spacing: 2) {
+                HStack(spacing: 5) {
+                    Circle()
+                        .fill(status.color)
+                        .frame(width: 7, height: 7)
+                        .accessibilityHidden(true)
+                    Text(status.title)
+                        .font(.system(size: 12, weight: .semibold))
+                        .lineLimit(1)
+                }
+                .help(statusExplanation)
+
+                microTelemetry
+            }
+            .frame(maxWidth: .infinity, alignment: .trailing)
+        }
+        .frame(minHeight: 38)
+    }
+
+    private var microTelemetry: some View {
+        let items = metadataItems
+        var line = AttributedString()
+        for (index, item) in items.enumerated() {
+            if index > 0 { line += AttributedString(" · ") }
+            var reading = AttributedString(item.text)
+            reading.foregroundColor = item.color
+            line += reading
+        }
+        return Text(line)
+            .font(.system(size: 10, weight: .medium))
+            .foregroundStyle(.secondary)
+            .monospacedDigit()
+            .lineLimit(1)
+            .minimumScaleFactor(0.85)
+            .accessibilityLabel(items.map(\.accessibilityLabel).joined(separator: strings.t(", ", "，")))
+    }
+
+    private var chargeReading: some View {
+        Button {
+            hardwareOverride = !hardwareVisible
+        } label: {
+            HStack(alignment: .firstTextBaseline, spacing: 5) {
+                Text(chargeText)
+                    .font(.system(size: 28, weight: .semibold, design: .rounded))
+                    .monospacedDigit()
+                    .foregroundStyle(.primary)
+                if rawCharge != nil {
+                    Text(hardwareVisible ? strings.t("RAW", "硬件") : "macOS")
+                        .font(.system(size: 9.5, weight: .medium))
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(
+                            colorScheme == .dark ? Color.white.opacity(0.08) : Color.black.opacity(0.06),
+                            in: Capsule()
+                        )
+                }
+            }
+            .fixedSize()
+        }
+        .buttonStyle(.plain)
+        .focusEffectDisabled()
+        .disabled(rawCharge == nil)
+        .help(
+            rawCharge == nil
+                ? strings.t("Hardware charge is unavailable", "硬件电量不可用")
+                : strings.t("Click to switch between macOS and hardware charge", "点击切换 macOS 与硬件原始电量")
+        )
+        .accessibilityLabel(
+            hardwareVisible
+                ? strings.t("Hardware charge", "硬件电量")
+                : strings.t("macOS charge", "macOS 电量")
+        )
+        .accessibilityValue(chargeText)
+    }
+
     private struct MetadataItem {
         let text: String
-        let symbol: String?
-        let color: Color
+        let accessibilityLabel: String
+        var color: Color? = nil
     }
 
     private var metadataItems: [MetadataItem] {
         var items: [MetadataItem] = []
         if let temperature = state.batteryTemperatureC ?? battery?.temperatureC, temperature > 0 {
-            let color: Color = state.heatProtectionActive == true || state.statusMode == .heatProtection
-                ? .red : temperature > 33 ? .orange : .secondary
+            let threshold = state.config?.heatProtectionThresholdC ?? 35
+            let isHot = state.heatProtectionActive == true || statusMode == .heatProtection || temperature >= threshold
+            let reading = preferences.temperatureUnit.format(temperature)
             items.append(MetadataItem(
-                text: preferences.temperatureUnit.format(temperature),
-                symbol: "thermometer.medium",
-                color: color
+                text: reading,
+                accessibilityLabel: strings.t("Battery temperature \(reading)", "电池温度 \(reading)"),
+                color: isHot ? .red : temperature > 33 ? .orange : nil
             ))
         }
-        if let timeRemaining {
-            items.append(MetadataItem(text: timeRemaining, symbol: "clock", color: .secondary))
+        if let health = power?.calculations.healthByMaxCapacity, health > 0 {
+            items.append(MetadataItem(
+                text: "\(health)%",
+                accessibilityLabel: strings.t("Battery health \(health)%", "电池健康度 \(health)%")
+            ))
         }
-        items.append(MetadataItem(
-            text: state.chargeControlMode.daemonLabel(strings: strings),
-            symbol: nil,
-            color: .secondary
-        ))
+        if let minutes = battery?.timeRemainingMinutes, minutes > 0 {
+            let duration = compactDuration(minutes: minutes)
+            let charging = (battery?.charging ?? state.charging) == true
+            items.append(MetadataItem(
+                text: duration,
+                accessibilityLabel: charging
+                    ? strings.t("\(duration) to full", "约 \(duration) 充满")
+                    : strings.t("\(duration) left", "剩余 \(duration)")
+            ))
+        }
+        let mode = state.chargeControlMode.daemonLabel(strings: strings)
+        items.append(MetadataItem(text: mode, accessibilityLabel: mode))
         return items
     }
 
-    private var timeRemaining: String? {
-        guard let minutes = battery?.timeRemainingMinutes, minutes > 0 else { return nil }
+    private func compactDuration(minutes: Int) -> String {
         let hours = minutes / 60
         let remainder = minutes % 60
-        let duration = hours == 0 ? "\(remainder)m" : remainder == 0 ? "\(hours)h" : "\(hours)h \(remainder)m"
-        let chineseDuration = hours == 0 ? "\(remainder) 分钟" : remainder == 0 ? "\(hours) 小时"
-            : "\(hours) 小时 \(remainder) 分钟"
-        if (battery?.charging ?? state.charging) == true {
-            return strings.t("\(duration) to full", "约 \(chineseDuration) 充满")
-        }
-        return strings.t("\(duration) left", "剩余 \(chineseDuration)")
+        if hours == 0 { return strings.t("\(remainder)m", "\(remainder)分") }
+        if remainder == 0 { return strings.t("\(hours)h", "\(hours)时") }
+        return strings.t("\(hours)h \(remainder)m", "\(hours)时\(remainder)分")
     }
 }
 

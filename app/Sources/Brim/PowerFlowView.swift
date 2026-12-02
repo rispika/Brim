@@ -26,39 +26,24 @@ struct PowerFlowView: View {
     private var supplyWarning: Bool { power?.hasSupplyWarning(state: state) == true }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Text(strings.t("Power Flow", "功率流向"))
-                    .font(.system(size: 12, weight: .semibold))
-                Spacer()
-                Text(flowSummary)
-                    .font(.system(size: 10.5, weight: .medium))
-                    .foregroundStyle(.secondary)
-                    .monospacedDigit()
-                    .lineLimit(1)
-            }
-
-            topologyDiagram
-                .frame(height: 152)
-        }
-        .brimGlassCard(horizontalPadding: 13, verticalPadding: 10)
+        topologyDiagram
+            .frame(height: 126)
+            .brimGlassCard(horizontalPadding: 12, verticalPadding: 8)
     }
 
-    private var flowSummary: String {
-        var parts: [String] = []
-        if let adapterDetail { parts.append(adapterDetail) }
+    private var flowStatus: String? {
         if acToSystemActive && acToBatteryActive {
-            parts.append(strings.t("Charging & Powering", "同步供电并充电"))
+            return strings.t("Charging & Powering", "同步供电并充电")
         } else if acToSystemActive && batteryToSystemActive {
-            parts.append(strings.t("Dual Supply", "适配器 + 电池双路供电"))
+            return strings.t("Dual Supply", "适配器 + 电池双路供电")
         } else if acToSystemActive {
-            parts.append(strings.t("Direct AC", "适配器直供电"))
+            return strings.t("Direct AC", "适配器直供电")
         } else if batteryToSystemActive {
-            parts.append(strings.t("On Battery", "电池供电"))
+            return strings.t("On Battery", "电池供电")
         } else if acActive {
-            parts.append(strings.t("Idle", "待机"))
+            return strings.t("Idle", "待机")
         }
-        return parts.joined(separator: " · ")
+        return nil
     }
 
     private var topologyDiagram: some View {
@@ -67,11 +52,18 @@ struct PowerFlowView: View {
             let cx = w / 2
             let leftX = max(52, w * 0.22)
             let rightX = min(w - 52, w * 0.78)
-            let adapterCenterY: CGFloat = 18
-            let stemTopY: CGFloat = 36
-            let busY: CGFloat = 56
-            let bottomCircleY: CGFloat = 94
-            let circleRadius: CGFloat = 17
+            let adapterCenterY: CGFloat = 15
+            let stemTopY: CGFloat = 30
+            let busY: CGFloat = 46
+            let bottomCircleY: CGFloat = 78
+            let circleRadius: CGFloat = 15
+            let nodeTop = bottomCircleY - circleRadius
+            let nodeHeight = geometry.size.height - nodeTop
+            let nodeCenterY = nodeTop + nodeHeight / 2
+            let arrowGap: CGFloat = 4
+            let downArrowTipY = nodeTop - arrowGap
+            let leftArrowTipX = leftX + circleRadius + arrowGap
+            let headingWidth = w * 0.28
 
             ZStack {
                 // Animated 3-route electrical bus canvas
@@ -89,7 +81,7 @@ struct PowerFlowView: View {
 
                     Canvas { context, _ in
                         let dormant = Color.primary.opacity(0.12)
-                        let corner: CGFloat = 12
+                        let corner: CGFloat = 10
 
                         // Route 1: Adapter -> System (top-center down to bus, left, then down into System)
                         let acToSys = Path { p in
@@ -104,7 +96,7 @@ struct PowerFlowView: View {
                                 to: CGPoint(x: leftX, y: busY + corner),
                                 control: CGPoint(x: leftX, y: busY)
                             )
-                            p.addLine(to: CGPoint(x: leftX, y: bottomCircleY - circleRadius - 4))
+                            p.addLine(to: CGPoint(x: leftX, y: downArrowTipY - 1))
                         }
 
                         // Route 2: Adapter -> Battery (top-center down to bus, right, then down into Battery)
@@ -120,13 +112,13 @@ struct PowerFlowView: View {
                                 to: CGPoint(x: rightX, y: busY + corner),
                                 control: CGPoint(x: rightX, y: busY)
                             )
-                            p.addLine(to: CGPoint(x: rightX, y: bottomCircleY - circleRadius - 4))
+                            p.addLine(to: CGPoint(x: rightX, y: downArrowTipY - 1))
                         }
 
                         // Route 3: Battery -> System (horizontal bottom bus right-to-left)
                         let battToSys = Path { p in
-                            p.move(to: CGPoint(x: rightX - circleRadius - 6, y: bottomCircleY))
-                            p.addLine(to: CGPoint(x: leftX + circleRadius + 6, y: bottomCircleY))
+                            p.move(to: CGPoint(x: rightX - circleRadius - arrowGap, y: bottomCircleY))
+                            p.addLine(to: CGPoint(x: leftArrowTipX + 1, y: bottomCircleY))
                         }
 
                         // Draw dormant rails so all 3 electrical paths are always clearly legible.
@@ -145,15 +137,15 @@ struct PowerFlowView: View {
                         )
                         if acToSystemActive {
                             context.stroke(acToSys, with: .color(neutralFlow), style: flowStyle)
-                            drawDownArrow(context, x: leftX, tipY: bottomCircleY - circleRadius - 3, color: neutralFlow)
+                            drawDownArrow(context, x: leftX, tipY: downArrowTipY, color: neutralFlow)
                         }
                         if acToBatteryActive {
                             context.stroke(acToBatt, with: .color(.green), style: flowStyle)
-                            drawDownArrow(context, x: rightX, tipY: bottomCircleY - circleRadius - 3, color: .green)
+                            drawDownArrow(context, x: rightX, tipY: downArrowTipY, color: .green)
                         }
                         if batteryToSystemActive {
                             context.stroke(battToSys, with: .color(.orange), style: flowStyle)
-                            drawLeftArrow(context, tipX: leftX + circleRadius + 5, y: bottomCircleY, color: .orange)
+                            drawLeftArrow(context, tipX: leftArrowTipX, y: bottomCircleY, color: .orange)
                         }
 
                         // Central power bus junction dot
@@ -174,9 +166,11 @@ struct PowerFlowView: View {
                     symbol: "laptopcomputer",
                     watts: watts(systemPower),
                     active: true,
-                    tint: nil
+                    tint: nil,
+                    diameter: circleRadius * 2
                 )
-                .position(x: leftX, y: bottomCircleY + 18.5)
+                .frame(height: nodeHeight, alignment: .top)
+                .position(x: leftX, y: nodeCenterY)
 
                 // Bottom-Right Node: Battery
                 bottomNode(
@@ -184,9 +178,39 @@ struct PowerFlowView: View {
                     symbol: batterySymbol,
                     watts: batteryWatts,
                     active: chargingBattery || dischargingBattery,
-                    tint: chargingBattery ? .green : (dischargingBattery ? .orange : nil)
+                    tint: chargingBattery ? .green : (dischargingBattery ? .orange : nil),
+                    diameter: circleRadius * 2
                 )
-                .position(x: rightX, y: bottomCircleY + 18.5)
+                .frame(height: nodeHeight, alignment: .top)
+                .position(x: rightX, y: nodeCenterY)
+            }
+            .overlay(alignment: .topLeading) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(strings.t("Power Flow", "功率流向"))
+                        .font(.system(size: 12, weight: .semibold))
+                        .accessibilityAddTraits(.isHeader)
+                    if let adapterDetail {
+                        Text(adapterDetail)
+                            .font(.system(size: 10.5, weight: .medium))
+                            .foregroundStyle(.secondary)
+                            .monospacedDigit()
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.85)
+                    }
+                }
+                .frame(width: headingWidth, alignment: .leading)
+                .padding(.top, 2)
+            }
+            .overlay(alignment: .topTrailing) {
+                if let flowStatus {
+                    Text(flowStatus)
+                        .font(.system(size: 10.5, weight: .medium))
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.trailing)
+                        .lineLimit(2)
+                        .frame(width: headingWidth, alignment: .trailing)
+                        .padding(.top, 2)
+                }
             }
         }
     }
@@ -218,14 +242,14 @@ struct PowerFlowView: View {
                     .font(.system(size: 10.5, weight: .medium))
                     .foregroundStyle(.secondary)
                 Text(watts(acPower))
-                    .font(.system(size: 13, weight: .semibold, design: .rounded))
+                    .font(.system(size: 12.5, weight: .semibold, design: .rounded))
                     .foregroundStyle(acActive ? .primary : .secondary)
                     .monospacedDigit()
             }
         }
         .padding(.leading, 5)
         .padding(.trailing, 11)
-        .padding(.vertical, 4)
+        .padding(.vertical, 3)
         .background {
             Capsule()
                 .fill(colorScheme == .dark ? Color.white.opacity(acActive ? 0.09 : 0.04) : Color.black.opacity(acActive ? 0.05 : 0.025))
@@ -244,7 +268,8 @@ struct PowerFlowView: View {
         symbol: String,
         watts: String,
         active: Bool,
-        tint: Color?
+        tint: Color?,
+        diameter: CGFloat
     ) -> some View {
         let iconColor: Color = if let tint {
             tint
@@ -266,7 +291,7 @@ struct PowerFlowView: View {
             Color.black.opacity(active ? 0.12 : 0.06)
         }
 
-        return VStack(spacing: 3.5) {
+        return VStack(spacing: 2) {
             ZStack {
                 Circle().fill(circleFill)
                 Circle().strokeBorder(strokeColor, lineWidth: 0.5)
@@ -274,13 +299,13 @@ struct PowerFlowView: View {
                     .font(.system(size: 13.5, weight: .medium))
                     .foregroundStyle(iconColor)
             }
-            .frame(width: 34, height: 34)
+            .frame(width: diameter, height: diameter)
 
             Text(title)
                 .font(.system(size: 10, weight: .medium))
                 .foregroundStyle(.secondary)
             Text(watts)
-                .font(.system(size: 13.5, weight: .semibold, design: .rounded))
+                .font(.system(size: 12.5, weight: .semibold, design: .rounded))
                 .foregroundStyle(tint ?? (active ? .primary : .secondary))
         }
         .monospacedDigit()

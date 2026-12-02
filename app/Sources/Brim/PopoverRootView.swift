@@ -18,7 +18,7 @@ struct PopoverRootView: View {
     private var store: BrimStore { actions.store }
     private var strings: BrimL10n { preferences.strings }
     private var lowPower: LowPowerStatus? { store.snapshot?.state?.lowPowerMode ?? store.lowPowerStatus }
-    private let headerHeight: CGFloat = 42
+    private let headerHeight: CGFloat = 38
 
     var body: some View {
         VStack(spacing: 0) {
@@ -26,7 +26,7 @@ struct PopoverRootView: View {
 
             ScrollViewReader { scroll in
                 ScrollView(.vertical) {
-                    VStack(alignment: .leading, spacing: 8) {
+                    VStack(alignment: .leading, spacing: 7) {
                         if store.connection == .connected {
                             connectedContent {
                                 isCalibrationExpanded = true
@@ -40,9 +40,9 @@ struct PopoverRootView: View {
                         }
                     }
                     .id("popover-top")
-                    .padding(.horizontal, 12)
-                    .padding(.top, 8)
-                    .padding(.bottom, 12)
+                    .padding(.horizontal, 11)
+                    .padding(.top, 6)
+                    .padding(.bottom, 10)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .fixedSize(horizontal: false, vertical: true)
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
@@ -114,7 +114,7 @@ struct PopoverRootView: View {
                 }
             }
         }
-        .padding(.horizontal, 12)
+        .padding(.horizontal, 11)
         .frame(height: headerHeight)
         .overlay(alignment: .bottom) { BrimHairline() }
     }
@@ -163,25 +163,24 @@ struct PopoverRootView: View {
             .id("calibration")
         }
 
-        if !preferences.compactPopoverMode {
-            ForEach(preferences.orderedPopoverWidgets) { widget in
-                switch widget {
-                case .powerFlow:
-                    if preferences.showPowerFlowInPopover {
-                        PowerFlowView(power: snapshot?.power, state: snapshot?.state, panelState: panelState, strings: strings)
-                    }
-                case .powerMode:
-                    if preferences.showPowerModeInPopover, let lowPower, lowPower.supported {
-                        PowerModeWidget(actions: actions, status: lowPower, strings: strings)
-                    }
-                case .energyConsumers:
-                    if preferences.showEnergySectionInPopover {
-                        EnergyConsumersSection(panelState: panelState, strings: strings)
-                    }
-                case .specifications:
-                    if preferences.showMetricsFooterInPopover {
-                        LiveMetricsFooter(actions: actions, preferences: preferences)
-                    }
+        let widgets: [PopoverWidgetID] = preferences.compactPopoverMode ? [.powerFlow] : preferences.orderedPopoverWidgets
+        ForEach(widgets) { widget in
+            switch widget {
+            case .powerFlow:
+                if preferences.showPowerFlowInPopover {
+                    PowerFlowView(power: snapshot?.power, state: snapshot?.state, panelState: panelState, strings: strings)
+                }
+            case .powerMode:
+                if preferences.showPowerModeInPopover, let lowPower, lowPower.supported {
+                    PowerModeWidget(actions: actions, status: lowPower, strings: strings)
+                }
+            case .energyConsumers:
+                if preferences.showEnergySectionInPopover {
+                    EnergyConsumersSection(panelState: panelState, strings: strings)
+                }
+            case .specifications:
+                if preferences.showMetricsFooterInPopover {
+                    LiveMetricsFooter(actions: actions, preferences: preferences)
                 }
             }
         }

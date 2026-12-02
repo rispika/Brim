@@ -7,7 +7,6 @@ struct ChargeLimitSliderView: View {
     let state: TelemetryState
     let battery: PowerTelemetry.Battery?
     let strings: BrimL10n
-    var embedded: Bool = false
 
     @State private var dragDraft: Double?
 
@@ -40,62 +39,51 @@ struct ChargeLimitSliderView: View {
     }
 
     var body: some View {
-        if embedded {
-            content
-        } else {
-            content
-                .brimGlassCard(horizontalPadding: 14, verticalPadding: 11)
-        }
-    }
-
-    private var content: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Text(strings.dashboard.chargeLimit)
-                    .font(.system(size: 11.5, weight: .medium))
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 8) {
+                Text(showsSailing
+                    ? "\(max(0, displayedLimit - sailingDelta))–\(displayedLimit)%"
+                    : strings.t("Limit", "上限"))
+                    .font(.system(size: 11, weight: .medium))
                     .foregroundStyle(.secondary)
-                if showsSailing {
-                    Text("\(max(0, displayedLimit - sailingDelta))–\(displayedLimit)%")
-                        .font(.system(size: 10.5, weight: .medium))
-                        .foregroundStyle(.secondary.opacity(0.85))
-                        .monospacedDigit()
-                }
-                Spacer()
-                if store.pendingLimit != nil {
-                    ProgressView()
-                        .controlSize(.mini)
-                        .scaleEffect(0.75)
-                        .help(strings.t("Applying charge limit", "正在应用充电上限"))
-                }
+                    .monospacedDigit()
+                    .fixedSize()
+
+                nativeSlider
+
                 if canRecharge {
+                    let title = strings.t("Charge once to \(limit)%", "单次充电至 \(limit)%")
                     Button {
                         recharge()
                     } label: {
-                        Label(strings.t("Charge Now", "立即回充"), systemImage: "bolt.fill")
+                        Image(systemName: "bolt.fill")
                             .font(.system(size: 10, weight: .medium))
                     }
                     .controlSize(.mini)
                     .brimAdaptiveGlassButton(active: false)
                     .focusEffectDisabled()
-                    .help(strings.t("Charge once to \(limit)%", "单次充电至 \(limit)%"))
+                    .help(title)
+                    .accessibilityLabel(title)
+                }
+                if store.pendingLimit != nil {
+                    ProgressView()
+                        .controlSize(.mini)
+                        .scaleEffect(0.75)
+                        .help(strings.t("Applying charge limit", "正在应用充电上限"))
+                        .accessibilityLabel(strings.t("Applying charge limit", "正在应用充电上限"))
                 }
                 Text("\(displayedLimit)%")
-                    .font(.system(size: 14, weight: .semibold, design: .rounded))
+                    .font(.system(size: 13.5, weight: .semibold, design: .rounded))
                     .foregroundStyle(canAdjust ? .primary : .secondary)
                     .monospacedDigit()
+                    .fixedSize()
+                    .frame(minWidth: 36, alignment: .trailing)
+                    .accessibilityHidden(true)
             }
+            .help(disabledReason ?? "")
 
-            nativeSlider
-
-            // Official macOS Segmented Picker for instant AlDente-style limit presets with Liquid Glass droplet lens.
             if presetOptions.count >= 2 && disabledReason == nil {
                 presetPicker
-            }
-
-            if let disabledReason {
-                Text(disabledReason)
-                    .font(.system(size: 10.5))
-                    .foregroundStyle(.secondary)
             }
         }
     }
@@ -138,6 +126,7 @@ struct ChargeLimitSliderView: View {
         .disabled(!canAdjust)
         .accessibilityLabel(strings.dashboard.chargeLimit)
         .accessibilityValue(strings.t("\(displayedLimit) percent", "\(displayedLimit)%"))
+        .accessibilityHint(disabledReason ?? "")
         .accessibilityAction(named: Text(strings.t("Charge once to limit", "单次充电至上限")), recharge)
     }
 
@@ -151,7 +140,7 @@ struct ChargeLimitSliderView: View {
 
         return Picker(strings.t("Charge Presets", "充电预设"), selection: selection) {
             ForEach(presetOptions, id: \.self) { preset in
-                Text(presetTitle(preset))
+                Text("\(preset)%")
                     .monospacedDigit()
                     .tag(Optional(preset))
             }
@@ -160,16 +149,6 @@ struct ChargeLimitSliderView: View {
         .labelsHidden()
         .controlSize(.small)
         .disabled(!canAdjust)
-    }
-
-    private func presetTitle(_ preset: Int) -> String {
-        switch preset {
-        case 60: strings.t("60% Eco", "60% 长寿")
-        case 80: strings.t("80% Desk", "80% 均衡")
-        case 90: strings.t("90%", "90%")
-        case 100: strings.t("100%", "100%")
-        default: "\(preset)%"
-        }
     }
 
     private func snap(_ value: Int) -> Int {

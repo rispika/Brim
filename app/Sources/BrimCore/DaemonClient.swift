@@ -204,8 +204,26 @@ public struct DaemonClient: Sendable {
     private func mutate(method: String, resource: String, body: Data? = nil) async throws -> String {
         let data = try await socket.request(method: method, resource: resource, body: body)
         if data.isEmpty { return "" }
+        if let text = try? JSONDecoder().decode(String.self, from: data) {
+            return text
+        }
+        if let ack = try? JSONDecoder().decode(MutationAckResponse.self, from: data),
+           ack.ok != nil || ack.message != nil {
+            if ack.ok == false {
+                throw DaemonConnectionError.httpError(
+                    statusCode: 200,
+                    message: ack.message ?? "Daemon reported an unsuccessful mutation."
+                )
+            }
+            return ack.message ?? "ok"
+        }
         return try decode(String.self, from: data)
     }
+}
+
+private struct MutationAckResponse: Decodable {
+    let ok: Bool?
+    let message: String?
 }
 
 private func encode<Value: Encodable>(_ value: Value) throws -> Data {

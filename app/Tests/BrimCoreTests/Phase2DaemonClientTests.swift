@@ -366,6 +366,35 @@ struct Phase2DaemonClientTests {
     }
 
     @Test
+    func calibrationMutationsDecodeDaemonObjectAckResponses() async throws {
+        let path = temporarySocketPath()
+        let server = try MockUnixServer(path: path) { connection in
+            let request = try connection.readRequest()
+            switch request.startLine {
+            case "POST /calibration/start HTTP/1.1":
+                try connection.writeResponse(#"{"ok":true}"#, status: "201 Created")
+            case "POST /calibration/pause HTTP/1.1",
+                 "POST /calibration/resume HTTP/1.1",
+                 "POST /calibration/cancel HTTP/1.1":
+                try connection.writeResponse(#"{"ok":true}"#, status: "200 OK")
+            default:
+                try connection.writeResponse(#"{"unexpected":123}"#, status: "200 OK")
+            }
+        }
+        defer { server.stop() }
+
+        let client = DaemonClient(socketPath: path)
+        #expect(try await client.startCalibration() == "ok")
+        #expect(try await client.pauseCalibration() == "ok")
+        #expect(try await client.resumeCalibration() == "ok")
+        #expect(try await client.cancelCalibration() == "ok")
+
+        await #expect(throws: DaemonConnectionError.self) {
+            _ = try await client.setLimit(80)
+        }
+    }
+
+    @Test
     func phase2SSEEventsDecodeAndTriggerTelemetryRefresh() async throws {
         let path = temporarySocketPath()
         let server = try MockUnixServer(path: path) { connection in

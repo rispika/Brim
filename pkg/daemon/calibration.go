@@ -578,15 +578,11 @@ func (d *Daemon) getCalibrationStatus() *calibration.Status {
 			remain = int(time.Until(effectiveEnd).Seconds())
 		}
 	}
-	msg := st.LastError
-	// Default target for PostHold is the snapshot upper limit (fallback to current conf upper if invalid)
-	target := 0
+	threshold, holdMinutes, restoreLimit := d.calibrationTargets(st)
+	// Keep the legacy target field scoped to post-hold discharge.
+	var target int
 	if st.Phase == calibration.PhasePostHold {
-		if st.SnapshotUpperLimit > 0 && st.SnapshotUpperLimit <= 100 {
-			target = st.SnapshotUpperLimit
-		} else {
-			target = d.conf.UpperLimit()
-		}
+		target = restoreLimit
 	}
 
 	next, running := d.scheduler.Status()
@@ -597,12 +593,34 @@ func (d *Daemon) getCalibrationStatus() *calibration.Status {
 	return &calibration.Status{
 		Phase: st.Phase, ChargePercent: charge, PluggedIn: plugged,
 		RemainingHoldSecs: remain, StartedAt: st.StartedAt, Paused: st.Paused,
-		CanPause:      st.Phase != calibration.PhaseIdle && st.Phase != calibration.PhaseRestore && st.Phase != calibration.PhaseError,
-		CanCancel:     st.Phase != calibration.PhaseIdle,
-		Message:       msg,
-		TargetPercent: target,
-		ScheduledAt:   next,
+		CanPause:            st.Phase != calibration.PhaseIdle && st.Phase != calibration.PhaseRestore && st.Phase != calibration.PhaseError,
+		CanCancel:           st.Phase != calibration.PhaseIdle,
+		Message:             st.LastError,
+		TargetPercent:       target,
+		DischargeThreshold:  threshold,
+		HoldDurationMinutes: holdMinutes,
+		RestoreLimit:        restoreLimit,
+		ScheduledAt:         next,
 	}
+}
+
+func (d *Daemon) calibrationTargets(st *calibration.State) (threshold, holdMinutes, restoreLimit int) {
+	threshold = d.conf.CalibrationDischargeThreshold()
+	holdMinutes = d.conf.CalibrationHoldDurationMinutes()
+	restoreLimit = d.conf.UpperLimit()
+	if st.Phase == calibration.PhaseIdle {
+		return threshold, holdMinutes, restoreLimit
+	}
+	if st.Threshold > 0 {
+		threshold = st.Threshold
+	}
+	if st.HoldMinutes > 0 {
+		holdMinutes = st.HoldMinutes
+	}
+	if st.SnapshotUpperLimit > 0 && st.SnapshotUpperLimit <= 100 {
+		restoreLimit = st.SnapshotUpperLimit
+	}
+	return threshold, holdMinutes, restoreLimit
 }
 
 // runScheduledCalibration is the scheduler's task.

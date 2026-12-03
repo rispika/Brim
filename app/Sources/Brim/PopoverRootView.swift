@@ -167,9 +167,10 @@ struct PopoverRootView: View {
         if let calibration = snapshot?.activeCalibration {
             CalibrationProgressCard(
                 calibration: calibration,
+                state: snapshot?.state,
+                power: snapshot?.power,
                 actions: actions,
                 panelState: panelState,
-                updatedAt: snapshot?.state?.updatedAt,
                 strings: strings,
                 isExpanded: $isCalibrationExpanded
             )

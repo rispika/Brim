@@ -12,6 +12,7 @@ struct QuickActionsBar: View {
     private var discharging: Bool { state.adapterEnabled == false }
     private var currentCharge: Int { state.currentCharge ?? store.snapshot?.power?.battery.systemChargePercent ?? 0 }
     private var pausedUntil: Date? { state.config?.disableUntil.flatMap(settingsDaemonDate) }
+    private var calibrationTargets: CalibrationTargets { CalibrationTargets(state: state) }
     private var canPause: Bool {
         state.capabilities.chargingControl && !actions.hasCalibration && !actions.isBusy
             && store.pendingLimit == nil && !actions.hasChargeOnce
@@ -84,6 +85,11 @@ struct QuickActionsBar: View {
                             calibrateOrPause()
                         }
                         .disabled(!actions.hasCalibration && (actions.isBusy || store.pendingLimit != nil || paused))
+                        if !actions.hasCalibration {
+                            let sequence = calibrationTargets.sequence(strings)
+                            Button(strings.t("Cycle: \(sequence)", "流程：\(sequence)")) {}
+                                .disabled(true)
+                        }
                         Divider()
                     }
                     ForEach([1, 2, 4], id: \.self) { hours in
@@ -152,10 +158,15 @@ struct QuickActionsBar: View {
 
     private var calibrationHelp: String {
         if actions.hasCalibration { return strings.t("Show calibration progress", "显示校准进度") }
-        return state.capabilities.calibration
-            ? strings.t("Start calibration, or open menu for timed pause.", "开始校准，点击下拉可暂停限充 1/2/4 小时。")
-            : strings.t("Pause charge control for 2 hours, or open menu for other durations.",
-                        "暂停充电控制 2 小时，点击下拉可选择其他时长。")
+        guard state.capabilities.calibration else {
+            return strings.t("Pause charge control for 2 hours, or open menu for other durations.",
+                             "暂停充电控制 2 小时，点击下拉可选择其他时长。")
+        }
+        let targets = calibrationTargets
+        return strings.t(
+            "Start calibration: discharge to \(targets.threshold)%, charge to 100%, hold for \(targets.holdMinutes) min, then return to \(targets.restoreLimit)% and restore your settings. Open the menu to pause the limit for 1, 2, or 4 hours.",
+            "开始电池校准：放电至 \(targets.threshold)% → 充满至 100% → 保持 \(targets.holdMinutes) 分钟 → 回落至 \(targets.restoreLimit)% 并恢复原设置。点击下拉可暂停限充 1/2/4 小时。"
+        )
     }
 
     private var dischargeHelp: String {

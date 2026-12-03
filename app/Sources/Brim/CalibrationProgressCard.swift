@@ -3,68 +3,169 @@ import SwiftUI
 
 struct CalibrationProgressCard: View {
     let calibration: CalibrationStatus
+    let state: TelemetryState?
+    let power: PowerTelemetry?
     let actions: PopoverActions
     let panelState: PanelState
-    let updatedAt: String?
     let strings: BrimL10n
     @Binding var isExpanded: Bool
-    @State private var receivedAt = Date()
 
-    private enum Step: String, CaseIterable {
-        case discharge = "DischargeToThreshold"
-        case charge = "ChargeToFull"
-        case hold = "HoldAfterFull"
-        case postHold = "DischargeAfterHold"
-        case restore = "RestoreAndFinish"
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var hoveredStep: CalibrationStep?
 
-        func title(_ strings: BrimL10n) -> String {
-            switch self {
-            case .discharge: strings.actions.discharge
-            case .charge: strings.t("Charge", "充电")
-            case .hold: strings.t("Hold", "保持")
-            case .postHold: strings.t("Post-Hold", "再次放电")
-            case .restore: strings.t("Restore", "恢复")
-            }
-        }
+    private var targets: CalibrationTargets { CalibrationTargets(status: calibration, state: state) }
+    private var presentation: CalibrationPresentation {
+        CalibrationPresentation(status: calibration, targets: targets, strings: strings)
     }
 
-    private var currentStep: Step? { Step(rawValue: calibration.phase) }
-
     var body: some View {
-        VStack(alignment: .leading, spacing: 9) {
-            PopoverDisclosureButton(title: strings.t("Calibration", "校准"), symbol: "gauge.with.dots.needle.67percent",
-                                    isExpanded: isExpanded, strings: strings) {
-                if calibration.paused {
-                    Text(strings.t("Paused", "已暂停")).font(.caption).foregroundStyle(.secondary)
+        CalibrationHoldClock(status: calibration, updatedAt: state?.updatedAt, isVisible: panelState.isOpen) { remaining in
+            VStack(alignment: .leading, spacing: 7) {
+                PopoverDisclosureButton(title: strings.t("Calibration", "校准"), symbol: "gauge.with.dots.needle.67percent",
+                                        isExpanded: isExpanded, strings: strings) {
+                    headerProgress(remaining)
+                } action: {
+                    isExpanded.toggle()
                 }
-                if currentStep == .hold { holdCountdown }
-            } action: {
-                isExpanded.toggle()
-            }
-            if isExpanded {
-                progressTrack
-                Text(calibration.message.isEmpty ? currentStep?.title(strings) ?? calibration.phase : calibration.message)
-                    .font(.caption)
-                    .foregroundStyle(calibration.phase == "Error" ? Color.red : .secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                controls
+                if isExpanded {
+                    progressTrack
+                    detailPanel(remaining)
+                    controls
+                }
             }
         }
         .popoverSurface(verticalPadding: 9)
-        .onChange(of: updatedAt, initial: true) { receivedAt = .now }
-        .onChange(of: calibration.remainingHoldSeconds) { receivedAt = .now }
+        .onChange(of: isExpanded) {
+            if !isExpanded { hoveredStep = nil }
+        }
+        .onChange(of: panelState.isOpen) {
+            if !panelState.isOpen { hoveredStep = nil }
+        }
     }
 
     @ViewBuilder
-    private var holdCountdown: some View {
-        if panelState.isOpen && !calibration.paused && calibration.remainingHoldSeconds > 0 {
-            TimelineView(.periodic(from: .now, by: 1)) { timeline in
-                let elapsed = Int(max(0, timeline.date.timeIntervalSince(receivedAt)))
-                countdown(max(0, calibration.remainingHoldSeconds - elapsed))
-            }
+    private func headerProgress(_ remaining: Int) -> some View {
+        if presentation.paused {
+            SettingsBadge(title: strings.t("Paused", "已暂停"), tint: .orange)
         } else {
-            countdown(max(0, calibration.remainingHoldSeconds))
+            Text(presentation.failed ? strings.t("Stopped", "已停止") : presentation.progress(remaining))
+                .font(.system(size: 11, weight: .semibold))
+                .monospacedDigit()
+                .foregroundStyle(presentation.failed ? Color.red : .secondary)
         }
+    }
+
+    private var progressTrack: some View {
+        HStack(spacing: 3) {
+            ForEach(CalibrationStep.allCases, id: \.self) { step in
+                let status = presentation.stepStatus(step)
+                let hovered = hoveredStep == step
+                VStack(spacing: 3) {
+                    Capsule()
+                        .fill(trackTint(status))
+                        .frame(height: 3)
+                    Text(step.title(strings))
+                        .font(.system(size: 9, weight: step == presentation.step ? .semibold : .regular))
+                        .foregroundStyle(step == presentation.step ? .primary : .secondary)
+                    Text(step.targetLabel(targets, strings))
+                        .font(.system(size: 9, weight: .medium, design: .monospaced))
+                        .foregroundStyle(.secondary)
+                }
+                .lineLimit(1)
+                .frame(maxWidth: .infinity)
+                .padding(.horizontal, 4)
+                .padding(.vertical, 4)
+                .background(.primary.opacity(hovered ? 0.07 : 0), in: RoundedRectangle(cornerRadius: 6))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 6)
+                        .strokeBorder(.primary.opacity(hovered ? 0.14 : 0), lineWidth: 1)
+                        .allowsHitTesting(false)
+                }
+                .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: hovered)
+                .contentShape(Rectangle())
+                .onHover { inside in
+                    if inside { hoveredStep = step }
+                    else if hoveredStep == step { hoveredStep = nil }
+                }
+                .help(step.help(targets, strings))
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(step.heading(targets, strings))
+                .accessibilityValue(status.title(strings) ?? "")
+                .accessibilityHint(step.help(targets, strings))
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(strings.t("Calibration Steps", "校准步骤"))
+    }
+
+    private func trackTint(_ status: CalibrationPresentation.StepStatus) -> Color {
+        switch status {
+        case .active, .paused: status.tint
+        case .complete: .indigo.opacity(0.40)
+        case .pending, .unknown: .primary.opacity(0.12)
+        }
+    }
+
+    private func detailPanel(_ remaining: Int) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            if let step = hoveredStep {
+                let status = presentation.stepStatus(step)
+                let position = step.position
+                let count = CalibrationStep.allCases.count
+                let heading = step.heading(targets, strings)
+                HStack(alignment: .firstTextBaseline, spacing: 5) {
+                    Text(strings.t("Step \(position)/\(count) · \(heading)", "第 \(position)/\(count) 步 · \(heading)"))
+                        .font(.caption.weight(.semibold))
+                    if let title = status.title(strings) {
+                        Spacer(minLength: 0)
+                        SettingsBadge(title: title, tint: status.tint)
+                            .fixedSize()
+                    }
+                }
+                Text(step.tip(targets, strings))
+                    .foregroundStyle(.secondary)
+            } else {
+                Text(presentation.headline(remaining))
+                    .font(.caption.weight(.semibold))
+                    .monospacedDigit()
+                    .foregroundStyle(presentation.failed ? Color.red : .primary)
+                if presentation.failed, !calibration.message.isEmpty {
+                    Text(calibration.message)
+                        .foregroundStyle(.red)
+                }
+                if !presentation.detail.isEmpty {
+                    Text(presentation.detail)
+                        .foregroundStyle(.secondary)
+                }
+                if let warning = presentation.adapterWarning {
+                    Label(warning, systemImage: "exclamationmark.triangle")
+                        .foregroundStyle(.orange)
+                } else if let dischargeWatts {
+                    Text(dischargeWatts)
+                        .monospacedDigit()
+                        .foregroundStyle(.secondary)
+                        .accessibilityLabel(strings.t("Battery power: \(dischargeWatts)", "电池功率：\(dischargeWatts)"))
+                }
+            }
+        }
+        .font(.caption)
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 6)
+        .background {
+            RoundedRectangle(cornerRadius: 7)
+                .fill(.primary.opacity(hoveredStep == nil ? 0.035 : 0.065))
+                .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: hoveredStep)
+        }
+    }
+
+    private var dischargeWatts: String? {
+        guard presentation.step == .discharge || presentation.step == .postHold,
+              !presentation.paused, let watts = power?.calculations.batteryPower, watts.isFinite, watts <= -0.5 else {
+            return nil
+        }
+        return watts.formatted(.number.precision(.fractionLength(1)).locale(strings.settingsLocale)) + " W"
     }
 
     private var controls: some View {
@@ -79,51 +180,19 @@ struct CalibrationProgressCard: View {
                     }
                 }
             }
-            .disabled(!calibration.canPause)
+            .disabled(!calibration.canPause || actions.isBusy)
             Button(strings.actions.cancel) {
                 actions.clearFeedback()
                 Task { await actions.store.cancelCalibration() }
             }
-            .disabled(!calibration.canCancel)
+            .disabled(!calibration.canCancel || actions.isBusy)
+            Spacer(minLength: 0)
+            Text(targets.summary(strings))
+                .font(.system(size: 10))
+                .monospacedDigit()
+                .foregroundStyle(.secondary)
+                .help(targets.sequence(strings))
         }
         .controlSize(.small)
-        .disabled(actions.isBusy)
-    }
-
-    private var progressTrack: some View {
-        let steps = Step.allCases
-        let currentIndex = currentStep.flatMap { steps.firstIndex(of: $0) }
-        return HStack(spacing: 4) {
-            ForEach(steps, id: \.self) { step in
-                let index = steps.firstIndex(of: step) ?? 0
-                let isCurrent = currentIndex == index
-                let isComplete = currentIndex.map { index < $0 } ?? false
-                VStack(spacing: 4) {
-                    Capsule().fill(isCurrent ? .indigo : isComplete ? .indigo.opacity(0.40) : .primary.opacity(0.10))
-                        .frame(height: 3)
-                    Text(step.title(strings))
-                        .font(.system(size: 9, weight: isCurrent ? .semibold : .regular))
-                        .foregroundStyle(isCurrent ? .primary : .secondary)
-                        .lineLimit(1)
-                }
-                .frame(maxWidth: .infinity)
-                .accessibilityHidden(true)
-            }
-        }
-        .accessibilityRepresentation {
-            if let currentStep {
-                let step = (currentIndex ?? 0) + 1
-                Text(strings.t("Step \(step) of \(steps.count), \(currentStep.title(strings))",
-                               "第 \(step) 步，共 \(steps.count) 步，\(currentStep.title(strings))"))
-            }
-        }
-    }
-
-    private func countdown(_ seconds: Int) -> some View {
-        Text(Duration.seconds(seconds).formatted(.time(pattern: .hourMinuteSecond(padHourToLength: 2))))
-            .font(.system(size: 11, weight: .semibold))
-            .monospacedDigit()
-            .accessibilityLabel(Duration.seconds(seconds).formatted(.units(allowed: [.hours, .minutes, .seconds])))
-            .help(strings.t("Hold time remaining", "剩余保持时间"))
     }
 }

@@ -17,6 +17,54 @@ func calibrationConf(upper, lower int) *memConfig {
 	return c
 }
 
+func TestCalibrationStatusUsesRunTargetsWhileLimitIsLifted(t *testing.T) {
+	for _, phase := range []calibration.Phase{calibration.PhaseCharge, calibration.PhaseHold, calibration.PhasePostHold, calibration.PhaseError} {
+		t.Run(string(phase), func(t *testing.T) {
+			conf := calibrationConf(100, 78)
+			conf.SetCalibrationDischargeThreshold(25)
+			conf.SetCalibrationHoldDurationMinutes(45)
+			f := newFixture(t, firmwareLegacy, withConfig(conf))
+			f.setCalibration(&calibration.State{
+				Phase: phase, Threshold: 18, HoldMinutes: 90, SnapshotUpperLimit: 80,
+			})
+
+			status := f.d.getCalibrationStatus()
+			if status.DischargeThreshold != 18 || status.HoldDurationMinutes != 90 || status.RestoreLimit != 80 {
+				t.Fatalf("targets = %d%%, %d min, %d%%; want 18%%, 90 min, 80%%",
+					status.DischargeThreshold, status.HoldDurationMinutes, status.RestoreLimit)
+			}
+			var legacyTarget int
+			if phase == calibration.PhasePostHold {
+				legacyTarget = 80
+			}
+			if status.TargetPercent != legacyTarget {
+				t.Fatalf("legacy TargetPercent = %d; want %d", status.TargetPercent, legacyTarget)
+			}
+		})
+	}
+}
+
+func TestCalibrationStatusFallsBackToConfiguredTargets(t *testing.T) {
+	for _, state := range []calibration.State{
+		{Phase: calibration.PhaseIdle, Threshold: 18, HoldMinutes: 90, SnapshotUpperLimit: 80},
+		{Phase: calibration.PhaseHold},
+	} {
+		t.Run(string(state.Phase), func(t *testing.T) {
+			conf := calibrationConf(85, 83)
+			conf.SetCalibrationDischargeThreshold(25)
+			conf.SetCalibrationHoldDurationMinutes(45)
+			f := newFixture(t, firmwareLegacy, withConfig(conf))
+			f.setCalibration(&state)
+
+			status := f.d.getCalibrationStatus()
+			if status.DischargeThreshold != 25 || status.HoldDurationMinutes != 45 || status.RestoreLimit != 85 {
+				t.Fatalf("targets = %d%%, %d min, %d%%; want 25%%, 45 min, 85%%",
+					status.DischargeThreshold, status.HoldDurationMinutes, status.RestoreLimit)
+			}
+		})
+	}
+}
+
 func TestStartCalibrationRejectsTemporaryDisable(t *testing.T) {
 	conf := calibrationConf(100, 78)
 	conf.SetDisableTimer(time.Now().Add(time.Hour), 80)

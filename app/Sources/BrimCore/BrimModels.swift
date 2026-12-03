@@ -300,6 +300,9 @@ public struct CalibrationStatus: Codable, Sendable {
     public let canCancel: Bool
     public let message: String
     public let targetPercent: Int?
+    public let dischargeThreshold: Int?
+    public let holdDurationMinutes: Int?
+    public let restoreLimit: Int?
     public let scheduledAt: String
 }
 

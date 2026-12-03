@@ -172,7 +172,7 @@ struct DiagnosticsExporterTests {
         let snapshot = TelemetrySnapshot(power: nil, calibration: CalibrationStatus(
             phase: "holding", chargePercent: 77, pluggedIn: true, remainingHoldSeconds: 30, startedAt: "",
             paused: false, canPause: true, canCancel: true, message: "launched by \(username)", targetPercent: 80,
-            scheduledAt: ""
+            dischargeThreshold: nil, holdDurationMinutes: nil, restoreLimit: nil, scheduledAt: ""
         ), state: nil)
 
         let report = DiagnosticsExporter.generate(snapshot: snapshot, appVersion: "1.2.3", installStatus: status, logPath: log.path)

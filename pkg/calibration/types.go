@@ -54,15 +54,18 @@ type State struct {
 // dynamic timers (remaining hold seconds). TargetPercent is only populated
 // during PhasePostHold to indicate the discharge goal before restore.
 type Status struct {
-	Phase             Phase     `json:"phase"`
-	ChargePercent     int       `json:"chargePercent"`
-	PluggedIn         bool      `json:"pluggedIn"`
-	RemainingHoldSecs int       `json:"remainingHoldSeconds"`
-	StartedAt         time.Time `json:"startedAt"`
-	Paused            bool      `json:"paused"`
-	CanPause          bool      `json:"canPause"`
-	CanCancel         bool      `json:"canCancel"`
-	Message           string    `json:"message"`
-	TargetPercent     int       `json:"targetPercent,omitempty"`
-	ScheduledAt       time.Time `json:"scheduledAt"`
+	Phase               Phase     `json:"phase"`
+	ChargePercent       int       `json:"chargePercent"`
+	PluggedIn           bool      `json:"pluggedIn"`
+	RemainingHoldSecs   int       `json:"remainingHoldSeconds"`
+	StartedAt           time.Time `json:"startedAt"`
+	Paused              bool      `json:"paused"`
+	CanPause            bool      `json:"canPause"`
+	CanCancel           bool      `json:"canCancel"`
+	Message             string    `json:"message"`
+	TargetPercent       int       `json:"targetPercent,omitempty"`
+	DischargeThreshold  int       `json:"dischargeThreshold,omitempty"`
+	HoldDurationMinutes int       `json:"holdDurationMinutes,omitempty"`
+	RestoreLimit        int       `json:"restoreLimit,omitempty"`
+	ScheduledAt         time.Time `json:"scheduledAt"`
 }

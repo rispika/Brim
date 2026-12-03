@@ -20,27 +20,31 @@ struct CalibrationProgressCard: View {
 
     var body: some View {
         CalibrationHoldClock(status: calibration, updatedAt: state?.updatedAt, isVisible: panelState.isOpen) { remaining in
-            VStack(alignment: .leading, spacing: 7) {
-                PopoverDisclosureButton(title: strings.t("Calibration", "校准"), symbol: "gauge.with.dots.needle.67percent",
-                                        isExpanded: isExpanded, strings: strings) {
-                    headerProgress(remaining)
-                } action: {
-                    isExpanded.toggle()
-                }
-                if isExpanded {
-                    progressTrack
-                    detailPanel(remaining)
-                    controls
-                }
-            }
+            cardContent(remaining: remaining, hoveredStep: hoveredStep)
         }
-        .popoverSurface(verticalPadding: 9)
         .onChange(of: isExpanded) {
             if !isExpanded { hoveredStep = nil }
         }
         .onChange(of: panelState.isOpen) {
             if !panelState.isOpen { hoveredStep = nil }
         }
+    }
+
+    func cardContent(remaining: Int, hoveredStep: CalibrationStep?) -> some View {
+        VStack(alignment: .leading, spacing: 7) {
+            PopoverDisclosureButton(title: strings.t("Calibration", "校准"), symbol: "gauge.with.dots.needle.67percent",
+                                    isExpanded: isExpanded, strings: strings) {
+                headerProgress(remaining)
+            } action: {
+                isExpanded.toggle()
+            }
+            if isExpanded {
+                progressTrack(hoveredStep: hoveredStep)
+                detailPanel(remaining, hoveredStep: hoveredStep)
+                controls
+            }
+        }
+        .popoverSurface(verticalPadding: 9)
     }
 
     @ViewBuilder
@@ -55,7 +59,7 @@ struct CalibrationProgressCard: View {
         }
     }
 
-    private var progressTrack: some View {
+    private func progressTrack(hoveredStep: CalibrationStep?) -> some View {
         HStack(spacing: 3) {
             ForEach(CalibrationStep.allCases, id: \.self) { step in
                 let status = presentation.stepStatus(step)
@@ -85,8 +89,7 @@ struct CalibrationProgressCard: View {
                 .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: hovered)
                 .contentShape(Rectangle())
                 .onHover { inside in
-                    if inside { hoveredStep = step }
-                    else if hoveredStep == step { hoveredStep = nil }
+                    if inside { self.hoveredStep = step }
                 }
                 .help(step.help(targets, strings))
                 .accessibilityElement(children: .ignore)
@@ -94,6 +97,11 @@ struct CalibrationProgressCard: View {
                 .accessibilityValue(status.title(strings) ?? "")
                 .accessibilityHint(step.help(targets, strings))
             }
+        }
+        .contentShape(Rectangle())
+        .onHover { inside in
+            // Keep the current tip while crossing the gap between steps.
+            if !inside { self.hoveredStep = nil }
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(strings.t("Calibration Steps", "校准步骤"))
@@ -107,51 +115,26 @@ struct CalibrationProgressCard: View {
         }
     }
 
-    private func detailPanel(_ remaining: Int) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
+    private func detailPanel(_ remaining: Int, hoveredStep: CalibrationStep?) -> some View {
+        // Measure every state at the same width. The overlay keeps hover out of layout.
+        ZStack(alignment: .topLeading) {
+            liveDetailContent(remaining)
+            ForEach(CalibrationStep.allCases, id: \.self) { step in
+                stepTipContent(step)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .topLeading)
+        .opacity(0)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+        .overlay(alignment: .topLeading) {
             if let step = hoveredStep {
-                let status = presentation.stepStatus(step)
-                let position = step.position
-                let count = CalibrationStep.allCases.count
-                let heading = step.heading(targets, strings)
-                HStack(alignment: .firstTextBaseline, spacing: 5) {
-                    Text(strings.t("Step \(position)/\(count) · \(heading)", "第 \(position)/\(count) 步 · \(heading)"))
-                        .font(.caption.weight(.semibold))
-                    if let title = status.title(strings) {
-                        Spacer(minLength: 0)
-                        SettingsBadge(title: title, tint: status.tint)
-                            .fixedSize()
-                    }
-                }
-                Text(step.tip(targets, strings))
-                    .foregroundStyle(.secondary)
+                stepTipContent(step)
             } else {
-                Text(presentation.headline(remaining))
-                    .font(.caption.weight(.semibold))
-                    .monospacedDigit()
-                    .foregroundStyle(presentation.failed ? Color.red : .primary)
-                if presentation.failed, !calibration.message.isEmpty {
-                    Text(calibration.message)
-                        .foregroundStyle(.red)
-                }
-                if !presentation.detail.isEmpty {
-                    Text(presentation.detail)
-                        .foregroundStyle(.secondary)
-                }
-                if let warning = presentation.adapterWarning {
-                    Label(warning, systemImage: "exclamationmark.triangle")
-                        .foregroundStyle(.orange)
-                } else if let dischargeWatts {
-                    Text(dischargeWatts)
-                        .monospacedDigit()
-                        .foregroundStyle(.secondary)
-                        .accessibilityLabel(strings.t("Battery power: \(dischargeWatts)", "电池功率：\(dischargeWatts)"))
-                }
+                liveDetailContent(remaining)
             }
         }
         .font(.caption)
-        .fixedSize(horizontal: false, vertical: true)
-        .frame(maxWidth: .infinity, minHeight: 58, alignment: .topLeading)
         .padding(.horizontal, 8)
         .padding(.vertical, 6)
         .background {
@@ -159,6 +142,54 @@ struct CalibrationProgressCard: View {
                 .fill(.primary.opacity(hoveredStep == nil ? 0.035 : 0.065))
                 .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: hoveredStep)
         }
+    }
+
+    private func liveDetailContent(_ remaining: Int) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(presentation.headline(remaining))
+                .font(.caption.weight(.semibold))
+                .monospacedDigit()
+                .foregroundStyle(presentation.failed ? Color.red : .primary)
+            if presentation.failed, !calibration.message.isEmpty {
+                Text(calibration.message)
+                    .foregroundStyle(.red)
+            }
+            if !presentation.detail.isEmpty {
+                Text(presentation.detail)
+                    .foregroundStyle(.secondary)
+            }
+            if let warning = presentation.adapterWarning {
+                Label(warning, systemImage: "exclamationmark.triangle")
+                    .foregroundStyle(.orange)
+            } else if let dischargeWatts {
+                Text(dischargeWatts)
+                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
+                    .accessibilityLabel(strings.t("Battery power: \(dischargeWatts)", "电池功率：\(dischargeWatts)"))
+            }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func stepTipContent(_ step: CalibrationStep) -> some View {
+        let status = presentation.stepStatus(step)
+        let position = step.position
+        let count = CalibrationStep.allCases.count
+        let heading = step.heading(targets, strings)
+        return VStack(alignment: .leading, spacing: 4) {
+            HStack(alignment: .firstTextBaseline, spacing: 5) {
+                Text(strings.t("Step \(position)/\(count) · \(heading)", "第 \(position)/\(count) 步 · \(heading)"))
+                    .font(.caption.weight(.semibold))
+                if let title = status.title(strings) {
+                    Spacer(minLength: 0)
+                    SettingsBadge(title: title, tint: status.tint)
+                        .fixedSize()
+                }
+            }
+            Text(step.explanation(targets, strings))
+                .foregroundStyle(.secondary)
+        }
+        .fixedSize(horizontal: false, vertical: true)
     }
 
     private var dischargeWatts: String? {

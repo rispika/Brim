@@ -86,10 +86,10 @@ enum CalibrationStep: String, CaseIterable {
     func explanation(_ targets: CalibrationTargets, _ strings: BrimL10n) -> String {
         switch self {
         case .discharge:
-            strings.t("Brim cuts adapter power to reach \(targets.threshold)%, then automatically starts charging to 100%.",
-                      "Brim 会切断适配器供电，放电至 \(targets.threshold)% 后自动开始充至 100%。")
+            strings.t("Brim cuts adapter power to reach \(targets.threshold)%, then charges to 100%.",
+                      "Brim 会切断适配器供电，放电至 \(targets.threshold)% 后自动充至 100%。")
         case .charge:
-            strings.t("Brim lifts the charge limit to reach 100%, then holds full charge for \(targets.holdMinutes) min.",
+            strings.t("Brim lifts the charge limit and holds at 100% for \(targets.holdMinutes) min.",
                       "Brim 会暂时解除充电上限，充至 100% 后保持 \(targets.holdMinutes) 分钟。")
         case .hold:
             strings.t("Holding 100% for \(targets.holdMinutes) min lets cell voltage stabilize before returning to \(targets.restoreLimit)%.",
@@ -104,19 +104,15 @@ enum CalibrationStep: String, CaseIterable {
     }
 
     func help(_ targets: CalibrationTargets, _ strings: BrimL10n) -> String {
-        tip(targets, strings) + "\n\n" + Self.safetyNote(strings)
-    }
-
-    func tip(_ targets: CalibrationTargets, _ strings: BrimL10n) -> String {
-        let detail = explanation(targets, strings)
-        switch self {
+        let context = switch self {
         case .discharge:
-            return detail + " " + strings.t("This starts the cycle from a low charge level.", "这一步让校准周期从低电量开始。")
+            " " + strings.t("This starts the cycle from a low charge level.", "这一步让校准周期从低电量开始。")
         case .charge:
-            return detail + " " + strings.t("Reaching 100% gives the battery a full-charge reference.", "充至 100% 为电池提供满电参考。")
+            " " + strings.t("Reaching 100% gives the battery a full-charge reference.", "充至 100% 为电池提供满电参考。")
         case .hold, .postHold, .restore:
-            return detail
+            ""
         }
+        return explanation(targets, strings) + context + "\n\n" + Self.safetyNote(strings)
     }
 
     static func safetyNote(_ strings: BrimL10n) -> String {

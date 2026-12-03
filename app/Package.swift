@@ -12,6 +12,7 @@ let package = Package(
     targets: [
         .target(name: "BrimCore"),
         .executableTarget(name: "Brim", dependencies: ["BrimCore"]),
+        .testTarget(name: "BrimTests", dependencies: ["Brim", "BrimCore"]),
         .testTarget(name: "BrimCoreTests", dependencies: ["BrimCore"]),
     ],
     swiftLanguageModes: [.v6]

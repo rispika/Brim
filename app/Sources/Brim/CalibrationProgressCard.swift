@@ -72,6 +72,7 @@ struct CalibrationProgressCard: View {
                         .foregroundStyle(.secondary)
                 }
                 .lineLimit(1)
+                .minimumScaleFactor(0.85)
                 .frame(maxWidth: .infinity)
                 .padding(.horizontal, 4)
                 .padding(.vertical, 4)
@@ -101,7 +102,7 @@ struct CalibrationProgressCard: View {
     private func trackTint(_ status: CalibrationPresentation.StepStatus) -> Color {
         switch status {
         case .active, .paused: status.tint
-        case .complete: .indigo.opacity(0.40)
+        case .complete: .blue.opacity(0.42)
         case .pending, .unknown: .primary.opacity(0.12)
         }
     }
@@ -150,7 +151,7 @@ struct CalibrationProgressCard: View {
         }
         .font(.caption)
         .fixedSize(horizontal: false, vertical: true)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(maxWidth: .infinity, minHeight: 58, alignment: .topLeading)
         .padding(.horizontal, 8)
         .padding(.vertical, 6)
         .background {

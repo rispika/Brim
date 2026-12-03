@@ -7,9 +7,20 @@ struct CalibrationTargets {
     let restoreLimit: Int
 
     init(status: CalibrationStatus? = nil, state: TelemetryState?) {
-        threshold = status?.dischargeThreshold ?? state?.config?.calibrationDischargeThreshold ?? 15
-        holdMinutes = status?.holdDurationMinutes ?? state?.config?.calibrationHoldDurationMinutes ?? 120
-        restoreLimit = status?.restoreLimit ?? status?.targetPercent ?? state?.upperLimit ?? 80
+        func positive(_ value: Int?) -> Int? {
+            guard let value, value > 0 else { return nil }
+            return value
+        }
+        threshold = positive(status?.dischargeThreshold)
+            ?? positive(state?.config?.calibrationDischargeThreshold)
+            ?? 15
+        holdMinutes = positive(status?.holdDurationMinutes)
+            ?? positive(state?.config?.calibrationHoldDurationMinutes)
+            ?? 120
+        restoreLimit = positive(status?.restoreLimit)
+            ?? positive(status?.targetPercent)
+            ?? positive(state?.upperLimit)
+            ?? 80
     }
 
     func summary(_ strings: BrimL10n) -> String {
@@ -207,7 +218,7 @@ struct CalibrationPresentation {
         var tint: Color {
             switch self {
             case .complete: .green
-            case .active: .indigo
+            case .active: .blue
             case .paused: .orange
             case .pending, .unknown: .secondary
             }

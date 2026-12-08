@@ -201,7 +201,7 @@ struct PowerFlowView: View {
 
                 // Bottom-Left Node: Mac / System
                 bottomNode(
-                    title: strings.t("System", "机器"),
+                    title: strings.t("System", "系统"),
                     symbol: "laptopcomputer",
                     watts: watts(systemPower),
                     active: true,

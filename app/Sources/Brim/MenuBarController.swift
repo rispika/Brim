@@ -329,7 +329,9 @@ final class MenuBarController: NSObject, NSWindowDelegate {
                         action: #selector(toggleDischarge), enabled: actions.canToggleDischarge, to: menu)
         }
         menu.addItem(.separator())
-        addMenuItem(panelState.isOpen ? strings.t("Close Panel", "关闭面板") : strings.t("Open Panel", "打开面板"),
+        addMenuItem(panelState.isOpen
+                        ? strings.t("Close Panel", "关闭面板")
+                        : strings.t("Open Panel", "打开面板"),
                     action: #selector(togglePanel), to: menu)
         addMenuItem(panelState.isPinned ? strings.app.unpinPanel : strings.app.pinPanel, action: #selector(togglePin), to: menu)
         menu.addItem(.separator())

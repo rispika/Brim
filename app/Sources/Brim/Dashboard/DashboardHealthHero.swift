@@ -96,29 +96,36 @@ struct DashboardHealthHero: View {
     }
 
     var body: some View {
-        HStack(alignment: .top, spacing: 18) {
-            healthColumn
-            Divider().overlay(Color.primary.opacity(0.10)).frame(height: 118)
-            chargeColumn
-            Divider().overlay(Color.primary.opacity(0.10)).frame(height: 118)
-            powerColumn
-        }
-        .fixedSize(horizontal: false, vertical: true)
-        .brimGlassCard(cornerRadius: BrimGlass.dashboardCardCornerRadius,
-                       horizontalPadding: 18, verticalPadding: 16)
-        .overlay(alignment: .topTrailing) {
-            Button(action: onGenerateShareCard) {
-                Label(strings.t("Create Report Card", "生成体检分享卡"), systemImage: "square.and.arrow.up")
-                    .font(.system(size: 11, weight: .semibold))
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(alignment: .center, spacing: 10) {
+                Label(strings.t("Battery Checkup", "电池健康体检"), systemImage: "heart.text.square")
+                    .font(.system(size: 12.5, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                Spacer(minLength: 8)
+                Button(action: onGenerateShareCard) {
+                    Label(strings.t("Create Report Card", "生成体检分享卡"),
+                          systemImage: "square.and.arrow.up")
+                        .font(.system(size: 11, weight: .semibold))
+                }
+                .controlSize(.small)
+                .brimAdaptiveGlassButton(active: false)
+                .focusEffectDisabled()
+                .disabled(snapshot?.power == nil)
+                .help(strings.t("Generate a battery health card to share or keep",
+                                "生成一张可保存或分享的电池体检图卡"))
             }
-            .controlSize(.small)
-            .brimAdaptiveGlassButton(active: false)
-            .focusEffectDisabled()
-            .disabled(snapshot?.power == nil)
-            .padding(12)
-            .help(strings.t("Generate a battery health card to share or keep",
-                            "生成一张可保存或分享的电池体检图卡"))
+
+            HStack(alignment: .top, spacing: 18) {
+                healthColumn
+                Divider().overlay(Color.primary.opacity(0.10)).frame(height: 118)
+                chargeColumn
+                Divider().overlay(Color.primary.opacity(0.10)).frame(height: 118)
+                powerColumn
+            }
+            .fixedSize(horizontal: false, vertical: true)
         }
+        .brimGlassCard(cornerRadius: BrimGlass.dashboardCardCornerRadius,
+                       horizontalPadding: 18, verticalPadding: 14)
     }
 
     // MARK: Health

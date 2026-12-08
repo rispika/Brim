@@ -354,7 +354,14 @@ struct SplitActionButton<MenuContent: View>: View {
 
         Group {
             if #available(macOS 26.0, *) {
+                // `.glassEffect` samples whatever is behind it, so a faint base fill guarantees the
+                // capsule keeps an edge over busy wallpapers instead of dissolving into one.
                 content
+                    .background {
+                        shape.fill(active
+                            ? tint.opacity(0.82)
+                            : Color.white.opacity(colorScheme == .dark ? 0.07 : 0.34))
+                    }
                     .glassEffect(
                         active ? .regular.tint(tint.opacity(0.84)).interactive(!disabled)
                                : .regular.interactive(!disabled),

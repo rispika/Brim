@@ -7,6 +7,8 @@ Set a charge limit from the macOS menu bar, top up before you unplug, and see ho
 
 **Requires an Apple Silicon MacBook with macOS 14 or later.** The app supports English and Simplified Chinese and uses native Liquid Glass on macOS 26 and later.
 
+Brim follows your preferred macOS language by default. Choose **System**, **English**, or **简体中文** in **Settings → General → Language**.
+
 ![Brim dashboard in Simplified Chinese showing battery health, charge level, system power, and live charts](docs/assets/dashboard.jpg)
 
 *The dashboard shows live battery and power readings and keeps up to 30 days of history.*
@@ -34,6 +36,8 @@ The charge-control backend depends on your Mac and macOS version. See the [compa
 ## CLI
 
 After setup, use the CLI bundled with the app. The [installation guide](docs/installation.md#optional-use-the-brim-cli-in-terminal) also shows how to make it available as `brim` on your `PATH`.
+
+The CLI follows your terminal or macOS language. To choose explicitly, prefix a command with `BRIM_LANGUAGE=en` or `BRIM_LANGUAGE=zh-CN`. JSON keys and command syntax are the same in both languages.
 
 ```bash
 brim=/Applications/Brim.app/Contents/Helpers/brim-daemon

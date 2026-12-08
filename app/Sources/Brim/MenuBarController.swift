@@ -80,7 +80,7 @@ final class MenuBarController: NSObject, NSWindowDelegate {
             onOpenOnboarding: { [weak self] in self?.openOnboarding() },
             contentHeightChanged: { [weak self] in self?.fitContent(height: $0) }
         )
-        let hosting = NSHostingView(rootView: root)
+        let hosting = NSHostingView(rootView: BrimLocalizedContent(preferences: preferences, content: root))
         hosting.sizingOptions = []
         hosting.translatesAutoresizingMaskIntoConstraints = false
 

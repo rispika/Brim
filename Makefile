@@ -33,7 +33,6 @@ include makefiles/targets.mk
 
 # Swift app sources (built by `make swift-app` / `make app`)
 SWIFT_APP_DIR       := app
-SWIFT_APP_BIN       := $(SWIFT_APP_DIR)/.build/release/Brim
 # App bundle assembled by `make app`
 APP_BUNDLE_NAME     := Brim
 APP_BUNDLE          := $(DIST)/$(APP_BUNDLE_NAME).app
@@ -62,10 +61,12 @@ app: build swift-app
 	cp -r "$(APP_BUNDLE_TEMPLATE)" "$(APP_BUNDLE)"
 	export version=$$(echo "$(VERSION)" | sed 's/v//g') && sed -i '' "s|BRIM_VERSION|$$version|g" "$(APP_BUNDLE)/Contents/Info.plist"
 	mkdir -p "$(APP_BUNDLE)/Contents/MacOS"
-	cp "$(SWIFT_APP_BIN)" "$(APP_BUNDLE)/Contents/MacOS/$(APP_BUNDLE_NAME)"
 	mkdir -p "$(APP_BUNDLE)/Contents/Helpers"
 	cp "$(DIST)/$(BIN_BASENAME)" "$(APP_BUNDLE)/Contents/Helpers/brim-daemon"
 	chmod 755 "$(APP_BUNDLE)/Contents/Helpers/brim-daemon"
+	swift_bin_dir=$$(cd "$(SWIFT_APP_DIR)" && swift build -c release --show-bin-path) && \
+		cp "$$swift_bin_dir/Brim" "$(APP_BUNDLE)/Contents/MacOS/$(APP_BUNDLE_NAME)" && \
+		bash build/package-app-intents.sh "$(APP_BUNDLE)/Contents" "$$swift_bin_dir" "$(MACOSX_DEPLOYMENT_TARGET)"
 
 dmg: # @HELP build a distributable Brim-<version>.dmg
 dmg: app

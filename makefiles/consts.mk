@@ -23,8 +23,8 @@ LOCAL_GO_VERSION := $(shell go env GOVERSION 2>/dev/null | grep -oE "go[[:digit:
 # Set DEBUG to 1 to optimize binary for debugging, otherwise for release
 DEBUG ?=
 
-# Version string, use git tag by default
-VERSION     ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo "UNKNOWN")
+# Source version used for the CLI, daemon, app bundle, and package names.
+VERSION     ?= v1.1.0
 GIT_COMMIT  ?= $(shell git rev-parse HEAD 2>/dev/null || echo "UNKNOWN")
 
 GOOS        ?=

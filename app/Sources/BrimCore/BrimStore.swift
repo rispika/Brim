@@ -24,7 +24,8 @@ public final class BrimStore {
     public private(set) var snapshot: TelemetrySnapshot?
     public private(set) var pendingLimit: Int?
     public private(set) var isToppingUp = false
-    public private(set) var actionError: String?
+    public private(set) var actionFailure: (any Error)?
+    public var actionError: String? { actionFailure?.localizedDescription }
     public private(set) var actionMessage: String?
     public private(set) var history: HistoryQueryResult?
     public private(set) var recentEvents: [ActivityEvent] = []
@@ -126,7 +127,7 @@ public final class BrimStore {
         topUpTask = nil
         pendingLimit = nil
         isToppingUp = false
-        actionError = nil
+        actionFailure = nil
         actionMessage = nil
         history = nil
         schedules = []
@@ -168,7 +169,7 @@ public final class BrimStore {
         guard connection == .connected, !isToppingUp, availableLimits.contains(limit) else { return }
         guard limit != pendingLimit, pendingLimit != nil || limit != snapshot?.state?.upperLimit else { return }
         pendingLimit = limit
-        actionError = nil
+        actionFailure = nil
         limitRevision += 1
         limitDeadline = .now + .milliseconds(350)
         guard limitTask == nil else { return }
@@ -187,7 +188,7 @@ public final class BrimStore {
                     return
                 } catch {
                     guard !Task.isCancelled else { return }
-                    if revision == self?.limitRevision { self?.actionError = error.localizedDescription }
+                    if revision == self?.limitRevision { self?.actionFailure = error }
                 }
                 guard !Task.isCancelled else { return }
                 if revision == self?.limitRevision { break }
@@ -205,7 +206,7 @@ public final class BrimStore {
     public func quickTopUp() {
         guard canQuickTopUp else { return }
         isToppingUp = true
-        actionError = nil
+        actionFailure = nil
         topUpTask = Task { [weak self, client] in
             do {
                 _ = try await client.chargeOnceToFull()
@@ -214,7 +215,7 @@ public final class BrimStore {
                 return
             } catch {
                 guard !Task.isCancelled else { return }
-                self?.actionError = error.localizedDescription
+                self?.actionFailure = error
             }
             guard !Task.isCancelled else { return }
             self?.isToppingUp = false
@@ -232,7 +233,7 @@ public final class BrimStore {
     public func chargeOnceToLimit() {
         guard canQuickTopUp else { return }
         isToppingUp = true
-        actionError = nil
+        actionFailure = nil
         topUpTask = Task { [weak self, client] in
             do {
                 _ = try await client.chargeOnceToLimit()
@@ -241,7 +242,7 @@ public final class BrimStore {
                 return
             } catch {
                 guard !Task.isCancelled else { return }
-                self?.actionError = error.localizedDescription
+                self?.actionFailure = error
             }
             guard !Task.isCancelled else { return }
             self?.isToppingUp = false
@@ -414,7 +415,7 @@ public final class BrimStore {
     private func perform(_ operation: @Sendable (DaemonClient) async throws -> String) async -> String? {
         guard connection == .connected, !isPerformingAction else { return nil }
         isPerformingAction = true
-        actionError = nil
+        actionFailure = nil
         actionMessage = nil
         defer { isPerformingAction = false }
         do {
@@ -425,7 +426,7 @@ public final class BrimStore {
         } catch is CancellationError {
             return nil
         } catch {
-            actionError = error.localizedDescription
+            actionFailure = error
             return nil
         }
     }
@@ -433,14 +434,14 @@ public final class BrimStore {
     private func performLookingUp<Value>(_ operation: @Sendable (DaemonClient) async throws -> Value) async -> Value? {
         guard connection == .connected, !isPerformingAction else { return nil }
         isPerformingAction = true
-        actionError = nil
+        actionFailure = nil
         defer { isPerformingAction = false }
         do {
             return try await operation(client)
         } catch is CancellationError {
             return nil
         } catch {
-            actionError = error.localizedDescription
+            actionFailure = error
             return nil
         }
     }

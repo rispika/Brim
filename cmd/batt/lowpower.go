@@ -46,21 +46,21 @@ func newLowPowerStatusCommand() *cobra.Command {
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			status, err := apiClient.GetLowPowerMode()
 			if err != nil {
-				return explainUnsupported(err, "Low Power Mode control")
+				return explainUnsupported(err, cliText("Low Power Mode control"))
 			}
 			if !status.Supported {
-				cmd.Println("Low Power Mode is not supported on this Mac.")
+				cmd.Println(cliText("Low Power Mode is not supported on this Mac."))
 				return nil
 			}
 			onOff := func(v bool) string {
 				if v {
-					return "on"
+					return cliText("on")
 				}
-				return "off"
+				return cliText("off")
 			}
-			cmd.Printf("Low Power Mode: %s\n", onOff(status.Active))
-			cmd.Printf("  On battery: %s\n", onOff(status.BatteryActive))
-			cmd.Printf("  On AC power: %s\n", onOff(status.ACActive))
+			cmd.Printf(cliText("Low Power Mode: %s\n"), onOff(status.Active))
+			cmd.Printf(cliText("  On battery: %s\n"), onOff(status.BatteryActive))
+			cmd.Printf(cliText("  On AC power: %s\n"), onOff(status.ACActive))
 			if cfg, err := apiClient.GetConfig(); err == nil && cfg != nil {
 				onDischarge, onBattery := false, false
 				if cfg.LowPowerModeOnDischarge != nil {
@@ -69,8 +69,8 @@ func newLowPowerStatusCommand() *cobra.Command {
 				if cfg.LowPowerModeOnBattery != nil {
 					onBattery = *cfg.LowPowerModeOnBattery
 				}
-				cmd.Printf("  Automatic on discharge: %s\n", onOff(onDischarge))
-				cmd.Printf("  Automatic on battery power: %s\n", onOff(onBattery))
+				cmd.Printf(cliText("  Automatic on discharge: %s\n"), onOff(onDischarge))
+				cmd.Printf(cliText("  Automatic on battery power: %s\n"), onOff(onBattery))
 			}
 			return nil
 		},
@@ -79,9 +79,9 @@ func newLowPowerStatusCommand() *cobra.Command {
 
 func newLowPowerSetCommand(enabled bool) *cobra.Command {
 	var scopeFlag string
-	verb, action, short := "enable", "enabled", "Turn Low Power Mode on"
+	verb, action, short := "enable", "enabled", cliText("Turn Low Power Mode on")
 	if !enabled {
-		verb, action, short = "disable", "disabled", "Turn Low Power Mode off"
+		verb, action, short = "disable", "disabled", cliText("Turn Low Power Mode off")
 	}
 
 	cmd := &cobra.Command{
@@ -91,12 +91,12 @@ func newLowPowerSetCommand(enabled bool) *cobra.Command {
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			scope, err := lowpower.ParseScope(scopeFlag)
 			if err != nil {
-				return fmt.Errorf("%w (choose all, battery or ac)", err)
+				return fmt.Errorf(cliText("%w (choose all, battery or ac)"), err)
 			}
 			if _, err := apiClient.SetLowPowerMode(scope, enabled); err != nil {
-				return explainUnsupported(fmt.Errorf("failed to %s Low Power Mode: %w", verb, err), "Low Power Mode control")
+				return explainUnsupported(fmt.Errorf(cliText("failed to %s Low Power Mode: %w"), cliText(verb), err), cliText("Low Power Mode control"))
 			}
-			cmd.Printf("Low Power Mode %s for %s power.\n", action, scope)
+			cmd.Printf(cliText("Low Power Mode %s for %s power.\n"), cliText(action), cliText(string(scope)))
 			return nil
 		},
 	}
@@ -113,16 +113,16 @@ func newPowerModeCommand() *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			mode, err := lowpower.ParsePowerMode(args[0])
 			if err != nil {
-				return fmt.Errorf("%w (choose low, automatic or high)", err)
+				return fmt.Errorf(cliText("%w (choose low, automatic or high)"), err)
 			}
 			scope, err := lowpower.ParseScope(scopeFlag)
 			if err != nil {
-				return fmt.Errorf("%w (choose all, battery or ac)", err)
+				return fmt.Errorf(cliText("%w (choose all, battery or ac)"), err)
 			}
 			if _, err := apiClient.SetPowerMode(scope, mode); err != nil {
-				return explainUnsupported(err, "macOS power mode control")
+				return explainUnsupported(err, cliText("macOS power mode control"))
 			}
-			cmd.Printf("Power mode set to %s for %s power.\n", mode, scope)
+			cmd.Printf(cliText("Power mode set to %s for %s power.\n"), cliText(string(mode)), cliText(string(scope)))
 			return nil
 		},
 	}
@@ -150,7 +150,7 @@ on battery. Only the flags you pass are changed.`,
 			onDischargeSet := cmd.Flags().Changed("on-discharge")
 			onBatterySet := cmd.Flags().Changed("on-battery")
 			if !onDischargeSet && !onBatterySet {
-				return fmt.Errorf("nothing to change: pass --on-discharge and/or --on-battery")
+				return fmt.Errorf("%s", cliText("nothing to change: pass --on-discharge and/or --on-battery"))
 			}
 			var dischargePtr, batteryPtr *bool
 			if onDischargeSet {
@@ -168,14 +168,14 @@ on battery. Only the flags you pass are changed.`,
 				batteryPtr = &value
 			}
 			if _, err := apiClient.SetLowPowerModeAuto(dischargePtr, batteryPtr); err != nil {
-				return explainUnsupported(fmt.Errorf("failed to configure automatic Low Power Mode: %w", err), "Low Power Mode control")
+				return explainUnsupported(fmt.Errorf(cliText("failed to configure automatic Low Power Mode: %w"), err), cliText("Low Power Mode control"))
 			}
 			// Report what the daemon now enforces, not just the flags.
 			onOff := func(v bool) string {
 				if v {
-					return "on"
+					return cliText("on")
 				}
-				return "off"
+				return cliText("off")
 			}
 			dischargeValue, batteryValue := false, false
 			if dischargePtr != nil {
@@ -192,7 +192,7 @@ on battery. Only the flags you pass are changed.`,
 					batteryValue = *cfg.LowPowerModeOnBattery
 				}
 			}
-			cmd.Printf("Automatic Low Power Mode: on discharge %s, on battery power %s.\n",
+			cmd.Printf(cliText("Automatic Low Power Mode: on discharge %s, on battery power %s.\n"),
 				onOff(dischargeValue), onOff(batteryValue))
 			return nil
 		},

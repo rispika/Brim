@@ -17,14 +17,21 @@ public struct BrimL10n: Sendable {
     public let isChinese: Bool
 
     public init(language: AppLanguage = .system) {
+        self.init(language: language, resolvedLanguage: language.resolved)
+    }
+
+    init(language: AppLanguage, resolvedLanguage: AppLanguage) {
         self.language = language
-        self.isChinese = language.resolvedIsChinese
+        self.isChinese = resolvedLanguage == .simplifiedChinese
     }
 
     public init(isChinese: Bool) {
         self.language = isChinese ? .simplifiedChinese : .english
         self.isChinese = isChinese
     }
+
+    /// Language for dates and other localized values, independent of the system region.
+    public var locale: Locale { Locale(identifier: isChinese ? "zh-CN" : "en") }
 
     /// Picks the Chinese string for Chinese locales and the English string otherwise.
     public func t(_ en: String, _ zh: String) -> String {
@@ -275,15 +282,28 @@ public struct BrimL10n: Sendable {
         public var calibrationFailed: String { pick("Calibration could not start.", "无法开始校准。") }
         public var scheduleFailed: String { pick("Could not save the schedule.", "无法保存定时任务。") }
         public var unknown: String { pick("Something went wrong.", "出现未知问题。") }
+        public var transportFailed: String {
+            pick("Could not communicate with the Brim daemon.", "无法与 Brim 守护进程通信。")
+        }
 
-        /// Localized description for a transport/daemon failure.
+        /// Keeps server and system messages intact when displaying diagnostic detail.
         public func describe(_ error: DaemonConnectionError) -> String {
+            switch error {
+            case .httpError(_, let message), .transportError(let message): message
+            default: summary(error)
+            }
+        }
+
+        /// Localized summary for an operation that failed.
+        public func summary(_ error: DaemonConnectionError) -> String {
             switch error {
             case .daemonNotRunning: daemonNotRunning
             case .permissionDenied: permissionDenied
             case .decodingError: decodingFailed
-            case .httpError(_, let message): message
-            case .transportError(let message): message
+            case .httpError(let statusCode, _):
+                pick("The daemon rejected the request (HTTP \(statusCode)).",
+                     "守护进程拒绝了请求（HTTP \(statusCode)）。")
+            case .transportError: transportFailed
             }
         }
 

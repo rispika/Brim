@@ -59,8 +59,22 @@ final class NotificationService {
     /// Last connection state seen by ``handleConnectionChange(_:preferences:)``.
     private(set) var isDaemonConnected: Bool?
 
-    /// Human-readable description of the last failure, if any.
-    private(set) var lastError: String?
+    private enum Failure {
+        case permissionDenied
+        case system(any Error)
+    }
+
+    private var failure: Failure?
+
+    func errorDescription(_ strings: BrimL10n) -> String? {
+        switch failure {
+        case nil: nil
+        case .permissionDenied:
+            strings.t("Notification permission is turned off. Enable Brim in System Settings → Notifications.",
+                      "通知权限已关闭。请前往系统设置 → 通知，允许 Brim 发送通知。")
+        case .system(let error): error.localizedDescription
+        }
+    }
 
     @ObservationIgnored private var categoriesRegistered = false
     @ObservationIgnored private var lastPostedAt: [String: Date] = [:]
@@ -88,7 +102,7 @@ final class NotificationService {
     func requestAuthorizationIfNeeded() async {
         guard Self.isRunningInAppBundle else {
             isAuthorized = false
-            lastError = nil
+            failure = nil
             return
         }
         registerCategoriesIfNeeded()
@@ -98,17 +112,17 @@ final class NotificationService {
         case .notDetermined:
             do {
                 isAuthorized = try await center.requestAuthorization(options: [.alert, .sound])
-                lastError = isAuthorized ? nil : Self.permissionDeniedMessage
+                failure = isAuthorized ? nil : .permissionDenied
             } catch {
                 isAuthorized = false
-                lastError = error.localizedDescription
+                failure = .system(error)
             }
         case .authorized, .provisional, .ephemeral:
             isAuthorized = true
-            lastError = nil
+            failure = nil
         case .denied:
             isAuthorized = false
-            lastError = Self.permissionDeniedMessage
+            failure = .permissionDenied
         @unknown default:
             isAuthorized = false
         }
@@ -167,7 +181,7 @@ final class NotificationService {
             do {
                 try await center.add(request)
             } catch {
-                self?.lastError = error.localizedDescription
+                self?.failure = .system(error)
             }
         }
         return true
@@ -411,9 +425,5 @@ final class NotificationService {
             }
         )
         UNUserNotificationCenter.current().setNotificationCategories(categories)
-    }
-
-    private static var permissionDeniedMessage: String {
-        "Notification permission is turned off. Enable Brim in System Settings → Notifications."
     }
 }

@@ -48,6 +48,10 @@ private final class BrimAppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    func applicationDidBecomeActive(_ notification: Notification) {
+        preferences.refreshSystemLanguage()
+    }
+
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
         if hasVisibleWindows { return true }
         windowCoordinator.showDashboard()

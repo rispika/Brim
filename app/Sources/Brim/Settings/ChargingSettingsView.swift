@@ -186,7 +186,7 @@ struct ChargingSettingsView: View {
             if let until, until > .now, pauseIssue == nil {
                 LabeledContent(strings.t("Paused Until", "暂停至"),
                                value: until.formatted(.dateTime.month().day().hour().minute()
-                                   .locale(strings.settingsLocale)))
+                                   .locale(strings.locale)))
             }
 
             SettingsNote(text: pauseIssue ?? strings.t(

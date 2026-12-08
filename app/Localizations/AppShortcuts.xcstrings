@@ -1,0 +1,100 @@
+{
+  "sourceLanguage": "en",
+  "strings": {
+    "Get battery status from ${applicationName}": {
+      "extractionState": "extracted_with_value",
+      "localizations": {
+        "en": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Get battery status from ${applicationName}",
+              "How is my battery in ${applicationName}"
+            ]
+          }
+        },
+        "zh-Hans": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "用 ${applicationName} 查看电池状态",
+              "我的电池在 ${applicationName} 里状态如何"
+            ]
+          }
+        }
+      }
+    },
+    "Set ${applicationName} charge limit": {
+      "extractionState": "extracted_with_value",
+      "localizations": {
+        "en": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Set ${applicationName} charge limit",
+              "Set ${applicationName} charge limit to ${limit} percent",
+              "Change ${applicationName} battery limit"
+            ]
+          }
+        },
+        "zh-Hans": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "设置 ${applicationName} 的充电上限",
+              "将 ${applicationName} 的充电上限设为百分之 ${limit}",
+              "修改 ${applicationName} 的电池充电上限"
+            ]
+          }
+        }
+      }
+    },
+    "Toggle discharge with ${applicationName}": {
+      "extractionState": "extracted_with_value",
+      "localizations": {
+        "en": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Toggle discharge with ${applicationName}",
+              "Run on battery with ${applicationName}"
+            ]
+          }
+        },
+        "zh-Hans": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "用 ${applicationName} 切换放电",
+              "用 ${applicationName} 切换到电池供电"
+            ]
+          }
+        }
+      }
+    },
+    "Top up my battery with ${applicationName}": {
+      "extractionState": "extracted_with_value",
+      "localizations": {
+        "en": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Top up my battery with ${applicationName}",
+              "Charge my battery to full with ${applicationName}"
+            ]
+          }
+        },
+        "zh-Hans": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "用 ${applicationName} 充满电池",
+              "让 ${applicationName} 把电池充到满电"
+            ]
+          }
+        }
+      }
+    }
+  },
+  "version": "1.0"
+}

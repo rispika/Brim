@@ -72,12 +72,8 @@ final class WindowCoordinator: NSObject, NSWindowDelegate {
             size: NSSize(width: 560, height: 516),
             material: .hudWindow
         )
-        let root = VStack(spacing: 0) {
-            BrimWindowHeader(title: preferences.strings.setupDaemonTitle)
-            OnboardingView(store: store, preferences: preferences) { [weak self] in
-                self?.closeOnboarding()
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        let root = OnboardingWindowContent(store: store, preferences: preferences) { [weak self] in
+            self?.closeOnboarding()
         }
         host(root, in: window, material: .hudWindow)
         onboardingWindow = window
@@ -143,7 +139,7 @@ final class WindowCoordinator: NSObject, NSWindowDelegate {
         in window: NSWindow,
         material: NSVisualEffectView.Material
     ) {
-        let hostingView = NSHostingView(rootView: root)
+        let hostingView = NSHostingView(rootView: BrimLocalizedContent(preferences: preferences, content: root))
         hostingView.sizingOptions = []
         hostingView.translatesAutoresizingMaskIntoConstraints = false
 
@@ -171,6 +167,29 @@ final class WindowCoordinator: NSObject, NSWindowDelegate {
                 hostingView.trailingAnchor.constraint(equalTo: backdrop.trailingAnchor),
             ])
             window.contentView = backdrop
+        }
+    }
+}
+
+struct BrimLocalizedContent<Content: View>: View {
+    let preferences: AppPreferences
+    let content: Content
+
+    var body: some View {
+        content.environment(\.locale, preferences.strings.locale)
+    }
+}
+
+private struct OnboardingWindowContent: View {
+    let store: BrimStore
+    let preferences: AppPreferences
+    let onFinish: () -> Void
+
+    var body: some View {
+        VStack(spacing: 0) {
+            BrimWindowHeader(title: preferences.strings.setupDaemonTitle)
+            OnboardingView(store: store, preferences: preferences, onComplete: onFinish)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
 }

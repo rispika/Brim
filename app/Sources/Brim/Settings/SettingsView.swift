@@ -357,7 +357,6 @@ struct SettingsSlider: View {
 }
 
 extension BrimL10n {
-    var settingsLocale: Locale { Locale(identifier: isChinese ? "zh_CN" : "en") }
 }
 
 func settingsDaemonDate(_ raw: String) -> Date? {

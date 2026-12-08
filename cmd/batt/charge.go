@@ -39,8 +39,8 @@ In modes with a lower limit, this starts charging without waiting for the charge
 			RunE: func(_ *cobra.Command, _ []string) error {
 				return runChargeOnce(
 					apiClient.ChargeOnceToLimit,
-					"failed to start charging to the charge limit",
-					"successfully started charging to the charge limit",
+					cliText("failed to start charging to the charge limit"),
+					cliText("successfully started charging to the charge limit"),
 				)
 			},
 		},
@@ -54,8 +54,8 @@ Your charge limit is restored automatically as soon as the battery reaches 100%.
 			RunE: func(_ *cobra.Command, _ []string) error {
 				return runChargeOnce(
 					apiClient.ChargeOnceToFull,
-					"failed to start charging to 100%",
-					"successfully started charging to 100%. The charge limit will be restored automatically",
+					cliText("failed to start charging to 100%"),
+					cliText("successfully started charging to 100%. The charge limit will be restored automatically"),
 				)
 			},
 		},
@@ -66,12 +66,12 @@ Your charge limit is restored automatically as soon as the battery reaches 100%.
 			RunE: func(_ *cobra.Command, args []string) error {
 				target, err := strconv.Atoi(args[0])
 				if err != nil || target < 11 || target > 100 {
-					return fmt.Errorf("target must be an integer between 11 and 100, got %q", args[0])
+					return fmt.Errorf(cliText("target must be an integer between 11 and 100, got %q"), args[0])
 				}
 				return runChargeOnce(
 					func() (string, error) { return apiClient.ChargeOnceToTarget(target) },
-					fmt.Sprintf("failed to start charging to %d%%", target),
-					fmt.Sprintf("successfully started charging to %d%%", target),
+					fmt.Sprintf(cliText("failed to start charging to %d%%"), target),
+					fmt.Sprintf(cliText("successfully started charging to %d%%"), target),
 				)
 			},
 		},
@@ -85,8 +85,8 @@ brim restores the configured charge limit immediately. In native mode, macOS can
 			RunE: func(_ *cobra.Command, _ []string) error {
 				return runChargeOnce(
 					apiClient.CancelChargeOnce,
-					"failed to cancel the one-time charge",
-					"successfully cancelled the one-time charge",
+					cliText("failed to cancel the one-time charge"),
+					cliText("successfully cancelled the one-time charge"),
 				)
 			},
 		},
@@ -102,7 +102,7 @@ func runChargeOnce(call func() (string, error), failure, success string) error {
 	}
 
 	if ret != "" {
-		slog.Info(fmt.Sprintf("daemon responded: %s", ret))
+		slog.Info(fmt.Sprintf(cliText("daemon responded: %s"), ret))
 	}
 
 	slog.Info(success)

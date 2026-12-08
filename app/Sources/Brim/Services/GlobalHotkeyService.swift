@@ -1,4 +1,5 @@
 import AppKit
+import BrimCore
 import Carbon.HIToolbox
 import Foundation
 import Observation
@@ -43,12 +44,12 @@ enum GlobalHotkeyAction: String, CaseIterable, Codable, Sendable, Identifiable {
         }
     }
 
-    var title: String {
+    func title(_ strings: BrimL10n) -> String {
         switch self {
-        case .togglePopover: "Show Brim Panel"
-        case .toggleTopUp: "Toggle Top Up"
-        case .toggleDischarge: "Toggle Discharge"
-        case .openDashboard: "Open Dashboard"
+        case .togglePopover: strings.t("Show Brim Panel", "显示或隐藏弹出面板")
+        case .toggleTopUp: strings.t("Toggle Top Up", "切换充满")
+        case .toggleDischarge: strings.t("Toggle Discharge", "切换放电")
+        case .openDashboard: strings.t("Open Dashboard", "打开仪表盘")
         }
     }
 
@@ -291,12 +292,37 @@ final class GlobalHotkeyService {
     /// Actions that failed to register because another app already owns them.
     private(set) var conflicts: Set<GlobalHotkeyAction> = []
 
-    /// Registration failure per action, cleared as soon as that action succeeds.
-    private(set) var registrationErrors: [GlobalHotkeyAction: String] = [:]
+    private enum RegistrationFailure {
+        case invalidBinding
+        case duplicate(GlobalHotkeyAction)
+        case registration(OSStatus)
+        case eventHandler(OSStatus)
+    }
 
-    /// First outstanding registration failure, in `GlobalHotkeyAction` order.
-    var lastError: String? {
-        GlobalHotkeyAction.allCases.lazy.compactMap { self.registrationErrors[$0] }.first
+    /// Registration failure per action, cleared as soon as that action succeeds.
+    private var registrationErrors: [GlobalHotkeyAction: RegistrationFailure] = [:]
+
+    func registrationError(for action: GlobalHotkeyAction, strings: BrimL10n) -> String? {
+        guard let failure = registrationErrors[action] else { return nil }
+        let title = action.title(strings)
+        switch failure {
+        case .invalidBinding:
+            return strings.t("\(title) needs a key plus at least one modifier.",
+                             "“\(title)”需要一个按键和至少一个修饰键。")
+        case .duplicate(let other):
+            let duplicate = other.title(strings)
+            return strings.t("\(title) uses the same shortcut as \(duplicate).",
+                             "“\(title)”与“\(duplicate)”使用了同一热键。")
+        case .registration(let status) where status == OSStatus(eventHotKeyExistsErr):
+            return strings.t("The shortcut for \(title) is already claimed by another app. Pick a different shortcut.",
+                             "“\(title)”的热键已被其他应用占用，请选择其他组合。")
+        case .registration(let status):
+            return strings.t("Could not register \(title) (OSStatus \(status)).",
+                             "无法注册“\(title)”（OSStatus \(status)）。")
+        case .eventHandler(let status):
+            return strings.t("Could not listen for global shortcuts (OSStatus \(status)).",
+                             "无法监听全局热键（OSStatus \(status)）。")
+        }
     }
 
     @ObservationIgnored private let defaults: UserDefaults
@@ -409,7 +435,7 @@ final class GlobalHotkeyService {
         guard let binding = bindings[action], binding.enabled else { return }
         guard binding.isValid else {
             conflicts.remove(action)
-            registrationErrors[action] = "\(action.title) needs a key plus at least one modifier."
+            registrationErrors[action] = .invalidBinding
             return
         }
         guard registrations[action] == nil else { return }
@@ -427,7 +453,7 @@ final class GlobalHotkeyService {
         )
         guard status == noErr, let reference else {
             conflicts.insert(action)
-            registrationErrors[action] = Self.describe(status: status, action: action)
+            registrationErrors[action] = .registration(status)
             return
         }
         conflicts.remove(action)
@@ -453,7 +479,7 @@ final class GlobalHotkeyService {
         }
         guard let duplicate else { return true }
         conflicts.insert(action)
-        registrationErrors[action] = "\(action.title) uses the same shortcut as \(duplicate.title)."
+        registrationErrors[action] = .duplicate(duplicate)
         return false
     }
 
@@ -474,7 +500,7 @@ final class GlobalHotkeyService {
         guard status == noErr else {
             eventHandler = nil
             for action in GlobalHotkeyAction.allCases {
-                registrationErrors[action] = "Could not listen for global shortcuts (OSStatus \(status))."
+                registrationErrors[action] = .eventHandler(status)
             }
             return
         }
@@ -540,15 +566,6 @@ final class GlobalHotkeyService {
         for action in GlobalHotkeyAction.allCases {
             defaults.removeObject(forKey: action.storageKey)
             bindings[action] = action.defaultBinding
-        }
-    }
-
-    private static func describe(status: OSStatus, action: GlobalHotkeyAction) -> String {
-        switch status {
-        case OSStatus(eventHotKeyExistsErr):
-            "\(action.title) is already claimed by another app. Pick a different shortcut."
-        default:
-            "Could not register \(action.title) (OSStatus \(status))."
         }
     }
 }

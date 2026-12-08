@@ -15,7 +15,7 @@ import (
 func getVersion() (string, string, error) {
 	daemonVersion, err := apiClient.GetVersion()
 	if err != nil {
-		return version.Version, "", errors.Wrap(err, "failed to get version")
+		return version.Version, "", errors.Wrap(err, cliText("failed to get version"))
 	}
 	return version.Version, daemonVersion, nil
 }
@@ -27,12 +27,12 @@ func NewVersionCommand() *cobra.Command {
 		Run: func(cmd *cobra.Command, _ []string) {
 			clientVersion, daemonVersion, err := getVersion()
 			if err != nil {
-				cmd.Printf("Client: %s\n", clientVersion)
-				slog.Error("failed to get daemon version", "error", err)
+				cmd.Printf(cliText("Client: %s\n"), clientVersion)
+				slog.Error(cliText("failed to get daemon version"), "error", err)
 				return
 			}
-			cmd.Printf("Client: %s\n", clientVersion)
-			cmd.Printf("Daemon: %s\n", daemonVersion)
+			cmd.Printf(cliText("Client: %s\n"), clientVersion)
+			cmd.Printf(cliText("Daemon: %s\n"), daemonVersion)
 		},
 	}
 }
@@ -58,14 +58,14 @@ Some Macs only offer a fixed set of limits (for example 80, 85, 90, 95 and 100 o
 
 			ret, err := apiClient.SetLimit(limit)
 			if err != nil {
-				return fmt.Errorf("failed to set limit: %v", err)
+				return fmt.Errorf(cliText("failed to set limit: %v"), err)
 			}
 
 			if ret != "" {
-				slog.Info(fmt.Sprintf("daemon responded: %s", ret))
+				slog.Info(fmt.Sprintf(cliText("daemon responded: %s"), ret))
 			}
 
-			slog.Info(fmt.Sprintf("successfully set battery charge limit to %d%%", limit))
+			slog.Info(fmt.Sprintf(cliText("successfully set battery charge limit to %d%%"), limit))
 
 			return nil
 		},
@@ -92,14 +92,14 @@ Use --for to disable brim temporarily. The current charge limit is restored auto
 			if forDuration == "" {
 				ret, err := apiClient.SetLimit(100)
 				if err != nil {
-					return fmt.Errorf("failed to disable brim: %v", err)
+					return fmt.Errorf(cliText("failed to disable brim: %v"), err)
 				}
 
 				if ret != "" {
-					slog.Info(fmt.Sprintf("daemon responded: %s", ret))
+					slog.Info(fmt.Sprintf(cliText("daemon responded: %s"), ret))
 				}
 
-				slog.Info("successfully disabled brim. Charge limit has been reset to 100%. To re-enable brim, just set a charge limit using \"brim limit\".")
+				slog.Info(cliText("successfully disabled brim. Charge limit has been reset to 100%. To re-enable brim, just set a charge limit using \"brim limit\"."))
 
 				return nil
 			}
@@ -110,19 +110,19 @@ Use --for to disable brim temporarily. The current charge limit is restored auto
 			}
 
 			if d <= 0 {
-				return fmt.Errorf("duration must be positive, got %s", d)
+				return fmt.Errorf(cliText("duration must be positive, got %s"), d)
 			}
 
 			ret, err := apiClient.DisableFor(d)
 			if err != nil {
-				return fmt.Errorf("failed to disable brim: %v", err)
+				return fmt.Errorf(cliText("failed to disable brim: %v"), err)
 			}
 
 			if ret != "" {
-				slog.Info(fmt.Sprintf("daemon responded: %s", ret))
+				slog.Info(fmt.Sprintf(cliText("daemon responded: %s"), ret))
 			}
 
-			slog.Info(fmt.Sprintf("successfully disabled brim for %s. The charge limit will be restored automatically.", d))
+			slog.Info(fmt.Sprintf(cliText("successfully disabled brim for %s. The charge limit will be restored automatically."), d))
 
 			return nil
 		},
@@ -164,30 +164,30 @@ Use --for to disable the power adapter temporarily. The adapter is enabled autom
 					return err
 				}
 				if d <= 0 {
-					return fmt.Errorf("duration must be positive, got %s", d)
+					return fmt.Errorf(cliText("duration must be positive, got %s"), d)
 				}
 
 				ret, err := apiClient.DisableAdapterFor(d)
 				if err != nil {
-					return fmt.Errorf("failed to disable power adapter: %v", err)
+					return fmt.Errorf(cliText("failed to disable power adapter: %v"), err)
 				}
 				if ret != "" {
-					slog.Info(fmt.Sprintf("daemon responded: %s", ret))
+					slog.Info(fmt.Sprintf(cliText("daemon responded: %s"), ret))
 				}
-				slog.Info(fmt.Sprintf("successfully disabled power adapter for %s. The power adapter will be enabled automatically.", d))
+				slog.Info(fmt.Sprintf(cliText("successfully disabled power adapter for %s. The power adapter will be enabled automatically."), d))
 				return nil
 			}
 
 			ret, err := apiClient.SetAdapter(false)
 			if err != nil {
-				return fmt.Errorf("failed to disable power adapter: %v", err)
+				return fmt.Errorf(cliText("failed to disable power adapter: %v"), err)
 			}
 
 			if ret != "" {
-				slog.Info(fmt.Sprintf("daemon responded: %s", ret))
+				slog.Info(fmt.Sprintf(cliText("daemon responded: %s"), ret))
 			}
 
-			slog.Info("successfully disabled power adapter")
+			slog.Info(cliText("successfully disabled power adapter"))
 
 			return nil
 		},
@@ -202,14 +202,14 @@ Use --for to disable the power adapter temporarily. The adapter is enabled autom
 			RunE: func(_ *cobra.Command, _ []string) error {
 				ret, err := apiClient.SetAdapter(true)
 				if err != nil {
-					return fmt.Errorf("failed to enable power adapter: %v", err)
+					return fmt.Errorf(cliText("failed to enable power adapter: %v"), err)
 				}
 
 				if ret != "" {
-					slog.Info(fmt.Sprintf("daemon responded: %s", ret))
+					slog.Info(fmt.Sprintf(cliText("daemon responded: %s"), ret))
 				}
 
-				slog.Info("successfully enabled power adapter")
+				slog.Info(cliText("successfully enabled power adapter"))
 
 				return nil
 			},
@@ -220,13 +220,13 @@ Use --for to disable the power adapter temporarily. The adapter is enabled autom
 			RunE: func(_ *cobra.Command, _ []string) error {
 				ret, err := apiClient.GetAdapter()
 				if err != nil {
-					return fmt.Errorf("failed to get power adapter status: %v", err)
+					return fmt.Errorf(cliText("failed to get power adapter status: %v"), err)
 				}
 
 				if ret {
-					slog.Info("power adapter is enabled")
+					slog.Info(cliText("power adapter is enabled"))
 				} else {
-					slog.Info("power adapter is disabled")
+					slog.Info(cliText("power adapter is disabled"))
 				}
 
 				return nil
@@ -259,14 +259,14 @@ For example, if you want to set the lower limit to be 5% less than the upper lim
 
 			ret, err := apiClient.SetLowerLimitDelta(delta)
 			if err != nil {
-				return fmt.Errorf("failed to set lower limit delta: %v", err)
+				return fmt.Errorf(cliText("failed to set lower limit delta: %v"), err)
 			}
 
 			if ret != "" {
-				slog.Info(fmt.Sprintf("daemon responded: %s", ret))
+				slog.Info(fmt.Sprintf(cliText("daemon responded: %s"), ret))
 			}
 
-			slog.Info(fmt.Sprintf("successfully set lower limit delta to %d%%", delta))
+			slog.Info(fmt.Sprintf(cliText("successfully set lower limit delta to %d%%"), delta))
 
 			return nil
 		},

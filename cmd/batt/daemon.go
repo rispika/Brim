@@ -22,7 +22,7 @@ func NewDaemonCommand() *cobra.Command {
 		Short:   "Run brim daemon in the foreground",
 		GroupID: gAdvanced,
 		RunE: func(_ *cobra.Command, _ []string) error {
-			slog.Info("brim daemon starting",
+			slog.Info(cliText("brim daemon starting"),
 				"version", version.Version,
 				"commit", version.GitCommit,
 			)

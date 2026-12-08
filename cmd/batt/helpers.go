@@ -25,21 +25,21 @@ func parseDuration(s string) (time.Duration, error) {
 	if m := extendedDurationRe.FindStringSubmatch(s); m != nil {
 		n, err := strconv.Atoi(m[1])
 		if err != nil {
-			return 0, fmt.Errorf("invalid duration %q: %v", s, err)
+			return 0, fmt.Errorf(cliText("invalid duration %q: %v"), s, err)
 		}
 		unit := 24 * time.Hour
 		if m[2] == "w" {
 			unit = 7 * 24 * time.Hour
 		}
 		if int64(n) > math.MaxInt64/int64(unit) {
-			return 0, fmt.Errorf("invalid duration %q: value out of range", s)
+			return 0, fmt.Errorf(cliText("invalid duration %q: value out of range"), s)
 		}
 		return time.Duration(n) * unit, nil
 	}
 
 	d, err := time.ParseDuration(s)
 	if err != nil {
-		return 0, fmt.Errorf("invalid duration %q: use a value like 30m, 2h, 1d or 1w", s)
+		return 0, fmt.Errorf(cliText("invalid duration %q: use a value like 30m, 2h, 1d or 1w"), s)
 	}
 
 	return d, nil
@@ -47,12 +47,12 @@ func parseDuration(s string) (time.Duration, error) {
 
 func parseIntArg(args []string, valueName string) (int, error) {
 	if len(args) != 1 {
-		return 0, fmt.Errorf("invalid number of arguments")
+		return 0, fmt.Errorf("%s", cliText("invalid number of arguments"))
 	}
 
 	value, err := strconv.Atoi(args[0])
 	if err != nil {
-		return 0, fmt.Errorf("invalid %s: %v", valueName, err)
+		return 0, fmt.Errorf(cliText("invalid %s: %v"), cliText(valueName), err)
 	}
 
 	return value, nil
@@ -61,7 +61,7 @@ func parseIntArg(args []string, valueName string) (int, error) {
 // formatRestoreDelay renders a countdown at minute granularity.
 func formatRestoreDelay(d time.Duration) string {
 	if d < time.Minute {
-		return "less than a minute"
+		return cliText("less than a minute")
 	}
 
 	return d.Round(time.Minute).String()
@@ -86,12 +86,12 @@ func newEnableDisableCommand(
 			RunE: func(_ *cobra.Command, _ []string) error {
 				ret, err := enableFunc()
 				if err != nil {
-					return fmt.Errorf("failed to enable %s: %v", use, err)
+					return fmt.Errorf(cliText("failed to enable %s: %v"), use, err)
 				}
 				if ret != "" {
-					slog.Info(fmt.Sprintf("daemon responded: %s", ret))
+					slog.Info(fmt.Sprintf(cliText("daemon responded: %s"), ret))
 				}
-				slog.Info(fmt.Sprintf("successfully enabled %s", use))
+				slog.Info(fmt.Sprintf(cliText("successfully enabled %s"), use))
 				return nil
 			},
 		},
@@ -101,12 +101,12 @@ func newEnableDisableCommand(
 			RunE: func(_ *cobra.Command, _ []string) error {
 				ret, err := disableFunc()
 				if err != nil {
-					return fmt.Errorf("failed to disable %s: %v", use, err)
+					return fmt.Errorf(cliText("failed to disable %s: %v"), use, err)
 				}
 				if ret != "" {
-					slog.Info(fmt.Sprintf("daemon responded: %s", ret))
+					slog.Info(fmt.Sprintf(cliText("daemon responded: %s"), ret))
 				}
-				slog.Info(fmt.Sprintf("successfully disabled %s", use))
+				slog.Info(fmt.Sprintf(cliText("successfully disabled %s"), use))
 				return nil
 			},
 		},
@@ -123,7 +123,7 @@ func explainUnsupported(err error, feature string) error {
 		return nil
 	}
 	if errors.Is(err, client.ErrNotFound) {
-		return fmt.Errorf("%s is not available: your brim daemon is older than this brim CLI, so update the daemon", feature)
+		return fmt.Errorf(cliText("%s is not available: your brim daemon is older than this brim CLI, so update the daemon"), feature)
 	}
 	return err
 }
@@ -134,7 +134,7 @@ func explainUnsupported(err error, feature string) error {
 func parseBoolFlag(name, value string) (bool, error) {
 	parsed, err := strconv.ParseBool(value)
 	if err != nil {
-		return false, fmt.Errorf("%s needs true or false, got %q", name, value)
+		return false, fmt.Errorf(cliText("%s needs true or false, got %q"), name, value)
 	}
 	return parsed, nil
 }

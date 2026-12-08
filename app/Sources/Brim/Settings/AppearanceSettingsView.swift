@@ -160,7 +160,7 @@ struct AppearanceSettingsView: View {
 
             if let permissionIssue {
                 SettingsNote(text: permissionIssue, symbol: "info.circle")
-            } else if !notificationService.isAuthorized, let error = notificationService.lastError {
+            } else if !notificationService.isAuthorized, let error = notificationService.errorDescription(strings) {
                 SettingsActionError(summary: strings.t(
                     "Brim could not get notification permission. Check Notifications in System Settings.",
                     "Brim 无法获取通知权限。请检查系统设置中的通知选项。"

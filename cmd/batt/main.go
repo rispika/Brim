@@ -29,9 +29,9 @@ var (
 )
 
 var (
-	gBasic        = "Basic:"
-	gAdvanced     = "Advanced:"
-	gInstallation = "Installation:"
+	gBasic        = cliText("Basic:")
+	gAdvanced     = cliText("Advanced:")
+	gInstallation = cliText("Installation:")
 	commandGroups = []string{
 		gBasic,
 		gAdvanced,
@@ -83,7 +83,7 @@ func capabilitiesForHelp() compatibility.Capabilities {
 func setupLogger() error {
 	level, err := logging.ParseLevel(logLevel)
 	if err != nil {
-		return fmt.Errorf("failed to parse log level: %v", err)
+		return fmt.Errorf(cliText("failed to parse log level: %v"), err)
 	}
 	timeFormat := time.RFC3339
 	if term.IsTerminal(int(os.Stderr.Fd())) {
@@ -96,16 +96,17 @@ func setupLogger() error {
 
 func handleCmdError(err error) {
 	if errors.Is(err, client.ErrDaemonNotRunning) {
-		fmt.Fprintln(os.Stderr, "\nError: brim daemon is not running")
-		fmt.Fprintln(os.Stderr, "Is the daemon running? Have you installed it?")
+		fmt.Fprintln(os.Stderr, cliText("\nError: brim daemon is not running"))
+		fmt.Fprintln(os.Stderr, cliText("Is the daemon running? Have you installed it?"))
 	} else if errors.Is(err, client.ErrPermissionDenied) {
-		fmt.Fprintln(os.Stderr, "\nError: Permission Denied")
-		fmt.Fprintln(os.Stderr, "  - Try running the command again with 'sudo'")
-		fmt.Fprintln(os.Stderr, "  - Or reinstall the daemon with the '--allow-non-root-access' flag to grant permissions to your user")
+		fmt.Fprintln(os.Stderr, cliText("\nError: Permission Denied"))
+		fmt.Fprintln(os.Stderr, cliText("  - Try running the command again with 'sudo'"))
+		fmt.Fprintln(os.Stderr, cliText("  - Or reinstall the daemon with the '--allow-non-root-access' flag to grant permissions to your user"))
 	}
 }
 
 func main() {
+	configureCLILanguage()
 	// Reduce the number of CPUs used by brim.
 	// brim does not need to use much.
 	if os.Getenv("GOMAXPROCS") == "" {
@@ -114,22 +115,25 @@ func main() {
 	runtime.LockOSThread()
 
 	if !osver.IsAtLeast(11, 0, 0) {
-		fmt.Fprintln(os.Stderr, "brim requires macOS 11.0 or later")
+		fmt.Fprintln(os.Stderr, cliText("brim requires macOS 11.0 or later"))
 		os.Exit(1)
 	}
 
 	// Start pprof server if enabled
 	if pprofAddr != "" {
 		go func() {
-			slog.Info(fmt.Sprintf("Starting pprof server on %s", pprofAddr))
+			slog.Info(fmt.Sprintf(cliText("Starting pprof server on %s"), pprofAddr))
 			if err := http.ListenAndServe(pprofAddr, nil); err != nil {
-				slog.Error("Failed to start pprof server", "error", err)
+				slog.Error(cliText("Failed to start pprof server"), "error", err)
 			}
 		}()
 	}
 
 	cmd := NewCommand()
 	if err := cmd.Execute(); err != nil {
+		if chineseCLI {
+			fmt.Fprintln(os.Stderr, cliText("Error: ")+localizedCLIError(err))
+		}
 		handleCmdError(err)
 		os.Exit(1)
 	}
@@ -143,7 +147,8 @@ func NewCommand() *cobra.Command {
 
 Website: https://github.com/rispika/Brim
 Report issues: https://github.com/rispika/Brim/issues`,
-		SilenceUsage: true,
+		SilenceUsage:  true,
+		SilenceErrors: chineseCLI,
 		PersistentPreRunE: func(selected *cobra.Command, _ []string) error {
 			err := setupLogger()
 			if err != nil {
@@ -157,24 +162,24 @@ Report issues: https://github.com/rispika/Brim/issues`,
 			} else {
 				// An absent daemon or an older daemon without this endpoint must
 				// not prevent commands from running.
-				slog.Debug("detailed compatibility unavailable; enabling all client features", "error", err)
+				slog.Debug(cliText("detailed compatibility unavailable; enabling all client features"), "error", err)
 			}
 
 			if clientVersion, daemonVersion, err := getVersion(); err == nil {
 				if daemonVersion != clientVersion {
-					slog.Warn("Version mismatch between client and daemon. brim may not work as expected. You should follow the installation / upgrade instructions precisely to ensure both client and daemon are the same version.",
+					slog.Warn(cliText("Version mismatch between client and daemon. brim may not work as expected. You should follow the installation / upgrade instructions precisely to ensure both client and daemon are the same version."),
 						"clientVersion", clientVersion,
 						"daemonVersion", daemonVersion,
 					)
 				}
 			} else {
 				if errors.Is(err, client.ErrNotFound) {
-					slog.Error("brim daemon is too old to report its version. You should follow the installation / upgrade instructions precisely to ensure both client and daemon are the same version.")
+					slog.Error(cliText("brim daemon is too old to report its version. You should follow the installation / upgrade instructions precisely to ensure both client and daemon are the same version."))
 				}
 			}
 
 			if feature, required := requiredCapability(selected); required && !clientCapabilities.Supports(feature) {
-				return fmt.Errorf("%s is not supported on this Mac", feature)
+				return fmt.Errorf(cliText("%s is not supported on this Mac"), feature)
 			}
 
 			return nil
@@ -207,7 +212,7 @@ Report issues: https://github.com/rispika/Brim/issues`,
 	for _, i := range commandGroups {
 		cmd.AddGroup(&cobra.Group{
 			ID:    i,
-			Title: i,
+			Title: cliText(i),
 		})
 	}
 
@@ -239,5 +244,6 @@ Report issues: https://github.com/rispika/Brim/issues`,
 		gui.NewGUICommand(""),
 	)
 
+	localizeCLIHelp(cmd)
 	return cmd
 }

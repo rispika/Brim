@@ -377,7 +377,7 @@ private struct DashboardHistoryChart<Readings: View, Marks: ChartContent>: View 
     private var selectedSample: HistorySample? { samples.first { $0.ts == selectedTimestamp } }
 
     private var dateLocale: Locale {
-        strings.language == .system ? .current : Locale(identifier: strings.language.rawValue)
+        strings.locale
     }
 
     private var tickFormat: Date.FormatStyle {

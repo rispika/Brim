@@ -30,7 +30,7 @@ struct ShortcutsSettingsView: View {
 
     private func hotkeyRow(_ action: GlobalHotkeyAction) -> some View {
         let binding = globalHotkeyService.binding(for: action)
-        let actionName = title(action)
+        let actionName = action.title(strings)
         let isRecording = recording == action
 
         return VStack(alignment: .leading, spacing: 8) {
@@ -85,31 +85,19 @@ struct ShortcutsSettingsView: View {
 
             if let conflict = enableConflict[action], duplicate(of: binding, excluding: action) == conflict {
                 SettingsNote(text: conflictMessage(conflict), symbol: "exclamationmark.circle")
-            } else if binding.enabled, let error = globalHotkeyService.registrationErrors[action] {
+            } else if binding.enabled, let error = globalHotkeyService.registrationError(for: action, strings: strings) {
                 if let duplicate = duplicate(of: binding, excluding: action) {
                     SettingsNote(text: conflictMessage(duplicate), symbol: "exclamationmark.circle")
                 } else {
-                    SettingsActionError(summary: strings.t(
-                        error,
-                        "无法注册此热键，请尝试其他组合。"
-                    ), detail: error)
+                    SettingsNote(text: error, symbol: "exclamationmark.circle")
                 }
             }
         }
         .padding(.vertical, 3)
     }
 
-    private func title(_ action: GlobalHotkeyAction) -> String {
-        switch action {
-        case .togglePopover: strings.t("Toggle Popover", "显示或隐藏弹出面板")
-        case .toggleTopUp: strings.t("Toggle Top Up", "切换充满")
-        case .toggleDischarge: strings.t("Toggle Discharge", "切换放电")
-        case .openDashboard: strings.t("Open Dashboard", "打开仪表盘")
-        }
-    }
-
     private func conflictMessage(_ other: GlobalHotkeyAction) -> String {
-        strings.t("This combination is already used by \(title(other)).", "此组合已用于\(title(other))。")
+        strings.t("This combination is already used by \(other.title(strings)).", "此组合已用于\(other.title(strings))。")
     }
 
     private func duplicate(of binding: HotkeyBinding, excluding action: GlobalHotkeyAction) -> GlobalHotkeyAction? {

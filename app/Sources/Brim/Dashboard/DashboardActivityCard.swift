@@ -79,12 +79,12 @@ struct DashboardActivityCard: View {
                 }
             }
             Spacer(minLength: 12)
-            Text(date, format: format.locale(strings.settingsLocale))
+            Text(date, format: format.locale(strings.locale))
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.trailing)
                 .fixedSize()
                 .help(date.formatted(.dateTime.year().month().day().hour().minute().second()
-                    .locale(strings.settingsLocale)))
+                    .locale(strings.locale)))
         }
         .font(.system(size: 11.5))
         .monospacedDigit()
@@ -145,7 +145,7 @@ private extension ActivityEvent {
             }
             if let match = detail.wholeMatch(of: /Restores to (\d+)% at (.+)/),
                let date = settingsDaemonDate(String(match.2)) {
-                let end = date.formatted(.dateTime.month().day().hour().minute().locale(strings.settingsLocale))
+                let end = date.formatted(.dateTime.month().day().hour().minute().locale(strings.locale))
                 return strings.t(detail, "\(end) 恢复至 \(match.1)%")
             }
         case "heat_protection":
@@ -169,10 +169,32 @@ private extension ActivityEvent {
             if let match = detail.wholeMatch(of: /One-time charge cancelled\. The (\d+)% charge limit applies again\./) {
                 return strings.t(detail, "已恢复 \(match.1)% 上限")
             }
+            if let match = detail.wholeMatch(of: /One-time charge to (\d+)% cancelled: (.+)\./) {
+                return "已取消充至 \(match.1)% 的一次性充电：\(match.2)"
+            }
         case "calibration":
             if detail == "Start charging to full" { return strings.t(detail, "开始充满电池") }
             if let match = detail.wholeMatch(of: /Discharging to (\d+)%/) {
-                return strings.t(detail, "正在放电至 \(match.1)%")
+                return "正在放电至 \(match.1)%"
+            }
+            if let match = detail.wholeMatch(of: /Holding at full charge for (\d+) minutes \(ends .+\)/) {
+                return "保持满电 \(match.1) 分钟"
+            }
+            if let match = detail.wholeMatch(of: /Discharging to restore limits to (\d+)%/) {
+                return "正在放电以恢复 \(match.1)% 的充电上限"
+            }
+            if let match = detail.wholeMatch(of: /Calibration completed in (.+)/) {
+                return "校准完成，用时 \(match.1)"
+            }
+            if let match = detail.wholeMatch(of: /Stopped during (\w+)/),
+               let step = CalibrationStep(rawValue: String(match.1)) {
+                return "已在“\(step.title(strings))”阶段停止"
+            }
+        case "schedule":
+            if let match = detail.wholeMatch(of: /(.+) \((\w+)\)(?:: (.+))?/),
+               let action = ScheduleActionType(rawValue: String(match.2)) {
+                let description = "\(match.1)（\(action.settingsTitle(strings))）"
+                return description + (match.3.map { "：\($0)" } ?? "")
             }
         case "power_mode":
             if let match = detail.wholeMatch(of: /(\w+) for (all|battery|ac) power/),

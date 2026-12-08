@@ -1,3 +1,4 @@
+import BrimCore
 import Foundation
 import Observation
 import ServiceManagement
@@ -16,11 +17,46 @@ final class LoginItemService {
     /// `true` when macOS will launch Brim at login.
     private(set) var isEnabled = false
 
-    /// Localized-ready description of the current registration state.
-    private(set) var statusDescription: String
+    private var status: SMAppService.Status?
+    private var failure: NSError?
 
-    /// Localized-ready description of the last failure, if any.
-    private(set) var lastError: String?
+    func statusDescription(_ strings: BrimL10n) -> String {
+        switch status {
+        case nil:
+            strings.t("Launch at login needs the Brim.app bundle. Run the packaged app to enable it.",
+                      "请运行打包后的 Brim.app 以启用登录时启动。")
+        case .enabled:
+            strings.t("Brim opens automatically when you log in.", "Brim 会在你登录时自动打开。")
+        case .notRegistered:
+            strings.t("Brim does not open automatically at login.", "Brim 不会在登录时自动打开。")
+        case .requiresApproval:
+            strings.t("Allow Brim in System Settings → Login Items to finish enabling it.",
+                      "请前往系统设置 → 登录项，允许 Brim 登录时启动。")
+        case .notFound:
+            strings.t("macOS could not find the Brim login item.", "macOS 找不到 Brim 的登录项。")
+        case .some:
+            strings.t("Login item status is unavailable.", "登录项状态不可用。")
+        }
+    }
+
+    func errorDescription(_ strings: BrimL10n) -> String? {
+        guard let failure else { return nil }
+        switch failure.code {
+        case kSMErrorAlreadyRegistered:
+            return strings.t("Brim is already registered to open at login.", "Brim 已注册为登录项。")
+        case kSMErrorJobNotFound:
+            return strings.t("Brim was not registered as a login item.", "Brim 尚未注册为登录项。")
+        case kSMErrorLaunchDeniedByUser:
+            return strings.t("Login was denied. Allow Brim in System Settings → Login Items.",
+                             "登录启动已被拒绝。请前往系统设置 → 登录项，允许 Brim 登录时启动。")
+        case kSMErrorInvalidSignature:
+            return strings.t("Brim must be code signed to run at login. The app at \(bundlePath) is not signed correctly.",
+                             "Brim 必须通过代码签名才能登录时启动。位于 \(bundlePath) 的应用签名无效。")
+        default:
+            return strings.t("Could not update the login item. \(failure.localizedDescription)",
+                             "无法更新登录项。\(failure.localizedDescription)")
+        }
+    }
 
     /// `true` while a register/unregister call is in flight.
     private(set) var isWorking = false
@@ -33,13 +69,8 @@ final class LoginItemService {
         let isApp = bundle.bundleURL.pathExtension == "app" && bundle.bundleIdentifier != nil
         isRunningInAppBundle = isApp
         if isApp {
-            let status = SMAppService.mainApp.status
-            statusDescription = Self.describe(status: status)
+            status = SMAppService.mainApp.status
             isEnabled = status == .enabled
-            lastError = nil
-        } else {
-            statusDescription = Self.outsideBundleMessage
-            lastError = Self.outsideBundleMessage
         }
     }
 
@@ -58,14 +89,11 @@ final class LoginItemService {
     func refresh() {
         guard isRunningInAppBundle else {
             isEnabled = false
-            statusDescription = Self.outsideBundleMessage
-            lastError = Self.outsideBundleMessage
             return
         }
-        let status = SMAppService.mainApp.status
+        status = SMAppService.mainApp.status
         isEnabled = status == .enabled
-        statusDescription = Self.describe(status: status)
-        lastError = nil
+        failure = nil
     }
 
     // MARK: Mutation
@@ -74,8 +102,6 @@ final class LoginItemService {
     func setEnabled(_ enabled: Bool) async {
         guard isRunningInAppBundle else {
             isEnabled = false
-            statusDescription = Self.outsideBundleMessage
-            lastError = Self.outsideBundleMessage
             return
         }
         guard !isWorking else { return }
@@ -91,7 +117,6 @@ final class LoginItemService {
         // `kSMErrorAlreadyRegistered`, so explain what to do instead.
         if enabled, service.status == .requiresApproval {
             refresh()
-            lastError = Self.approvalRequiredMessage
             return
         }
 
@@ -106,11 +131,10 @@ final class LoginItemService {
             }
             refresh()
         } catch {
-            lastError = Self.describe(error: error, bundlePath: bundlePath)
+            failure = error as NSError
             // Reflect what the system actually reports after the failure.
-            let status = service.status
+            status = service.status
             isEnabled = status == .enabled
-            statusDescription = Self.describe(status: status)
         }
     }
 
@@ -118,42 +142,5 @@ final class LoginItemService {
     func openSystemSettings() {
         guard isRunningInAppBundle else { return }
         SMAppService.openSystemSettingsLoginItems()
-    }
-
-    // MARK: Copy
-
-    private static var outsideBundleMessage: String {
-        "Launch at login needs the Brim.app bundle. Run the packaged app to enable it."
-    }
-
-    private static func describe(status: SMAppService.Status) -> String {
-        switch status {
-        case .enabled: "Brim opens automatically when you log in."
-        case .notRegistered: "Brim does not open automatically at login."
-        case .requiresApproval: approvalRequiredMessage
-        case .notFound: "macOS could not find the Brim login item."
-        @unknown default: "Login item status is unavailable."
-        }
-    }
-
-    private static var approvalRequiredMessage: String {
-        "Allow Brim in System Settings → Login Items to finish enabling it."
-    }
-
-    private static func describe(error: any Error, bundlePath: String) -> String {
-        let nsError = error as NSError
-        switch nsError.code {
-        case kSMErrorAlreadyRegistered:
-            return "Brim is already registered to open at login."
-        case kSMErrorJobNotFound:
-            return "Brim was not registered as a login item."
-        case kSMErrorLaunchDeniedByUser:
-            return "Login was denied. Allow Brim in System Settings → Login Items."
-        case kSMErrorInvalidSignature:
-            return "Brim must be code signed to run at login. "
-                + "The app at \(bundlePath) is not signed correctly."
-        default:
-            return "Could not update the login item. \(nsError.localizedDescription)"
-        }
     }
 }

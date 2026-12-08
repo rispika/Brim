@@ -71,12 +71,8 @@ struct GeneralSettingsView: View {
 
             SettingsNote(text: loginStatus)
 
-            if let error = loginItemService.lastError, loginItemService.isSupported,
-               error != loginItemService.statusDescription {
-                SettingsNote(
-                    text: strings.t(error, "无法更新登录项。请检查系统设置中的登录项。"),
-                    symbol: "exclamationmark.circle"
-                )
+            if let error = loginItemService.errorDescription(strings) {
+                SettingsNote(text: error, symbol: "exclamationmark.circle")
             }
 
             if loginItemService.requiresApproval {
@@ -87,22 +83,7 @@ struct GeneralSettingsView: View {
         }
     }
 
-    private var loginStatus: String {
-        let english = loginItemService.statusDescription
-        if !loginItemService.isSupported {
-            return strings.t(english, "请运行打包后的 Brim.app 以启用登录时启动。")
-        }
-        if loginItemService.requiresApproval {
-            return strings.t(english, "请在系统设置的登录项中允许 Brim。")
-        }
-        if loginItemService.isEnabled {
-            return strings.t(english, "Brim 会在你登录时自动打开。")
-        }
-        if english == "Brim does not open automatically at login." {
-            return strings.t(english, "Brim 不会在登录时自动打开。")
-        }
-        return strings.t(english, "登录项状态不可用。")
-    }
+    private var loginStatus: String { loginItemService.statusDescription(strings) }
 
     private var backendSection: some View {
         Section(strings.t("Charge Control Backend", "充电控制后端")) {

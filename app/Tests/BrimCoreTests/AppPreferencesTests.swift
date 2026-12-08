@@ -306,6 +306,24 @@ struct AppPreferencesTests {
     }
 
     @Test
+    func systemLanguageUsesFirstSupportedPreference() {
+        #expect(AppLanguage.system.resolve(preferredLanguages: ["fr-FR", "zh-Hans-CN", "en-GB"]) == .simplifiedChinese)
+        #expect(AppLanguage.system.resolve(preferredLanguages: ["ja-JP", "en-GB", "zh-Hant"]) == .english)
+        #expect(AppLanguage.system.resolve(preferredLanguages: ["fr-FR", "ja-JP"]) == .english)
+        #expect(AppLanguage.system.resolve(preferredLanguages: []) == .english)
+        #expect(AppLanguage.english.resolve(preferredLanguages: ["zh-CN"]) == .english)
+        #expect(AppLanguage.simplifiedChinese.resolve(preferredLanguages: ["en"]) == .simplifiedChinese)
+    }
+
+    @Test
+    func localizedErrorSummariesKeepTechnicalDetailsSeparate() {
+        let chinese = BrimL10n(language: .simplifiedChinese)
+        let error = DaemonConnectionError.httpError(statusCode: 503, message: "service unavailable")
+        #expect(chinese.errors.summary(error) == "守护进程拒绝了请求（HTTP 503）。")
+        #expect(chinese.errors.describe(error) == "service unavailable")
+    }
+
+    @Test
     func l10nErrorDescriptionUsesLocalizedCopy() {
         let chinese = BrimL10n(language: .simplifiedChinese)
         #expect(chinese.errors.describe(.daemonNotRunning) == chinese.errors.daemonNotRunning)

@@ -125,7 +125,7 @@ struct ScheduleSettingsView: View {
     private func runDate(_ value: String?) -> String? {
         guard let value, !value.isEmpty else { return nil }
         return settingsDaemonDate(value)?.formatted(.dateTime.month().day().hour().minute()
-            .locale(strings.settingsLocale)) ?? value
+            .locale(strings.locale)) ?? value
     }
 }
 
@@ -176,7 +176,7 @@ private struct FriendlySchedule {
     }
 
     static func dayName(_ day: Int, strings: BrimL10n, abbreviated: Bool) -> String {
-        let symbols = Calendar(identifier: .gregorian).localizedWeekdays(for: strings.settingsLocale,
+        let symbols = Calendar(identifier: .gregorian).localizedWeekdays(for: strings.locale,
                                                                         abbreviated: abbreviated)
         return symbols[day]
     }
@@ -203,7 +203,7 @@ private extension Calendar {
     }
 }
 
-private extension ScheduleActionType {
+extension ScheduleActionType {
     func settingsTitle(_ strings: BrimL10n, limit: Int? = nil, lowPowerEnabled: Bool? = nil) -> String {
         switch self {
         case .setLimit:

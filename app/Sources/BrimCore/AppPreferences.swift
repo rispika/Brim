@@ -78,21 +78,21 @@ public enum AppLanguage: String, Codable, Sendable, CaseIterable, Identifiable {
         }
     }
 
-    /// Resolves `.system` against the user's preferred languages.
-    public var resolvedIsChinese: Bool {
-        switch self {
-        case .english: false
-        case .simplifiedChinese: true
-        case .system: Locale.preferredLanguages.first?.hasPrefix("zh") == true
-        }
-    }
+    public var resolvedIsChinese: Bool { resolved == .simplifiedChinese }
 
-    /// The concrete language this preference maps to, resolving `.system`.
-    public var resolved: AppLanguage {
-        switch self {
-        case .system: resolvedIsChinese ? .simplifiedChinese : .english
-        case .english, .simplifiedChinese: self
+    /// The first supported language in the user's macOS language order, or English.
+    public var resolved: AppLanguage { resolve(preferredLanguages: Locale.preferredLanguages) }
+
+    func resolve(preferredLanguages: [String]) -> AppLanguage {
+        guard self == .system else { return self }
+        for identifier in preferredLanguages {
+            switch Locale.Language(identifier: identifier).languageCode?.identifier {
+            case "zh": return .simplifiedChinese
+            case "en": return .english
+            default: continue
+            }
         }
+        return .english
     }
 }
 
@@ -187,6 +187,8 @@ public final class AppPreferences {
             store(temperatureUnit.rawValue, for: .temperatureUnit)
         }
     }
+
+    private var systemLanguage = AppLanguage.system.resolved
 
     public var language: AppLanguage {
         didSet {
@@ -296,7 +298,14 @@ public final class AppPreferences {
     }
 
     /// Localization helper bound to the current language preference.
-    public var strings: BrimL10n { BrimL10n(language: language) }
+    public var strings: BrimL10n {
+        BrimL10n(language: language, resolvedLanguage: language == .system ? systemLanguage : language)
+    }
+
+    public func refreshSystemLanguage() {
+        let resolved = AppLanguage.system.resolved
+        if systemLanguage != resolved { systemLanguage = resolved }
+    }
 
     /// Restores every preference to its default value and removes stored keys.
     public func resetToDefaults() {

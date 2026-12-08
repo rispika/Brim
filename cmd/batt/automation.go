@@ -31,7 +31,7 @@ func parseAutomationAction(value string) (schedule.ActionType, error) {
 		schedule.ActionRestoreLimit, schedule.ActionCalibrate, schedule.ActionLowPowerMode:
 		return normalized, nil
 	default:
-		return "", fmt.Errorf("unknown action %q: choose one of %s", value, strings.Join(automationActions(), ", "))
+		return "", fmt.Errorf(cliText("unknown action %q: choose one of %s"), value, strings.Join(automationActions(), ", "))
 	}
 }
 
@@ -87,7 +87,7 @@ func newAutomationListCommand() *cobra.Command {
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			rules, err := apiClient.ListSchedules()
 			if err != nil {
-				return explainUnsupported(err, "automation schedule support")
+				return explainUnsupported(err, cliText("automation schedule support"))
 			}
 			if jsonOutput {
 				return printAutomationJSON(cmd, rules)
@@ -134,42 +134,42 @@ set_limit is reported before the daemon sees the rule.`,
 				Enabled: !disabled,
 			}
 			if rule.Name == "" {
-				return fmt.Errorf("--name is required")
+				return fmt.Errorf("%s", cliText("--name is required"))
 			}
 			if rule.Cron == "" {
-				return fmt.Errorf("--cron is required")
+				return fmt.Errorf("%s", cliText("--cron is required"))
 			}
 
 			switch action {
 			case schedule.ActionSetLimit:
 				if !cmd.Flags().Changed("limit") {
-					return fmt.Errorf("--limit is required for action %q", action)
+					return fmt.Errorf(cliText("--limit is required for action %q"), action)
 				}
 				if limit < schedule.MinTargetLimit || limit > schedule.MaxTargetLimit {
-					return fmt.Errorf("--limit must be between %d and %d, got %d",
+					return fmt.Errorf(cliText("--limit must be between %d and %d, got %d"),
 						schedule.MinTargetLimit, schedule.MaxTargetLimit, limit)
 				}
 				rule.TargetLimit = &limit
 			case schedule.ActionDischarge:
 				if cmd.Flags().Changed("limit") {
 					if limit < schedule.MinDischargeLimit || limit > schedule.MaxTargetLimit {
-						return fmt.Errorf("--limit must be between %d and %d, got %d",
+						return fmt.Errorf(cliText("--limit must be between %d and %d, got %d"),
 							schedule.MinDischargeLimit, schedule.MaxTargetLimit, limit)
 					}
 					rule.TargetLimit = &limit
 				}
 			default:
 				if cmd.Flags().Changed("limit") {
-					return fmt.Errorf("--limit is not supported by action %q", action)
+					return fmt.Errorf(cliText("--limit is not supported by action %q"), action)
 				}
 			}
 
 			if cmd.Flags().Changed("duration") {
 				if action != schedule.ActionDischarge {
-					return fmt.Errorf("--duration is not supported by action %q", action)
+					return fmt.Errorf(cliText("--duration is not supported by action %q"), action)
 				}
 				if duration <= 0 || duration > schedule.MaxDurationMinutes {
-					return fmt.Errorf("--duration must be between 1 and %d minutes, got %d",
+					return fmt.Errorf(cliText("--duration must be between 1 and %d minutes, got %d"),
 						schedule.MaxDurationMinutes, duration)
 				}
 				rule.DurationMinutes = &duration
@@ -177,7 +177,7 @@ set_limit is reported before the daemon sees the rule.`,
 
 			if cmd.Flags().Changed("low-power") {
 				if action != schedule.ActionLowPowerMode {
-					return fmt.Errorf("--low-power is not supported by action %q", action)
+					return fmt.Errorf(cliText("--low-power is not supported by action %q"), action)
 				}
 				value, err := parseBoolFlag("--low-power", lowPower)
 				if err != nil {
@@ -186,7 +186,7 @@ set_limit is reported before the daemon sees the rule.`,
 				rule.LowPowerEnabled = &value
 			}
 			if action == schedule.ActionLowPowerMode && rule.LowPowerEnabled == nil {
-				return fmt.Errorf("--low-power is required for action %q", action)
+				return fmt.Errorf(cliText("--low-power is required for action %q"), action)
 			}
 
 			// Let the schedule package judge the cron expression and the rule as a
@@ -197,9 +197,9 @@ set_limit is reported before the daemon sees the rule.`,
 
 			saved, err := apiClient.UpsertSchedule(rule)
 			if err != nil {
-				return explainUnsupported(err, "automation schedule support")
+				return explainUnsupported(err, cliText("automation schedule support"))
 			}
-			cmd.Printf("Created automation rule %s (%s).\n", bold("%s", saved.ID), saved.Name)
+			cmd.Printf(cliText("Created automation rule %s (%s).\n"), bold("%s", saved.ID), saved.Name)
 			printAutomationRuleDetail(cmd, *saved)
 			return nil
 		},
@@ -207,7 +207,7 @@ set_limit is reported before the daemon sees the rule.`,
 
 	cmd.Flags().StringVar(&name, "name", "", "human-readable rule name (required)")
 	cmd.Flags().StringVar(&cronExpr, "cron", "", "5-field cron expression: minute hour day-of-month month day-of-week (required)")
-	cmd.Flags().StringVar(&actionValue, "action", "", "action to run: "+strings.Join(automationActions(), ", ")+" (required)")
+	cmd.Flags().StringVar(&actionValue, "action", "", cliText("action to run: ")+strings.Join(automationActions(), ", ")+cliText(" (required)"))
 	cmd.Flags().IntVar(&limit, "limit", 0, "charge limit percentage for set_limit, or discharge target for discharge")
 	cmd.Flags().IntVar(&duration, "duration", 0, "maximum discharge duration in minutes (discharge only)")
 	// The value is required on purpose: --low-power true and --low-power false
@@ -219,9 +219,9 @@ set_limit is reported before the daemon sees the rule.`,
 }
 
 func newAutomationSetEnabledCommand(enabled bool) *cobra.Command {
-	verb, short := "enable", "Enable an automation rule"
+	verb, short := "enable", cliText("Enable an automation rule")
 	if !enabled {
-		verb, short = "disable", "Disable an automation rule"
+		verb, short = "disable", cliText("Disable an automation rule")
 	}
 
 	return &cobra.Command{
@@ -231,17 +231,17 @@ func newAutomationSetEnabledCommand(enabled bool) *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			id := strings.TrimSpace(args[0])
 			if id == "" {
-				return fmt.Errorf("rule id cannot be empty")
+				return fmt.Errorf("%s", cliText("rule id cannot be empty"))
 			}
 			saved, err := apiClient.SetScheduleEnabled(id, enabled)
 			if err != nil {
-				return explainUnsupported(err, "automation schedule support")
+				return explainUnsupported(err, cliText("automation schedule support"))
 			}
-			state := "disabled"
+			state := cliText("disabled")
 			if saved.Enabled {
-				state = "enabled"
+				state = cliText("enabled")
 			}
-			cmd.Printf("Automation rule %s is now %s.\n", bold("%s", saved.ID), state)
+			cmd.Printf(cliText("Automation rule %s is now %s.\n"), bold("%s", saved.ID), state)
 			return nil
 		},
 	}
@@ -255,12 +255,12 @@ func newAutomationDeleteCommand() *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			id := strings.TrimSpace(args[0])
 			if id == "" {
-				return fmt.Errorf("rule id cannot be empty")
+				return fmt.Errorf("%s", cliText("rule id cannot be empty"))
 			}
 			if err := apiClient.DeleteSchedule(id); err != nil {
-				return explainUnsupported(err, "automation schedule support")
+				return explainUnsupported(err, cliText("automation schedule support"))
 			}
-			cmd.Printf("Deleted automation rule %s.\n", bold("%s", id))
+			cmd.Printf(cliText("Deleted automation rule %s.\n"), bold("%s", id))
 			return nil
 		},
 	}
@@ -268,59 +268,59 @@ func newAutomationDeleteCommand() *cobra.Command {
 
 func printAutomationRules(cmd *cobra.Command, rules []schedule.Rule) {
 	if len(rules) == 0 {
-		cmd.Println("No automation rules configured.")
+		cmd.Println(cliText("No automation rules configured."))
 		return
 	}
-	cmd.Printf("Automation rules (%d):\n", len(rules))
+	cmd.Printf(cliText("Automation rules (%d):\n"), len(rules))
 	for _, rule := range rules {
-		state := "disabled"
+		state := cliText("disabled")
 		if rule.Enabled {
-			state = "enabled"
+			state = cliText("enabled")
 		}
 		cmd.Printf("  %s  %s  (%s)\n", bold("%s", rule.ID), rule.Name, state)
-		cmd.Printf("    cron:   %s\n", rule.Cron)
-		cmd.Printf("    action: %s\n", describeAutomationAction(rule))
+		cmd.Printf(cliText("    cron:   %s\n"), rule.Cron)
+		cmd.Printf(cliText("    action: %s\n"), describeAutomationAction(rule))
 		if rule.Enabled && rule.NextRunAt != nil {
-			cmd.Printf("    next:   %s\n", rule.NextRunAt.Local().Format(time.DateTime))
+			cmd.Printf(cliText("    next:   %s\n"), rule.NextRunAt.Local().Format(time.DateTime))
 		}
 		if rule.LastRunAt != nil {
-			cmd.Printf("    last:   %s\n", rule.LastRunAt.Local().Format(time.DateTime))
+			cmd.Printf(cliText("    last:   %s\n"), rule.LastRunAt.Local().Format(time.DateTime))
 		}
 		if rule.LastError != "" {
-			cmd.Printf("    error:  %s\n", rule.LastError)
+			cmd.Printf(cliText("    error:  %s\n"), rule.LastError)
 		}
 	}
 }
 
 func printAutomationRuleDetail(cmd *cobra.Command, rule schedule.Rule) {
-	state := "disabled"
+	state := cliText("disabled")
 	if rule.Enabled {
-		state = "enabled"
+		state = cliText("enabled")
 	}
-	cmd.Printf("  State: %s\n", state)
-	cmd.Printf("  Cron: %s\n", rule.Cron)
-	cmd.Printf("  Action: %s\n", describeAutomationAction(rule))
+	cmd.Printf(cliText("  State: %s\n"), state)
+	cmd.Printf(cliText("  Cron: %s\n"), rule.Cron)
+	cmd.Printf(cliText("  Action: %s\n"), describeAutomationAction(rule))
 	if rule.Enabled && rule.NextRunAt != nil {
-		cmd.Printf("  Next run: %s\n", rule.NextRunAt.Local().Format(time.DateTime))
+		cmd.Printf(cliText("  Next run: %s\n"), rule.NextRunAt.Local().Format(time.DateTime))
 	}
 }
 
 // describeAutomationAction renders an action together with its parameters, so
 // a listed rule explains itself without a second lookup.
 func describeAutomationAction(rule schedule.Rule) string {
-	parts := []string{string(rule.Action)}
+	parts := []string{cliText(string(rule.Action))}
 	if rule.TargetLimit != nil {
-		parts = append(parts, fmt.Sprintf("limit %d%%", *rule.TargetLimit))
+		parts = append(parts, fmt.Sprintf(cliText("limit %d%%"), *rule.TargetLimit))
 	}
 	if rule.DurationMinutes != nil {
-		parts = append(parts, fmt.Sprintf("for at most %d minutes", *rule.DurationMinutes))
+		parts = append(parts, fmt.Sprintf(cliText("for at most %d minutes"), *rule.DurationMinutes))
 	}
 	if rule.LowPowerEnabled != nil {
-		value := "off"
+		value := cliText("off")
 		if *rule.LowPowerEnabled {
-			value = "on"
+			value = cliText("on")
 		}
-		parts = append(parts, "low power "+value)
+		parts = append(parts, cliText("low power ")+value)
 	}
 	return strings.Join(parts, ", ")
 }
@@ -331,7 +331,7 @@ func printAutomationJSON(cmd *cobra.Command, rules []schedule.Rule) error {
 	}
 	payload, err := json.MarshalIndent(rules, "", "  ")
 	if err != nil {
-		return fmt.Errorf("failed to encode automation rules: %w", err)
+		return fmt.Errorf(cliText("failed to encode automation rules: %w"), err)
 	}
 	cmd.Println(string(payload))
 	return nil

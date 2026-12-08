@@ -81,7 +81,7 @@ If no duration is provided, defaults to 1 hour.`,
 			if len(args) > 0 {
 				parsed, err := time.ParseDuration(args[0])
 				if err != nil {
-					return fmt.Errorf("invalid duration %q: %w", args[0], err)
+					return fmt.Errorf(cliText("invalid duration %q: %w"), args[0], err)
 				}
 				d = parsed
 			}
@@ -121,17 +121,17 @@ func newScheduleShowCommand() *cobra.Command {
 
 func runScheduleSet(cmd *cobra.Command, cronExpr string) error {
 	if cronExpr == "" {
-		return fmt.Errorf("cron expression cannot be empty")
+		return fmt.Errorf("%s", cliText("cron expression cannot be empty"))
 	}
 	nextRuns, err := apiClient.Schedule(cronExpr)
 	if err != nil {
 		return err
 	}
 	if len(nextRuns) == 0 {
-		cmd.Println("Calibration schedule disabled.")
+		cmd.Println(cliText("Calibration schedule disabled."))
 		return nil
 	}
-	cmd.Printf("Calibration scheduled. Next %d run(s):\n", len(nextRuns))
+	cmd.Printf(cliText("Calibration scheduled. Next %d run(s):\n"), len(nextRuns))
 	for _, run := range nextRuns {
 		cmd.Printf("  - %s\n", run.Local().Format(time.DateTime))
 	}
@@ -142,7 +142,7 @@ func runScheduleDisable(cmd *cobra.Command) error {
 	if _, err := apiClient.Schedule(""); err != nil {
 		return err
 	}
-	cmd.Println("Calibration schedule disabled.")
+	cmd.Println(cliText("Calibration schedule disabled."))
 	return nil
 }
 
@@ -150,7 +150,7 @@ func runSchedulePostpone(cmd *cobra.Command, duration time.Duration) error {
 	if _, err := apiClient.PostponeSchedule(duration); err != nil {
 		return err
 	}
-	cmd.Printf("Next run postponed by %s.\n", duration)
+	cmd.Printf(cliText("Next run postponed by %s.\n"), duration)
 	return nil
 }
 
@@ -158,7 +158,7 @@ func runScheduleSkip(cmd *cobra.Command) error {
 	if _, err := apiClient.SkipSchedule(); err != nil {
 		return err
 	}
-	cmd.Println("Next scheduled run skipped.")
+	cmd.Println(cliText("Next scheduled run skipped."))
 	return nil
 }
 
@@ -168,10 +168,10 @@ func runScheduleShow(cmd *cobra.Command) error {
 		return err
 	}
 	if len(nextRuns) == 0 {
-		cmd.Println("Calibration schedule is not set.")
+		cmd.Println(cliText("Calibration schedule is not set."))
 		return nil
 	}
-	cmd.Printf("Next %d run(s):\n", len(nextRuns))
+	cmd.Printf(cliText("Next %d run(s):\n"), len(nextRuns))
 	for _, run := range nextRuns {
 		cmd.Printf("  - %s\n", run.Local().Format(time.DateTime))
 	}

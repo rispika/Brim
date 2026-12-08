@@ -44,30 +44,30 @@ By default, only root user is allowed to access the brim daemon for security rea
 
 			conf.SetAllowNonRootAccess(allowNonRootAccess)
 			if allowNonRootAccess {
-				slog.Info("non-root users are allowed to access the brim daemon.")
+				slog.Info(cliText("non-root users are allowed to access the brim daemon."))
 			} else {
-				slog.Info("only root user is allowed to access the brim daemon.")
+				slog.Info(cliText("only root user is allowed to access the brim daemon."))
 			}
 
 			if os.Geteuid() != 0 {
-				return fmt.Errorf("failed to install daemon: root privileges are required")
+				return fmt.Errorf("%s", cliText("failed to install daemon: root privileges are required"))
 			}
 
 			// Persist allowNonRootAccess before bootstrapping launchd so the
 			// newly started daemon immediately creates the socket with the
 			// requested permissions instead of racing against the config write.
 			if err = conf.Save(); err != nil {
-				return pkgerrors.Wrapf(err, "failed to save config")
+				return pkgerrors.Wrap(err, cliText("failed to save config"))
 			}
 
 			err = daemonutils.Install()
 			if err != nil {
-				return fmt.Errorf("failed to install daemon: %w", err)
+				return fmt.Errorf(cliText("failed to install daemon: %w"), err)
 			}
 
-			slog.Info("installation succeeded")
+			slog.Info(cliText("installation succeeded"))
 
-			cmd.Printf("Installed daemon binary: %s. launchd will use this binary at startup.\n", daemonutils.InstalledBinaryPath)
+			cmd.Printf(cliText("Installed daemon binary: %s. launchd will use this binary at startup.\n"), daemonutils.InstalledBinaryPath)
 
 			return nil
 		},
@@ -93,21 +93,21 @@ type uninstallHardware interface {
 func restoreUninstallState(hardware uninstallHardware, resetCharging bool, recoverSleep func() error) error {
 	var resetErr error
 	if resetCharging && hardware.IsChargingControlCapable() {
-		slog.Info("resetting charge limits")
+		slog.Info(cliText("resetting charge limits"))
 		resetErr = hardware.ResetChargeControl()
 	}
 	if hardware.IsAdapterControlCapable() {
 		if err := hardware.EnableAdapter(); err != nil {
-			return fmt.Errorf("failed to enable adapter (charge-limit reset: %v): %w", resetErr, err)
+			return fmt.Errorf(cliText("failed to enable adapter (charge-limit reset: %v): %w"), resetErr, err)
 		}
 	}
 
 	var errs []error
 	if resetErr != nil {
-		errs = append(errs, fmt.Errorf("failed to reset charge control: %w", resetErr))
+		errs = append(errs, fmt.Errorf(cliText("failed to reset charge control: %w"), resetErr))
 	}
 	if err := recoverSleep(); err != nil {
-		errs = append(errs, fmt.Errorf("failed to restore system sleep setting: %w", err))
+		errs = append(errs, fmt.Errorf(cliText("failed to restore system sleep setting: %w"), err))
 	}
 	return errors.Join(errs...)
 }
@@ -130,16 +130,16 @@ You must run this command as root.`,
 			if err != nil {
 				// check if current user is root
 				if os.Geteuid() != 0 {
-					slog.Error("you must run this command as root")
+					slog.Error(cliText("you must run this command as root"))
 				}
-				return fmt.Errorf("failed to uninstall daemon: %v", err)
+				return fmt.Errorf(cliText("failed to uninstall daemon: %v"), err)
 			}
 
 			// Wall power must be restored before recovering SleepDisabled, even
 			// when --no-reset-charging skips the charge-limit reset.
 			smcC := smc.New()
 			if err := smcC.Open(); err != nil {
-				return fmt.Errorf("failed to open SMC: %w", err)
+				return fmt.Errorf(cliText("failed to open SMC: %w"), err)
 			}
 			defer func() { _ = smcC.Close() }()
 
@@ -156,9 +156,9 @@ You must run this command as root.`,
 				return err
 			}
 
-			fmt.Println("successfully uninstalled")
+			fmt.Println(cliText("successfully uninstalled"))
 
-			cmd.Printf("Your config is kept in %s, in case you want to use `brim' again. If you want a complete uninstall, you can remove both config file and brim itself manually.\n", configPath)
+			cmd.Printf(cliText("Your config is kept in %s, in case you want to use `brim' again. If you want a complete uninstall, you can remove both config file and brim itself manually.\n"), configPath)
 
 			return nil
 		},

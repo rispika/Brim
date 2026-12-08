@@ -7,6 +7,8 @@
 
 **适用于运行 macOS 14 或更高版本、搭载 Apple 芯片的 MacBook。** 应用支持英语和简体中文，并在 macOS 26 及以上版本使用原生 Liquid Glass 界面。
 
+Brim 默认跟随 macOS 的首选语言。可在 **设置 → 通用 → 语言** 中选择 **跟随系统**、**English** 或 **简体中文**。
+
 ![Brim 简体中文仪表盘，展示电池健康度、当前电量、系统功耗和实时图表](docs/assets/dashboard.jpg)
 
 *仪表盘显示实时电池和功率数据，并保留最长 30 天的历史记录。*
@@ -34,6 +36,8 @@ Brim 会根据 Mac 硬件和 macOS 版本选择充电控制方式。支持的模
 ## 命令行
 
 完成初始设置后，可以直接使用应用内附带的命令行工具。[安装指南（英文）](docs/installation.md#optional-use-the-brim-cli-in-terminal)也介绍了如何将 `brim` 加入 `PATH`。
+
+CLI 默认跟随终端或 macOS 语言。可在命令前加 `BRIM_LANGUAGE=zh-CN` 或 `BRIM_LANGUAGE=en` 手动选择。两种语言使用相同的命令语法和 JSON 字段。
 
 ```bash
 brim=/Applications/Brim.app/Contents/Helpers/brim-daemon

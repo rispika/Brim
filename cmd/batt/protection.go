@@ -46,31 +46,31 @@ When a value is omitted, the daemon keeps its configured value.`,
 			var thresholdPtr, hysteresisPtr *float64
 			if cmd.Flags().Changed("threshold") {
 				if threshold < config.MinHeatProtectionThresholdC || threshold > config.MaxHeatProtectionThresholdC {
-					return fmt.Errorf("threshold must be between %d and %d °C, got %g",
+					return fmt.Errorf(cliText("threshold must be between %d and %d °C, got %g"),
 						config.MinHeatProtectionThresholdC, config.MaxHeatProtectionThresholdC, threshold)
 				}
 				thresholdPtr = &threshold
 			}
 			if cmd.Flags().Changed("hysteresis") {
 				if hysteresis < config.MinHeatProtectionHysteresisC || hysteresis > config.MaxHeatProtectionHysteresisC {
-					return fmt.Errorf("hysteresis must be between %d and %d °C, got %g",
+					return fmt.Errorf(cliText("hysteresis must be between %d and %d °C, got %g"),
 						config.MinHeatProtectionHysteresisC, config.MaxHeatProtectionHysteresisC, hysteresis)
 				}
 				hysteresisPtr = &hysteresis
 			}
 
 			if _, err := apiClient.SetHeatProtection(true, thresholdPtr, hysteresisPtr); err != nil {
-				return explainUnsupported(fmt.Errorf("failed to enable heat protection: %w", err), "heat protection")
+				return explainUnsupported(fmt.Errorf(cliText("failed to enable heat protection: %w"), err), cliText("heat protection"))
 			}
 			cmd.Println(describeHeatProtection(thresholdPtr, hysteresisPtr))
 			return nil
 		},
 	}
 	enable.Flags().Float64Var(&threshold, "threshold", defaultHeatProtectionThresholdC,
-		fmt.Sprintf("temperature in °C at which charging pauses (%d-%d)",
+		fmt.Sprintf(cliText("temperature in °C at which charging pauses (%d-%d)"),
 			config.MinHeatProtectionThresholdC, config.MaxHeatProtectionThresholdC))
 	enable.Flags().Float64Var(&hysteresis, "hysteresis", defaultHeatProtectionHysteresisC,
-		fmt.Sprintf("cooling margin in °C before charging resumes (%d-%d)",
+		fmt.Sprintf(cliText("cooling margin in °C before charging resumes (%d-%d)"),
 			config.MinHeatProtectionHysteresisC, config.MaxHeatProtectionHysteresisC))
 
 	disable := &cobra.Command{
@@ -79,9 +79,9 @@ When a value is omitted, the daemon keeps its configured value.`,
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if _, err := apiClient.SetHeatProtection(false, nil, nil); err != nil {
-				return explainUnsupported(fmt.Errorf("failed to disable heat protection: %w", err), "heat protection")
+				return explainUnsupported(fmt.Errorf(cliText("failed to disable heat protection: %w"), err), cliText("heat protection"))
 			}
-			cmd.Println("Heat protection disabled.")
+			cmd.Println(cliText("Heat protection disabled."))
 			return nil
 		},
 	}
@@ -105,7 +105,7 @@ func describeHeatProtection(threshold, hysteresis *float64) string {
 	if hysteresis != nil {
 		hysteresisValue = *hysteresis
 	}
-	return fmt.Sprintf("Heat protection enabled: charging pauses at %.1f °C and resumes at %.1f °C.",
+	return fmt.Sprintf(cliText("Heat protection enabled: charging pauses at %.1f °C and resumes at %.1f °C."),
 		thresholdValue, thresholdValue-hysteresisValue)
 }
 
@@ -113,7 +113,7 @@ func NewAutoDischargeCommand() *cobra.Command {
 	var minBattery int
 
 	cmd := &cobra.Command{
-		Use:     "auto-discharge",
+		Use:     cliText("auto-discharge"),
 		Short:   "Discharge the battery to a floor while on wall power",
 		GroupID: gAdvanced,
 		Long: `Keep the battery near a chosen lower level by cutting wall power.
@@ -138,14 +138,14 @@ configured value. This requires a Mac whose power adapter brim can control.`,
 			var minPtr *int
 			if cmd.Flags().Changed("min-battery") {
 				if minBattery < config.MinAutoDischargeMinBattery || minBattery > config.MaxAutoDischargeMinBattery {
-					return fmt.Errorf("min battery must be between %d and %d%%, got %d",
+					return fmt.Errorf(cliText("min battery must be between %d and %d%%, got %d"),
 						config.MinAutoDischargeMinBattery, config.MaxAutoDischargeMinBattery, minBattery)
 				}
 				minPtr = &minBattery
 			}
 
 			if _, err := apiClient.SetAutoDischarge(true, minPtr); err != nil {
-				return explainUnsupported(fmt.Errorf("failed to enable auto-discharge: %w", err), "auto-discharge")
+				return explainUnsupported(fmt.Errorf(cliText("failed to enable auto-discharge: %w"), err), cliText("auto-discharge"))
 			}
 			floor := defaultAutoDischargeMinBattery
 			if minPtr != nil {
@@ -153,12 +153,12 @@ configured value. This requires a Mac whose power adapter brim can control.`,
 			} else if cfg, err := apiClient.GetConfig(); err == nil && cfg != nil {
 				floor = config.NewFileFromConfig(cfg, "").AutoDischargeMinBattery()
 			}
-			cmd.Printf("Auto-discharge enabled: the battery is held at or above %d%%.\n", floor)
+			cmd.Printf(cliText("Auto-discharge enabled: the battery is held at or above %d%%.\n"), floor)
 			return nil
 		},
 	}
 	enable.Flags().IntVar(&minBattery, "min-battery", defaultAutoDischargeMinBattery,
-		fmt.Sprintf("battery floor in percent (%d-%d)",
+		fmt.Sprintf(cliText("battery floor in percent (%d-%d)"),
 			config.MinAutoDischargeMinBattery, config.MaxAutoDischargeMinBattery))
 
 	disable := &cobra.Command{
@@ -167,9 +167,9 @@ configured value. This requires a Mac whose power adapter brim can control.`,
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if _, err := apiClient.SetAutoDischarge(false, nil); err != nil {
-				return explainUnsupported(fmt.Errorf("failed to disable auto-discharge: %w", err), "auto-discharge")
+				return explainUnsupported(fmt.Errorf(cliText("failed to disable auto-discharge: %w"), err), cliText("auto-discharge"))
 			}
-			cmd.Println("Auto-discharge disabled.")
+			cmd.Println(cliText("Auto-discharge disabled."))
 			return nil
 		},
 	}

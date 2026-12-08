@@ -233,10 +233,12 @@ struct PopoverRootView: View {
 
     @ViewBuilder
     private var actionFeedback: some View {
-        if let error = actions.actionError {
-            FeedbackBanner(text: error, isError: true, strings: strings)
-                .id(error)
-        } else if let message = actions.actionMessage {
+        if let error = actions.actionFailure {
+            let message = (error as? DaemonConnectionError).map(strings.errors.summary) ?? strings.errors.actionFailed
+            FeedbackBanner(text: message, isError: true, strings: strings)
+                .help(error.localizedDescription)
+                .id(error.localizedDescription)
+        } else if let message = actions.actionMessage(strings) {
             FeedbackBanner(text: message, isError: false, strings: strings)
                 .id(message)
         }
@@ -345,7 +347,7 @@ extension DaemonConnectionState {
         case .connected: ""
         case .daemonNotRunning: strings.errors.daemonNotRunning
         case .permissionDenied: strings.errors.permissionDenied
-        case .error(let error): error
+        case .error: strings.errors.transportFailed
         }
     }
 }

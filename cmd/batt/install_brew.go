@@ -14,7 +14,7 @@ func NewInstallCommand() *cobra.Command {
 		Use:    "install",
 		Hidden: true,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			return errors.New("install command is not available on Homebrew-installed brim. Use `sudo brew services start brim` instead.")
+			return errors.New(cliText("install command is not available on Homebrew-installed brim. Use `sudo brew services start brim` instead."))
 		},
 	}
 
@@ -29,7 +29,7 @@ func NewUninstallCommand() *cobra.Command {
 		Use:    "uninstall",
 		Hidden: true,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			return errors.New("uninstall command is not available on Homebrew-installed brim. Use `sudo brew services stop brim` instead.")
+			return errors.New(cliText("uninstall command is not available on Homebrew-installed brim. Use `sudo brew services stop brim` instead."))
 		},
 	}
 }

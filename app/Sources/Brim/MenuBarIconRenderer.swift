@@ -231,10 +231,10 @@ enum MenuBarIconRenderer {
             label = l10n.status.permissionDenied
             symbol = "exclamationmark.circle"
             detail = l10n.errors.permissionDenied
-        case .error(let message):
+        case .error:
             label = l10n.status.connectionError
             symbol = "exclamationmark.circle"
-            detail = message
+            detail = l10n.errors.transportFailed
         case .connected:
             label = l10n.status.connected
             symbol = "circle.dotted"

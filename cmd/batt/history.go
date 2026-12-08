@@ -39,16 +39,16 @@ exposes 1h, 6h, 24h, 7d and 30d, but any window works, such as 12h or 3d.`,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			rangeSpec = strings.ToLower(strings.TrimSpace(rangeSpec))
 			if !isSupportedHistoryRange(rangeSpec) {
-				return fmt.Errorf("unsupported range %q: use a duration such as %s",
+				return fmt.Errorf(cliText("unsupported range %q: use a duration such as %s"),
 					rangeSpec, strings.Join(history.SupportedRanges(), ", "))
 			}
 			if maxPoints <= 0 {
-				return fmt.Errorf("max points must be a positive integer, got %d", maxPoints)
+				return fmt.Errorf(cliText("max points must be a positive integer, got %d"), maxPoints)
 			}
 
 			result, err := apiClient.GetHistory(rangeSpec, maxPoints)
 			if err != nil {
-				return explainUnsupported(err, "battery history")
+				return explainUnsupported(err, cliText("battery history"))
 			}
 			if jsonOutput {
 				return printHistoryJSON(cmd.OutOrStdout(), result)
@@ -84,9 +84,9 @@ func printHistoryJSON(w io.Writer, result *history.QueryResult) error {
 }
 
 func printHistorySummary(cmd *cobra.Command, result *history.QueryResult) {
-	cmd.Printf("Battery history (%s):\n", result.Range)
+	cmd.Printf(cliText("Battery history (%s):\n"), result.Range)
 	if result.From > 0 && result.To > 0 {
-		cmd.Printf("  Window: %s to %s\n",
+		cmd.Printf(cliText("  Window: %s to %s\n"),
 			formatHistoryTime(result.From),
 			formatHistoryTime(result.To),
 		)
@@ -94,29 +94,29 @@ func printHistorySummary(cmd *cobra.Command, result *history.QueryResult) {
 
 	summary := result.Summary
 	if summary.Count == 0 {
-		cmd.Println("  No samples recorded in this window.")
+		cmd.Println(cliText("  No samples recorded in this window."))
 		return
 	}
 
-	cmd.Printf("  Samples: %s over %s\n",
+	cmd.Printf(cliText("  Samples: %s over %s\n"),
 		bold("%d", summary.Count),
 		formatHistorySpan(result),
 	)
-	cmd.Printf("  Charge: %d%% to %d%%\n", summary.MinCharge, summary.MaxCharge)
+	cmd.Printf(cliText("  Charge: %d%% to %d%%\n"), summary.MinCharge, summary.MaxCharge)
 	if summary.AvgTempC > 0 || summary.MaxTempC > 0 {
-		cmd.Printf("  Temperature: avg %.1f °C, max %.1f °C\n", summary.AvgTempC, summary.MaxTempC)
+		cmd.Printf(cliText("  Temperature: avg %.1f °C, max %.1f °C\n"), summary.AvgTempC, summary.MaxTempC)
 	}
-	cmd.Printf("  System power: avg %.1f W\n", summary.AvgSystemPower)
+	cmd.Printf(cliText("  System power: avg %.1f W\n"), summary.AvgSystemPower)
 	if summary.MaxACPower > 0 {
-		cmd.Printf("  Adapter power: max %.1f W\n", summary.MaxACPower)
+		cmd.Printf(cliText("  Adapter power: max %.1f W\n"), summary.MaxACPower)
 	}
 	if summary.LatestHealth > 0 {
-		cmd.Printf("  Battery health: %d%%\n", summary.LatestHealth)
+		cmd.Printf(cliText("  Battery health: %d%%\n"), summary.LatestHealth)
 	}
 	if summary.LatestCycles > 0 {
-		cmd.Printf("  Cycle count: %d\n", summary.LatestCycles)
+		cmd.Printf(cliText("  Cycle count: %d\n"), summary.LatestCycles)
 	}
-	cmd.Printf("  Points returned: %d\n", len(result.Samples))
+	cmd.Printf(cliText("  Points returned: %d\n"), len(result.Samples))
 }
 
 func formatHistoryTime(unix int64) string {
@@ -127,7 +127,7 @@ func formatHistoryTime(unix int64) string {
 // inclusive bounds, so a partial window is never mistaken for a full one.
 func formatHistorySpan(result *history.QueryResult) string {
 	if result.To <= result.From {
-		return "less than a second"
+		return cliText("less than a second")
 	}
 	span := time.Duration(result.To-result.From) * time.Second
 	if span%time.Hour == 0 {

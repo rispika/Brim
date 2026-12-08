@@ -197,7 +197,7 @@ struct CalibrationProgressCard: View {
               !presentation.paused, let watts = power?.calculations.batteryPower, watts.isFinite, watts <= -0.5 else {
             return nil
         }
-        return watts.formatted(.number.precision(.fractionLength(1)).locale(strings.settingsLocale)) + " W"
+        return watts.formatted(.number.precision(.fractionLength(1)).locale(strings.locale)) + " W"
     }
 
     private var controls: some View {

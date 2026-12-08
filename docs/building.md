@@ -3,7 +3,7 @@
 ## Prerequisites
 
 - **macOS 14.0+** on **Apple Silicon** (`darwin/arm64`)
-- **Xcode / Command Line Tools** with **Swift 6** (`xcode-select --install`)
+- **Xcode** with **Swift 6** for `make app` and `make dmg`, including the App Intents metadata tools
 - **Go 1.24.5+** ([go.dev/doc/install](https://go.dev/doc/install))
 - Optional: `create-dmg` (only needed for `make dmg`) and `golangci-lint` (for `make lint`)
 
@@ -32,6 +32,9 @@ Validate the assembled app bundle plist after building:
 ```bash
 plutil -lint bin/Brim.app/Contents/Info.plist
 ```
+
+`make version` prints the source version used by the CLI, daemon, app bundle,
+and package names. Pass `VERSION=vX.Y.Z` to override it for a build.
 
 Restart a running instance after rebuilding:
 

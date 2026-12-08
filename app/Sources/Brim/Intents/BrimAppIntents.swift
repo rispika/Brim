@@ -31,12 +31,11 @@ enum BrimIntentSupport {
     }
 
     /// Turns any thrown error into the message an intent should show.
-    static func message(for error: any Error, fallback: String) -> String {
-        if let error = error as? any LocalizedError, let description = error.errorDescription {
-            return description
+    static func message(for error: any Error, strings: BrimL10n, fallback: String) -> String {
+        if let connectionError = error as? DaemonConnectionError {
+            return strings.errors.summary(connectionError)
         }
-        let description = error.localizedDescription
-        return description.isEmpty ? fallback : description
+        return fallback
     }
 
     /// `IntentDialog` does not accept a runtime `String` directly, so build one from a literal.
@@ -133,7 +132,7 @@ struct SetChargeLimitIntent: AppIntent {
         do {
             _ = try await BrimIntentSupport.client.setLimit(limit)
         } catch {
-            throw BrimIntentError(BrimIntentSupport.message(for: error,
+            throw BrimIntentError(BrimIntentSupport.message(for: error, strings: strings,
                                                             fallback: strings.errors.chargeLimitFailed))
         }
         return .result(dialog: BrimIntentSupport.dialog(
@@ -158,7 +157,7 @@ struct StartTopUpIntent: AppIntent {
         do {
             _ = try await BrimIntentSupport.client.chargeOnceToFull()
         } catch {
-            throw BrimIntentError(BrimIntentSupport.message(for: error,
+            throw BrimIntentError(BrimIntentSupport.message(for: error, strings: strings,
                                                             fallback: strings.errors.topUpFailed))
         }
         return .result(dialog: BrimIntentSupport.dialog(
@@ -181,7 +180,7 @@ struct CancelTopUpIntent: AppIntent {
         do {
             _ = try await BrimIntentSupport.client.cancelChargeOnce()
         } catch {
-            throw BrimIntentError(BrimIntentSupport.message(for: error,
+            throw BrimIntentError(BrimIntentSupport.message(for: error, strings: strings,
                                                             fallback: strings.errors.topUpFailed))
         }
         return .result(dialog: BrimIntentSupport.dialog(
@@ -214,7 +213,7 @@ struct SetDischargeIntent: AppIntent {
         do {
             _ = try await BrimIntentSupport.client.setAdapter(enabled: !enabled)
         } catch {
-            throw BrimIntentError(BrimIntentSupport.message(for: error,
+            throw BrimIntentError(BrimIntentSupport.message(for: error, strings: strings,
                                                             fallback: strings.errors.actionFailed))
         }
         let message = enabled
@@ -249,7 +248,7 @@ struct SetSailingDeltaIntent: AppIntent {
         do {
             _ = try await BrimIntentSupport.client.setLowerLimitDelta(delta)
         } catch {
-            throw BrimIntentError(BrimIntentSupport.message(for: error,
+            throw BrimIntentError(BrimIntentSupport.message(for: error, strings: strings,
                                                             fallback: strings.errors.chargeLimitFailed))
         }
         return .result(dialog: BrimIntentSupport.dialog(
@@ -282,7 +281,7 @@ struct SetMagSafeLEDIntent: AppIntent {
         do {
             _ = try await BrimIntentSupport.client.setMagSafeLED(mode: mode.rawValue)
         } catch {
-            throw BrimIntentError(BrimIntentSupport.message(for: error,
+            throw BrimIntentError(BrimIntentSupport.message(for: error, strings: strings,
                                                             fallback: strings.errors.actionFailed))
         }
         return .result(dialog: BrimIntentSupport.dialog(
@@ -318,7 +317,7 @@ struct SetLowPowerModeIntent: AppIntent {
         do {
             _ = try await BrimIntentSupport.client.setLowPowerMode(scope: scope.rawValue, enabled: enabled)
         } catch {
-            throw BrimIntentError(BrimIntentSupport.message(for: error,
+            throw BrimIntentError(BrimIntentSupport.message(for: error, strings: strings,
                                                             fallback: strings.errors.actionFailed))
         }
         let message = enabled
@@ -360,7 +359,7 @@ struct SetHeatProtectionIntent: AppIntent {
                 enabled: enabled, thresholdC: thresholdC
             )
         } catch {
-            throw BrimIntentError(BrimIntentSupport.message(for: error,
+            throw BrimIntentError(BrimIntentSupport.message(for: error, strings: strings,
                                                             fallback: strings.errors.actionFailed))
         }
         let message: String
@@ -490,7 +489,7 @@ struct GetBatteryStatusIntent: AppIntent {
         do {
             snapshot = try await BrimIntentSupport.client.fetchTelemetry()
         } catch {
-            throw BrimIntentError(BrimIntentSupport.message(for: error,
+            throw BrimIntentError(BrimIntentSupport.message(for: error, strings: strings,
                                                             fallback: strings.errors.actionFailed))
         }
 
@@ -501,7 +500,7 @@ struct GetBatteryStatusIntent: AppIntent {
         do {
             json = String(decoding: try encoder.encode(payload), as: UTF8.self)
         } catch {
-            throw BrimIntentError(BrimIntentSupport.message(for: error,
+            throw BrimIntentError(BrimIntentSupport.message(for: error, strings: strings,
                                                             fallback: strings.errors.decodingFailed))
         }
 

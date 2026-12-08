@@ -50,7 +50,7 @@ struct QuickActionsBar: View {
                             Divider()
                             ForEach(targets, id: \.self) { target in
                                 Button(strings.t("Charge to \(target)% Once", "单次充电至 \(target)%")) {
-                                    actions.chargeOnce(to: target, strings: strings)
+                                    actions.chargeOnce(to: target)
                                 }
                                 .monospacedDigit()
                                 .disabled(!actions.canStartTopUp || target <= currentCharge)
@@ -108,7 +108,7 @@ struct QuickActionsBar: View {
     private var temporaryStatus: some View {
         if let pausedUntil, pausedUntil > .now {
             let end = pausedUntil.formatted(.dateTime.month(.abbreviated).day().hour().minute()
-                .locale(strings.settingsLocale))
+                .locale(strings.locale))
             statusRow(strings.t("Paused until \(end)", "暂停至 \(end)"), symbol: "pause.circle") {
                 if let limit = state.config?.preDisableLimit, store.availableLimits.contains(limit) {
                     BrimChromeIconButton(symbol: "play", help: strings.t("Resume Charge Limit", "恢复充电上限"), size: 22) {
@@ -121,7 +121,7 @@ struct QuickActionsBar: View {
         } else if let target = state.config?.chargeOnceTarget, (1..<100).contains(target) {
             statusRow(strings.t("One-time charge to \(target)%", "单次充电至 \(target)%"), symbol: "bolt") {
                 BrimChromeIconButton(symbol: "xmark", help: strings.t("Cancel One-Time Charge", "取消单次充电"), size: 22) {
-                    actions.cancelOneTimeCharge(strings: strings)
+                    actions.cancelOneTimeCharge()
                 }
                 .disabled(actions.isBusy || actions.hasCalibration)
             }
@@ -198,7 +198,7 @@ struct QuickActionsBar: View {
 
     private func pause(hours: Int) {
         guard canPause else { return }
-        actions.pauseChargeLimit(hours: hours, strings: strings)
+        actions.pauseChargeLimit(hours: hours)
     }
 }
 

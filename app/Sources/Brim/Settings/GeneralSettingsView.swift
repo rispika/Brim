@@ -99,7 +99,7 @@ struct GeneralSettingsView: View {
 
             SettingsNote(text: strings.t(
                 "On supported Macs running macOS 27, Adapter Mode uses adapter power to enforce custom limits and enable Sailing. Native uses macOS charge limits. Automatic Discharge requires independent adapter control, which Brim reserves for enforcing the limit in Adapter Mode.",
-                "在运行 macOS 27 的受支持 Mac 上，适配器模式通过管理适配器供电来执行自定义上限，并支持顺其自然模式。原生模式使用 macOS 的充电上限。自动放电需要独立控制适配器，而在适配器模式下，Brim 会用该控制来执行充电上限。"
+                "在运行 macOS 27 的受支持 Mac 上，适配器模式通过管理适配器供电来执行自定义上限，并支持巡航模式。原生模式使用 macOS 的充电上限。自动放电需要独立控制适配器，而在适配器模式下，Brim 会用该控制来执行充电上限。"
             ))
 
             if let adapterIssue { SettingsNote(text: adapterIssue, symbol: "info.circle") }
@@ -112,7 +112,7 @@ struct GeneralSettingsView: View {
 
     private var backendTitle: String {
         switch capabilities?.chargeControlMode {
-        case .legacy: strings.t("Legacy", "传统")
+        case .legacy: strings.sections.legacyBackend
         case .firmware: strings.t("Firmware", "固件")
         case .native: strings.t("Native", "原生")
         case .adapter: strings.t("Adapter", "适配器")

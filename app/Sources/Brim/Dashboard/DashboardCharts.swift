@@ -13,10 +13,11 @@ struct DashboardCharts: View {
     let currentLimit: Int?
     let liveHealthPercent: Int?
     let liveCapacityDetail: String?
+    let liveBattery: PowerTelemetry.Battery?
+    let livePower: PowerTelemetry?
     let config: DaemonConfig?
     let temperatureUnit: TemperatureUnit
     let strings: BrimL10n
-    let onSwitchToHistory: () -> Void
 
     var body: some View {
         let samples = range == .live ? self.samples : self.samples.sorted { $0.ts < $1.ts }
@@ -32,70 +33,18 @@ struct DashboardCharts: View {
             powerChart(samples, time: time)
             temperatureChart(samples, time: time)
             if range == .live {
-                liveHealthPlaceholderCard
+                // Live turns the fourth slot into real hardware value instead of a grey
+                // “history only” placeholder. Two wide columns get both quadrants.
+                if columns > 1 {
+                    CellBalanceQuadrant(battery: liveBattery, strings: strings)
+                    PDProfileQuadrant(power: livePower, strings: strings)
+                } else {
+                    CellBalanceQuadrant(battery: liveBattery, strings: strings)
+                }
             } else {
                 healthChart(samples, time: time)
             }
         }
-    }
-
-    private var liveHealthPlaceholderCard: some View {
-        let healthColor = Color(red: 0.20, green: 0.82, blue: 0.56)
-        return VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .firstTextBaseline) {
-                Text(strings.t("Health & Capacity Trend", "健康度与容量趋势"))
-                    .font(.system(size: 13.5, weight: .semibold))
-                    .accessibilityAddTraits(.isHeader)
-                Spacer(minLength: 8)
-                Text(strings.t("History Only", "仅历史统计"))
-                    .font(.system(size: 10.5, weight: .medium))
-                    .foregroundStyle(.secondary)
-            }
-
-            HStack(spacing: 12) {
-                DashboardChartReading(
-                    strings.dashboard.health,
-                    DashboardValue.percent(liveHealthPercent),
-                    color: healthColor
-                )
-                if let liveCapacityDetail, liveCapacityDetail != DashboardValue.unavailable {
-                    DashboardChartReading(
-                        strings.t("Capacity", "容量"),
-                        liveCapacityDetail,
-                        color: .secondary
-                    )
-                }
-                Spacer(minLength: 0)
-            }
-            .font(.system(size: 11.5))
-            .monospacedDigit()
-            .frame(minHeight: 16)
-
-            VStack(spacing: 7) {
-                Image(systemName: "chart.line.uptrend.xyaxis")
-                    .font(.system(size: 18, weight: .medium))
-                    .foregroundStyle(.secondary)
-                    .accessibilityHidden(true)
-                Text(strings.t("Long-term health trend is unavailable in Live mode", "实时模式暂不支持统计长期健康趋势"))
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(.primary.opacity(0.85))
-                    .multilineTextAlignment(.center)
-                Text(strings.t("Battery health changes gradually over days and cycles.", "电池健康度随长期充放电循环缓慢变化，切换历史区间即可查看。"))
-                    .font(.system(size: 10.5))
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
-                Button(strings.t("View 30d Trend", "查看 30d 趋势"), action: onSwitchToHistory)
-                    .controlSize(.small)
-                    .brimAdaptiveGlassButton(active: false)
-                    .focusEffectDisabled()
-                    .padding(.top, 2)
-            }
-            .padding(.horizontal, 12)
-            .frame(maxWidth: .infinity)
-            .frame(height: 156)
-            .background(Color.primary.opacity(0.03), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-        }
-        .brimGlassCard(cornerRadius: 18, horizontalPadding: 16, verticalPadding: 14)
     }
 
     private func chargeChart(_ samples: [HistorySample], time: ClosedRange<Date>) -> some View {

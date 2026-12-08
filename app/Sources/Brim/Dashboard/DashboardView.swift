@@ -28,6 +28,7 @@ struct DashboardView: View {
     @State private var loadedActivityRefresh: Int?
     @State private var retryCount = 0
     @State private var waitingForStore = false
+    @State private var isShareCardPresented = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private struct DashboardRequest: Equatable {
@@ -66,7 +67,7 @@ struct DashboardView: View {
         GeometryReader { geometry in
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
-                    summaryStrip(compact: geometry.size.width < 680)
+                    summaryStrip()
                     if let power = snapshot?.power {
                         DashboardPowerBudgetCard(power: power, state: snapshot?.state, strings: strings)
                     }
@@ -297,68 +298,26 @@ struct DashboardView: View {
             currentLimit: snapshot?.state?.upperLimit,
             liveHealthPercent: liveHealth.flatMap { $0 > 0 ? $0 : nil },
             liveCapacityDetail: liveCapacity,
+            liveBattery: battery,
+            livePower: snapshot?.power,
             config: snapshot?.state?.config,
             temperatureUnit: preferences.temperatureUnit,
-            strings: strings,
-            onSwitchToHistory: { selectedRange = .history(.thirtyDays) }
+            strings: strings
         )
     }
 
-    private func summaryStrip(compact: Bool) -> some View {
-        let battery = snapshot?.power?.battery
-        let calculations = snapshot?.power?.calculations
-        let summary = history.flatMap { $0.summary.count > 0 ? $0.summary : nil }
-        let isLive = selectedRange == .live
-        let unit = preferences.temperatureUnit
-        let maxHealth = calculations.flatMap { $0.healthByMaxCapacity > 0 ? $0.healthByMaxCapacity : nil }
-        let charge = snapshot?.state?.currentCharge ?? battery?.systemChargePercent
-        let limit = snapshot?.state?.upperLimit
-        let chargeSpread = summary.map { "\($0.minCharge)–\($0.maxCharge)%" } ?? DashboardValue.unavailable
-
-        return LazyVGrid(
-            columns: Array(repeating: GridItem(.flexible(), spacing: 12, alignment: .top), count: compact ? 2 : 4),
-            spacing: 12
-        ) {
-            DashboardStat(
-                title: strings.dashboard.health,
-                symbol: "heart.fill",
-                tint: Color(red: 0.20, green: 0.82, blue: 0.56),
-                value: DashboardValue.percent(maxHealth),
-                firstDetail: "\(strings.t("Nominal", "标称")) \(DashboardValue.percent(calculations?.healthByNominalCapacity))",
-                secondDetail: DashboardValue.capacityPair(battery?.maxCapacity, battery?.designCapacity)
-            )
-            DashboardStat(
-                title: strings.dashboard.cycleCount,
-                symbol: "arrow.triangle.2.circlepath",
-                tint: Color(red: 0.30, green: 0.64, blue: 0.98),
-                value: DashboardValue.number(battery?.cycleCount),
-                firstDetail: DashboardValue.temperature(battery?.temperatureC ?? snapshot?.state?.batteryTemperatureC, unit: unit),
-                secondDetail: isLive ? nil
-                    : "\(strings.t("Peak", "最高")) \(DashboardValue.temperature(summary?.maxTempC, unit: unit))"
-            )
-            DashboardStat(
-                title: strings.t("Charge Level", "当前电量"),
-                symbol: "battery.75percent",
-                tint: Color(red: 0.22, green: 0.78, blue: 0.82),
-                value: DashboardValue.percent(charge),
-                firstDetail: "\(strings.dashboard.chargeLimit) \(DashboardValue.percent(limit))",
-                secondDetail: isLive
-                    ? battery?.rawChargePercent.map {
-                        "\(strings.t("Hardware", "硬件")) \($0.formatted(.number.precision(.fractionLength(1))))%"
-                    }
-                    : "\(strings.t("Range", "区间")) \(chargeSpread)"
-            )
-            DashboardStat(
-                title: strings.t("System Power", "系统功耗"),
-                symbol: "bolt.fill",
-                tint: .orange,
-                value: DashboardValue.reading(calculations?.systemPower, unit: "W"),
-                firstDetail: isLive
-                    ? "\(strings.dashboard.acPower) \(DashboardValue.reading(calculations?.acPower, unit: "W"))"
-                    : "\(strings.t("Avg", "平均")) \(DashboardValue.reading(summary?.avgSystemPower, unit: "W"))",
-                secondDetail: isLive
-                    ? "\(strings.dashboard.batteryPower) \(DashboardValue.reading(calculations?.batteryPower, unit: "W"))"
-                    : "\(strings.t("Peak AC", "电源峰值")) \(DashboardValue.reading(summary?.maxACPower, unit: "W"))"
+    private func summaryStrip() -> some View {
+        DashboardHealthHero(
+            snapshot: snapshot,
+            strings: strings,
+            temperatureUnit: preferences.temperatureUnit,
+            onGenerateShareCard: { isShareCardPresented = true }
+        )
+        .sheet(isPresented: $isShareCardPresented) {
+            HealthShareCardSheet(
+                snapshot: snapshot,
+                strings: strings,
+                temperatureUnit: preferences.temperatureUnit
             )
         }
     }
@@ -393,48 +352,6 @@ private struct LiveSampleBuffer {
             samples[nextIndex] = sample
             nextIndex = (nextIndex + 1) % Self.capacity
         }
-    }
-}
-
-private struct DashboardStat: View {
-    let title: String
-    let symbol: String
-    let tint: Color
-    let value: String
-    let firstDetail: String
-    let secondDetail: String?
-
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 5) {
-                Image(systemName: symbol)
-                    .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(tint)
-                Text(title)
-                    .font(.system(size: 11.5, weight: .medium))
-                    .foregroundStyle(.secondary)
-            }
-            Text(value)
-                .font(.system(size: 26, weight: .semibold, design: .rounded))
-                .tracking(-0.6)
-                .brimNumericTransition(value, reduceMotion: reduceMotion)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(firstDetail)
-                if let secondDetail {
-                    Text(secondDetail)
-                }
-            }
-            .frame(height: 29, alignment: .topLeading)
-            .font(.system(size: 10.5))
-            .foregroundStyle(.secondary)
-        }
-        .monospacedDigit()
-        .lineLimit(1)
-        .minimumScaleFactor(0.82)
-        .brimGlassCard(horizontalPadding: 14, verticalPadding: 12, elevated: true)
-        .accessibilityElement(children: .combine)
     }
 }
 

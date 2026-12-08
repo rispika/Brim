@@ -37,14 +37,13 @@ struct DiagnosticsSettingsView: View {
     }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                serviceCard
-                exportCard
-                uninstallCard
-            }
-            .padding(20)
+        Form {
+            serviceCard
+            exportCard
+            uninstallCard
         }
+        .formStyle(.grouped)
+        .focusEffectDisabled()
         .onAppear { refreshStatus() }
         .onChange(of: store.connection) { _, _ in refreshStatus() }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
@@ -54,11 +53,10 @@ struct DiagnosticsSettingsView: View {
     }
 
     private var serviceCard: some View {
-        GroupBox {
+        Section {
             VStack(alignment: .leading, spacing: 11) {
                 DaemonServiceStatusRows(status: installStatus, strings: strings)
 
-                Divider()
 
                 LabeledContent(strings.t("Daemon version", "守护进程版本"),
                                value: store.snapshot?.state?.version ?? "—")
@@ -83,8 +81,8 @@ struct DiagnosticsSettingsView: View {
                 }
                 if let serviceNotice { feedback(serviceNotice) }
             }
-            .padding(.vertical, 6)
-        } label: {
+            .padding(.vertical, 4)
+        } header: {
             HStack {
                 Label(strings.t("Daemon Service", "守护进程服务"), systemImage: "gearshape")
                 Spacer()
@@ -94,7 +92,7 @@ struct DiagnosticsSettingsView: View {
     }
 
     private var exportCard: some View {
-        GroupBox {
+        Section {
             VStack(alignment: .leading, spacing: 10) {
                 Text(strings.t(
                     "The report includes the daemon’s status, current battery telemetry, and recent logs. Brim replaces your local username and home folder path with <user>.",
@@ -113,14 +111,14 @@ struct DiagnosticsSettingsView: View {
                 if let exportNotice { feedback(exportNotice) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.vertical, 6)
-        } label: {
+            .padding(.vertical, 4)
+        } header: {
             Label(strings.t("Diagnostics Export", "导出诊断"), systemImage: "doc.text")
         }
     }
 
     private var uninstallCard: some View {
-        GroupBox {
+        Section {
             VStack(alignment: .leading, spacing: 10) {
                 Text(uninstallDescription)
                     .foregroundStyle(.secondary)
@@ -144,8 +142,8 @@ struct DiagnosticsSettingsView: View {
                 if let uninstallNotice { feedback(uninstallNotice) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.vertical, 6)
-        } label: {
+            .padding(.vertical, 4)
+        } header: {
             Label(strings.t("Safe Uninstall", "安全卸载"), systemImage: "trash")
                 .foregroundStyle(Color.red)
         }
@@ -326,7 +324,7 @@ extension DaemonConnectionState {
 extension ChargeControlMode {
     func daemonLabel(strings: BrimL10n) -> String {
         switch self {
-        case .legacy: strings.t("Legacy", "旧版")
+        case .legacy: strings.sections.legacyBackend
         case .firmware: strings.t("Firmware", "固件")
         case .native: strings.t("Native", "原生")
         case .adapter: strings.t("Adapter", "适配器")

@@ -2,35 +2,37 @@ import BrimCore
 import SwiftUI
 
 enum SettingsSection: String, CaseIterable, Identifiable {
-    case general, charging, protection, schedule, calibration, appearance, shortcuts, diagnostics
+    case charging, protection, automation, appearance, shortcuts, support
 
     var id: String { rawValue }
 
     var symbol: String {
         switch self {
-        case .general: "gearshape"
         case .charging: "battery.75percent"
         case .protection: "shield.lefthalf.filled"
-        case .schedule: "calendar"
-        case .calibration: "gauge.with.dots.needle.67percent"
+        case .automation: "calendar"
         case .appearance: "paintbrush"
         case .shortcuts: "command"
-        case .diagnostics: "stethoscope"
+        case .support: "gearshape"
         }
     }
 
     func title(_ strings: BrimL10n) -> String {
         switch self {
-        case .general: strings.sections.general
-        case .charging: strings.sections.charging
-        case .protection: strings.t("Protection & Sleep", "保护与睡眠")
-        case .schedule: strings.t("Schedule", "定时任务")
-        case .calibration: strings.t("Calibration", "电池校准")
-        case .appearance: strings.t("Appearance & Notifications", "外观与通知")
-        case .shortcuts: strings.t("Shortcuts & Hotkeys", "快捷指令与热键")
-        case .diagnostics: strings.t("Diagnostics", "诊断")
+        case .charging: strings.sections.chargeControl
+        case .protection: strings.sections.batteryProtection
+        case .automation: strings.sections.automation
+        case .appearance: strings.sections.appearanceAndPopover
+        case .shortcuts: strings.sections.shortcuts
+        case .support: strings.sections.support
         }
     }
+}
+
+/// Sub-pages inside the merged tabs.
+enum SettingsSubPage: String, Identifiable {
+    case primary, secondary, tertiary
+    var id: String { rawValue }
 }
 
 struct SettingsView<DiagnosticsContent: View>: View {
@@ -41,14 +43,15 @@ struct SettingsView<DiagnosticsContent: View>: View {
     let globalHotkeyService: GlobalHotkeyService
     @ViewBuilder let diagnosticsContent: () -> DiagnosticsContent
 
-    @State private var selection: SettingsSection? = .general
+    @State private var selection: SettingsSection? = .charging
+    @State private var subPage: SettingsSubPage = .primary
     @Namespace private var sidebarNS
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         let strings = preferences.strings
-        let section = selection ?? .general
+        let section = selection ?? .charging
 
         HStack(spacing: 0) {
             sidebarContainer(strings: strings)
@@ -102,7 +105,7 @@ struct SettingsView<DiagnosticsContent: View>: View {
             ScrollView {
                 VStack(spacing: 3) {
                     ForEach(SettingsSection.allCases) { item in
-                        let isSelected = (selection ?? .general) == item
+                        let isSelected = (selection ?? .charging) == item
                         Button {
                             selectSection(item)
                         } label: {
@@ -176,7 +179,7 @@ struct SettingsView<DiagnosticsContent: View>: View {
 
     private func moveSelection(by offset: Int) {
         let all = SettingsSection.allCases
-        let current = selection ?? .general
+        let current = selection ?? .charging
         guard let index = all.firstIndex(of: current) else { return }
         let nextIndex = min(max(index + offset, 0), all.count - 1)
         guard nextIndex != index else { return }
@@ -223,23 +226,53 @@ struct SettingsView<DiagnosticsContent: View>: View {
     @ViewBuilder
     private func detail(_ section: SettingsSection) -> some View {
         switch section {
-        case .general:
-            GeneralSettingsView(store: store, preferences: preferences, loginItemService: loginItemService)
         case .charging:
             ChargingSettingsView(store: store, preferences: preferences)
         case .protection:
             ProtectionSettingsView(store: store, preferences: preferences)
-        case .schedule:
-            ScheduleSettingsView(store: store, preferences: preferences)
-        case .calibration:
-            CalibrationSettingsView(store: store, preferences: preferences)
+        case .automation:
+            SettingsSubTabs(
+                options: [
+                    (.primary, strings_t("Schedule", "定时任务")),
+                    (.secondary, strings_t("Calibration", "电池校准")),
+                ],
+                selection: $subPage
+            ) {
+                switch subPage {
+                case .secondary:
+                    CalibrationSettingsView(store: store, preferences: preferences)
+                default:
+                    ScheduleSettingsView(store: store, preferences: preferences)
+                }
+            }
         case .appearance:
             AppearanceSettingsView(preferences: preferences, notificationService: notificationService)
         case .shortcuts:
             ShortcutsSettingsView(preferences: preferences, globalHotkeyService: globalHotkeyService)
-        case .diagnostics:
-            diagnosticsContent()
+        case .support:
+            SettingsSubTabs(
+                options: [
+                    (.primary, strings_t("General", "通用")),
+                    (.secondary, strings_t("Diagnostics", "诊断")),
+                    (.tertiary, strings_t("Open Source", "开源与支持")),
+                ],
+                selection: $subPage
+            ) {
+                switch subPage {
+                case .primary:
+                    GeneralSettingsView(store: store, preferences: preferences,
+                                        loginItemService: loginItemService)
+                case .secondary:
+                    diagnosticsContent()
+                case .tertiary:
+                    OpenSourceSettingsView(preferences: preferences)
+                }
+            }
         }
+    }
+
+    private func strings_t(_ english: String, _ chinese: String) -> String {
+        preferences.strings.t(english, chinese)
     }
 }
 

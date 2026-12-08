@@ -97,7 +97,7 @@ struct AppPreferencesTests {
         for key in AppPreferenceKey.allCases {
             #expect(key.rawValue.hasPrefix(AppPreferences.keyPrefix))
         }
-        #expect(AppPreferenceKey.allCases.count == 14)
+        #expect(AppPreferenceKey.allCases.count == 15)
     }
 
     // MARK: Reset
@@ -222,7 +222,9 @@ struct AppPreferencesTests {
         #expect(AppLanguage.simplifiedChinese.rawValue == "zh-CN")
         #expect(MenuBarIconStyle.allCases.map(\.title) == [
             "Battery + %", "Battery Icon", "Percentage Only", "Progress Ring", "Live Power (W)",
+            "% + Live Power", "Ring + %",
         ])
+        #expect(PopoverLayoutPreset.allCases.map(\.rawValue) == ["minimalist", "standard", "powerUser"])
     }
 
     // MARK: BrimL10n

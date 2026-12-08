@@ -10,10 +10,13 @@ import SwiftUI
 // - macOS 14–15: Graceful native translucent & system control fallback with crisp specular hairlines.
 
 enum BrimGlass {
-    static let panelWidth: CGFloat = 348
-    static let panelCornerRadius: CGFloat = 26
-    static let cardCornerRadius: CGFloat = 18
-    static let controlCornerRadius: CGFloat = 12
+    static let panelWidth: CGFloat = 352
+    static let panelCornerRadius: CGFloat = 24
+    /// Popover cards. Dashboards pass `dashboardCardCornerRadius` instead.
+    static let cardCornerRadius: CGFloat = 16
+    static let dashboardCardCornerRadius: CGFloat = 18
+    static let controlCornerRadius: CGFloat = 10
+    static let popoverHorizontalPadding: CGFloat = 11
     static let windowHeaderHeight: CGFloat = 48
     /// Left clearance on full-size-content macOS windows for close/min/zoom traffic lights.
     static let trafficLightInset: CGFloat = 78
@@ -43,9 +46,56 @@ enum BrimGlass {
 
     static func neutralFill(for scheme: ColorScheme, elevated: Bool = false) -> Color {
         if scheme == .dark {
-            return Color.white.opacity(elevated ? 0.08 : 0.05)
+            return Color.white.opacity(elevated ? 0.105 : 0.075)
         }
-        return Color.white.opacity(elevated ? 0.58 : 0.42)
+        return Color.white.opacity(elevated ? 0.80 : 0.68)
+    }
+
+    /// Tier 2 capsule/groove fill — a touch darker than the card so nested controls read as inset.
+    static func insetFill(for scheme: ColorScheme) -> Color {
+        if scheme == .dark {
+            return Color.white.opacity(0.07)
+        }
+        return Color.black.opacity(0.045)
+    }
+}
+
+// MARK: - Restrained Semantic Palette (no traffic-light fills)
+
+/// One semantic colour per meaning, used only for status dots, arcs, slider lanes and badges.
+/// Everyday “on AC power, holding” stays neutral grey so a plugged-in Mac looks calm, not festive.
+enum BrimPalette {
+    /// Actively charging / healthy cells.
+    static func charging(for scheme: ColorScheme) -> Color {
+        scheme == .dark ? Color(red: 0.19, green: 0.82, blue: 0.35) : Color(red: 0.12, green: 0.66, blue: 0.29)
+    }
+
+    /// Sailing lane, calibration, PD handshake, primary tint.
+    static func sailing(for scheme: ColorScheme) -> Color {
+        scheme == .dark ? Color(red: 0.04, green: 0.52, blue: 1.0) : Color(red: 0.0, green: 0.48, blue: 1.0)
+    }
+
+    /// Discharge, thermal warning, conflicts.
+    static func discharge(for scheme: ColorScheme) -> Color {
+        scheme == .dark ? Color(red: 1.0, green: 0.62, blue: 0.04) : Color(red: 0.85, green: 0.47, blue: 0.02)
+    }
+
+    /// Heat protection tripped, 0 W supply fault, destructive actions.
+    static func fault(for scheme: ColorScheme) -> Color {
+        scheme == .dark ? Color(red: 1.0, green: 0.27, blue: 0.23) : Color(red: 0.86, green: 0.15, blue: 0.15)
+    }
+
+    /// Holding / static hardware readings.
+    static func neutral() -> Color { .secondary }
+
+    static func semantic(_ mode: BrimStatusMode, scheme: ColorScheme) -> Color {
+        switch mode {
+        case .charging, .topUp: charging(for: scheme)
+        case .sailing, .calibrating: sailing(for: scheme)
+        case .autoDischarging, .discharging: discharge(for: scheme)
+        case .heatProtection: fault(for: scheme)
+        case .holding, .onBattery, .disabled, .unknown: neutral()
+        }
     }
 }
 
@@ -53,6 +103,30 @@ enum BrimMotion {
     static let morph: Animation = .spring(response: 0.34, dampingFraction: 0.82, blendDuration: 0.10)
     static let tactile: Animation = .spring(response: 0.22, dampingFraction: 0.74)
     static let numeric: Animation = .snappy(duration: 0.24)
+    /// Slow, breathing motion for power-flow particles and the live status dot.
+    static let breath: Animation = .easeInOut(duration: 0.9)
+}
+
+// MARK: - Typography Tokens
+
+/// The type scale from the design spec: rounded, monospaced-digit hero numbers so a live
+/// percentage never jitters the layout, and a single card-title size across every surface.
+enum BrimText {
+    static let heroSize: CGFloat = 36
+    static let dashboardKPISize: CGFloat = 30
+    static let cardTitle = Font.system(size: 13.5, weight: .semibold)
+    static let controlTitle = Font.system(size: 12.5, weight: .semibold)
+    static let body = Font.system(size: 11.5, weight: .medium)
+    static let detail = Font.system(size: 11, weight: .regular)
+    static let micro = Font.system(size: 10.5, weight: .medium)
+
+    static func hero(_ size: CGFloat = heroSize) -> Font {
+        .system(size: size, weight: .semibold, design: .rounded)
+    }
+
+    static func kpi(_ size: CGFloat = dashboardKPISize) -> Font {
+        .system(size: size, weight: .semibold, design: .rounded)
+    }
 }
 
 // MARK: - Cross-Version Liquid Glass Container
@@ -103,6 +177,11 @@ struct BrimGlassCardModifier: ViewModifier {
 }
 
 extension View {
+    /// Monospaced, smoothly interpolated digits for any live number.
+    func brimNumericDigits() -> some View {
+        self.monospacedDigit().contentTransition(.numericText())
+    }
+
     func brimGlassCard(
         cornerRadius: CGFloat = BrimGlass.cardCornerRadius,
         horizontalPadding: CGFloat = 14,
@@ -439,13 +518,13 @@ extension TelemetryState {
         switch mode {
         case .holding:
             return strings.t(
-                "Limit reached (\(upperLimit)%). Running directly on \(adapterName) power.",
-                "已达 \(upperLimit)% 上限，正由 \(adapterName) 直供电，电池零损耗。"
+                "On AC power — running directly on \(adapterName), zero battery wear.",
+                "电源直供中，正由 \(adapterName) 供电，电池零损耗。"
             )
         case .sailing:
             return strings.t(
                 "Sailing between \(lowerLimit)% and \(upperLimit)% to reduce micro-cycles.",
-                "正处于 \(lowerLimit)%–\(upperLimit)% 航行区间，暂不补电以保护寿命。"
+                "正处于 \(lowerLimit)%–\(upperLimit)% 巡航区间，暂不补电以保护寿命。"
             )
         case .charging:
             return strings.t(
@@ -455,7 +534,7 @@ extension TelemetryState {
         case .topUp:
             return strings.t(
                 "Topping up to 100% once; \(upperLimit)% limit will resume automatically.",
-                "正在单次充满至 100%，充满后将自动恢复 \(upperLimit)% 限充。"
+                "正在单次充满至 100%，结束后自动恢复 \(upperLimit)% 限充。"
             )
         case .autoDischarging:
             return strings.t(

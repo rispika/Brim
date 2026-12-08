@@ -56,7 +56,7 @@ struct ChargeHeroCard: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 7) {
+        VStack(alignment: .leading, spacing: 9) {
             statusHeader
 
             if let statusNotice {
@@ -75,7 +75,7 @@ struct ChargeHeroCard: View {
                 strings: strings
             )
         }
-        .brimGlassCard(horizontalPadding: 12, verticalPadding: 10, elevated: true)
+        .brimGlassCard(horizontalPadding: 12, verticalPadding: 11, elevated: true)
         .onChange(of: isPopoverOpen) { _, isOpen in
             if !isOpen { hardwareOverride = nil }
         }
@@ -83,17 +83,19 @@ struct ChargeHeroCard: View {
     }
 
     private var statusHeader: some View {
-        HStack(spacing: 8) {
+        HStack(alignment: .top, spacing: 10) {
             chargeReading
-            VStack(alignment: .trailing, spacing: 2) {
+            Spacer(minLength: 6)
+            VStack(alignment: .trailing, spacing: 3) {
                 HStack(spacing: 5) {
                     Circle()
                         .fill(status.color)
                         .frame(width: 7, height: 7)
                         .accessibilityHidden(true)
                     Text(status.title)
-                        .font(.system(size: 12, weight: .semibold))
+                        .font(.system(size: 12.5, weight: .semibold))
                         .lineLimit(1)
+                        .minimumScaleFactor(0.85)
                 }
                 .help(statusExplanation)
 
@@ -101,7 +103,7 @@ struct ChargeHeroCard: View {
             }
             .frame(maxWidth: .infinity, alignment: .trailing)
         }
-        .frame(minHeight: 38)
+        .frame(minHeight: 44)
     }
 
     private var microTelemetry: some View {
@@ -110,11 +112,11 @@ struct ChargeHeroCard: View {
         for (index, item) in items.enumerated() {
             if index > 0 { line += AttributedString(" · ") }
             var reading = AttributedString(item.text)
-            reading.foregroundColor = item.color
+            reading.foregroundColor = item.color ?? .secondary
             line += reading
         }
         return Text(line)
-            .font(.system(size: 10, weight: .medium))
+            .font(.system(size: 10.5, weight: .medium))
             .foregroundStyle(.secondary)
             .monospacedDigit()
             .lineLimit(1)
@@ -126,24 +128,19 @@ struct ChargeHeroCard: View {
         Button {
             hardwareOverride = !hardwareVisible
         } label: {
-            HStack(alignment: .firstTextBaseline, spacing: 5) {
+            VStack(alignment: .leading, spacing: 0) {
                 Text(chargeText)
-                    .font(.system(size: 28, weight: .semibold, design: .rounded))
+                    .font(BrimText.hero())
                     .monospacedDigit()
                     .foregroundStyle(.primary)
                     .contentTransition(.numericText())
                     .animation(reduceMotion ? nil : BrimMotion.numeric, value: chargeText)
-                if rawCharge != nil {
-                    Text(hardwareVisible ? strings.t("RAW", "硬件") : "macOS")
-                        .font(.system(size: 9.5, weight: .medium))
-                        .foregroundStyle(.secondary)
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2)
-                        .background(
-                            colorScheme == .dark ? Color.white.opacity(0.08) : Color.black.opacity(0.06),
-                            in: Capsule()
-                        )
-                }
+                Text(hardwareVisible
+                     ? strings.t("Hardware charge", "硬件电量")
+                     : strings.t("Current Charge", "当前电量"))
+                    .font(.system(size: 10.5, weight: .medium))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
             }
             .fixedSize()
         }
@@ -168,9 +165,20 @@ struct ChargeHeroCard: View {
         let accessibilityLabel: String
         var color: Color? = nil
     }
-
     private var metadataItems: [MetadataItem] {
         var items: [MetadataItem] = []
+        if let watts = power?.adapter.ratedWatts, watts > 0 {
+            let reading = "\(watts)W"
+            items.append(MetadataItem(
+                text: strings.t("\(reading) adapter · \(healthLabel)", "\(reading) 适配器供电 · \(healthLabel)"),
+                accessibilityLabel: strings.t("\(reading) adapter power, \(healthText)",
+                                               "\(reading) 适配器供电，\(healthText)")
+            ))
+        } else {
+            items.append(MetadataItem(text: healthLabel,
+                                      accessibilityLabel: strings.t("Battery health \(healthLabel)",
+                                                                     "电池健康度 \(healthLabel)")))
+        }
         if let temperature = state.batteryTemperatureC ?? battery?.temperatureC, temperature > 0 {
             let threshold = state.config?.heatProtectionThresholdC ?? 35
             let isHot = state.heatProtectionActive == true || statusMode == .heatProtection || temperature >= threshold
@@ -178,28 +186,32 @@ struct ChargeHeroCard: View {
             items.append(MetadataItem(
                 text: reading,
                 accessibilityLabel: strings.t("Battery temperature \(reading)", "电池温度 \(reading)"),
-                color: isHot ? .red : temperature > 33 ? .orange : nil
+                color: isHot ? BrimPalette.fault(for: colorScheme)
+                    : temperature > 33 ? BrimPalette.discharge(for: colorScheme) : .secondary
             ))
         }
-        if let health = power?.calculations.healthByMaxCapacity, health > 0 {
-            items.append(MetadataItem(
-                text: "\(health)%",
-                accessibilityLabel: strings.t("Battery health \(health)%", "电池健康度 \(health)%")
-            ))
-        }
-        if let minutes = battery?.timeRemainingMinutes, minutes > 0 {
-            let duration = compactDuration(minutes: minutes)
-            let charging = (battery?.charging ?? state.charging) == true
-            items.append(MetadataItem(
-                text: duration,
-                accessibilityLabel: charging
-                    ? strings.t("\(duration) to full", "约 \(duration) 充满")
-                    : strings.t("\(duration) left", "剩余 \(duration)")
-            ))
-        }
-        let mode = state.chargeControlMode.daemonLabel(strings: strings)
-        items.append(MetadataItem(text: mode, accessibilityLabel: mode))
         return items
+    }
+
+    /// Health, labelled: "健康度 97%" rather than a bare "97%" nobody can decode.
+    private var healthLabel: String {
+        healthText.contains("%") && !healthText.contains(" ")
+            ? strings.t("Health \(healthText)", "健康度 \(healthText)")
+            : healthText
+    }
+
+    /// Battery health as a single short token, or the charging time remaining when health is
+    /// unavailable; the hero card never shows a bare “—” with no explanation.
+    private var healthText: String {
+        if let health = power?.calculations.healthByMaxCapacity, health > 0 { return "\(health)%" }
+        if let minutes = battery?.timeRemainingMinutes, minutes > 0 {
+            return (battery?.charging ?? state.charging) == true
+                ? strings.t("~" + compactDuration(minutes: minutes) + " to full",
+                            "约 " + compactDuration(minutes: minutes) + " 充满")
+                : strings.t(compactDuration(minutes: minutes) + " left",
+                            "剩余 " + compactDuration(minutes: minutes))
+        }
+        return strings.t("Health unavailable", "健康度不可用")
     }
 
     private func compactDuration(minutes: Int) -> String {

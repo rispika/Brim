@@ -9,6 +9,8 @@ public enum MenuBarIconStyle: String, Codable, Sendable, CaseIterable, Identifia
     case percentOnly
     case ring
     case livePower
+    case percentAndPower
+    case ringWithPercent
 
     public var id: String { rawValue }
 
@@ -20,8 +22,49 @@ public enum MenuBarIconStyle: String, Codable, Sendable, CaseIterable, Identifia
         case .percentOnly: "Percentage Only"
         case .ring: "Progress Ring"
         case .livePower: "Live Power (W)"
+        case .percentAndPower: "% + Live Power"
+        case .ringWithPercent: "Ring + %"
         }
     }
+}
+
+// MARK: - Popover layout presets
+
+/// Three free layout presets for the menu bar popover, replacing the old compact/regular toggle.
+public enum PopoverLayoutPreset: String, Codable, Sendable, CaseIterable, Identifiable {
+    case minimalist
+    case standard
+    case powerUser
+
+    public var id: String { rawValue }
+
+    public var title: String {
+        switch self {
+        case .minimalist: "Minimalist"
+        case .standard: "Standard"
+        case .powerUser: "Power User"
+        }
+    }
+
+    /// Localized label, used by the popover header menu and Settings.
+    public func label(_ strings: BrimL10n) -> String {
+        switch self {
+        case .minimalist: strings.t("Minimalist", "极简模式")
+        case .standard: strings.t("Standard", "护机标准")
+        case .powerUser: strings.t("Power User", "全能监控")
+        }
+    }
+
+    public var symbol: String {
+        switch self {
+        case .minimalist: "rectangle.compress.vertical"
+        case .standard: "rectangle.split.1x2"
+        case .powerUser: "rectangle.expand.vertical"
+        }
+    }
+
+    public var showsPowerFlow: Bool { self != .minimalist }
+    public var showsExtendedWidgets: Bool { self == .powerUser }
 }
 
 public enum PopoverWidgetID: String, Codable, Sendable, CaseIterable, Identifiable {
@@ -157,6 +200,7 @@ public enum AppPreferenceKey: String, CaseIterable, Sendable {
     case showMetricsFooterInPopover = "dev.brim.pref.showMetricsFooterInPopover"
     case showDockIcon = "dev.brim.pref.showDockIcon"
     case hideMenuBarIcon = "dev.brim.pref.hideMenuBarIcon"
+    case popoverLayoutPreset = "dev.brim.pref.popoverLayoutPreset"
     case compactPopoverMode = "dev.brim.pref.compactPopoverMode"
     case showPowerModeInPopover = "dev.brim.pref.showPowerModeInPopover"
     case popoverWidgetOrder = "dev.brim.pref.popoverWidgetOrder"
@@ -246,6 +290,16 @@ public final class AppPreferences {
         }
     }
 
+    /// The popover layout preset; `compactPopoverMode` is kept in sync for older builds.
+    public var popoverLayoutPreset: PopoverLayoutPreset {
+        didSet {
+            guard popoverLayoutPreset != oldValue else { return }
+            store(popoverLayoutPreset.rawValue, for: .popoverLayoutPreset)
+            let compact = popoverLayoutPreset == .minimalist
+            if compactPopoverMode != compact { compactPopoverMode = compact }
+        }
+    }
+
     public var showPowerModeInPopover: Bool {
         didSet {
             guard showPowerModeInPopover != oldValue else { return }
@@ -289,7 +343,11 @@ public final class AppPreferences {
             from: defaults, for: .showMetricsFooterInPopover, default: true)
         showDockIcon = Self.boolValue(from: defaults, for: .showDockIcon, default: false)
         hideMenuBarIcon = Self.boolValue(from: defaults, for: .hideMenuBarIcon, default: false)
-        compactPopoverMode = Self.boolValue(from: defaults, for: .compactPopoverMode, default: false)
+        let legacyCompact = Self.boolValue(from: defaults, for: .compactPopoverMode, default: false)
+        compactPopoverMode = legacyCompact
+        popoverLayoutPreset = Self.enumValue(
+            from: defaults, for: .popoverLayoutPreset,
+            default: legacyCompact ? .minimalist : .standard)
         showPowerModeInPopover = Self.boolValue(from: defaults, for: .showPowerModeInPopover, default: true)
         popoverWidgetOrder = defaults.stringArray(forKey: AppPreferenceKey.popoverWidgetOrder.rawValue)?
             .compactMap(PopoverWidgetID.init(rawValue:)) ?? PopoverWidgetID.allCases
@@ -320,6 +378,7 @@ public final class AppPreferences {
         showDockIcon = false
         hideMenuBarIcon = false
         compactPopoverMode = false
+        popoverLayoutPreset = .standard
         showPowerModeInPopover = true
         popoverWidgetOrder = PopoverWidgetID.allCases
         notifications = NotificationPreferences()

@@ -78,7 +78,7 @@ struct PowerModeSegments: View {
 extension PowerMode {
     func title(_ strings: BrimL10n) -> String {
         switch self {
-        case .low: strings.t("Low", "低功耗")
+        case .low: strings.t("Low", "低电量")
         case .automatic: strings.t("Auto", "自动")
         case .high: strings.t("High", "高性能")
         case .unknown: strings.status.unknown

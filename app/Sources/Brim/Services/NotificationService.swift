@@ -255,7 +255,7 @@ final class NotificationService {
         case "complete":
             post(
                 category: .topUpComplete,
-                title: strings.t("Top-up complete", "充满完成"),
+                title: strings.t("Top-up complete", "单次充满完成"),
                 body: strings.t(
                     "The battery reached \(event.target)%. Your charge limit applies again.",
                     "电池电量已达 \(event.target)%，已恢复充电上限。"
@@ -265,7 +265,7 @@ final class NotificationService {
         case "cancel":
             post(
                 category: .topUpComplete,
-                title: strings.t("Top-up canceled", "已取消充满"),
+                title: strings.t("Top-up canceled", "已取消单次充满"),
                 body: strings.t(
                     "Your charge limit applies again.",
                     "已恢复充电上限。"
@@ -357,7 +357,7 @@ final class NotificationService {
             )
         case "ChargeToFull":
             return (
-                strings.t("Charging to full", "正在充满"),
+                strings.t("Charging to full", "正在单次充满"),
                 strings.t("Let the battery charge to 100% for calibration.",
                           "请让电池充满到 100% 以完成校准。")
             )

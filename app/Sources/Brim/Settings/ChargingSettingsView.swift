@@ -71,7 +71,7 @@ struct ChargingSettingsView: View {
                 SettingsNote(text: limitIssue, symbol: "info.circle")
             } else if store.isToppingUp {
                 SettingsNote(text: strings.t("End the active top-up to change the limit.",
-                                             "请结束当前充满任务后再调整上限。"))
+                                             "请结束当前充电任务后再调整上限。"))
             } else if capabilities?.chargeControlMode == .native && capabilities?.supportedLimits?.isEmpty == false {
                 SettingsNote(text: strings.t("This Mac uses the limits offered by macOS.",
                                              "此 Mac 使用 macOS 提供的充电上限。"))
@@ -83,19 +83,19 @@ struct ChargingSettingsView: View {
         if let connectionIssue = store.settingsConnectionIssue(strings) { return connectionIssue }
         if capabilities?.chargeControlMode == .native {
             return strings.t("Native charge control manages its own recharge threshold. Switch to Adapter Mode on supported Macs to use Sailing.",
-                             "原生充电控制会自行管理恢复充电的阈值。受支持的 Mac 可切换到适配器模式以使用顺其自然模式。")
+                             "原生充电控制会自行管理恢复充电的阈值。受支持的 Mac 可切换到适配器模式以使用巡航模式。")
         }
         if let limitIssue { return limitIssue }
         if maxSailingDelta == 0 {
             return strings.t("Raise the upper limit above 10% to set a Sailing range.",
-                             "将充电上限调到 10% 以上即可设置顺其自然区间。")
+                             "将充电上限调到 10% 以上即可设置巡航区间。")
         }
         return nil
     }
 
     private var sailingSection: some View {
-        Section(strings.t("Sailing Mode", "顺其自然模式")) {
-            SettingsSlider(title: strings.t("Sailing Range", "顺其自然幅度"),
+        Section(strings.status.sailing) {
+            SettingsSlider(title: strings.t("Sailing Range", "巡航区间幅度"),
                            value: Double(sailingDelta),
                            bounds: 0...Double(max(1, maxSailingDelta)),
                            display: { "\(Int($0))%" }) { saveSailing(Int($0)) }
@@ -104,14 +104,14 @@ struct ChargingSettingsView: View {
             if let state, capabilities?.chargingControl == true,
                capabilities?.chargeControlMode != .native {
                 let lower = store.pendingLimit == nil ? state.lowerLimit : max(10, upperLimit - sailingDelta)
-                LabeledContent(strings.t("Sailing Window", "顺其自然区间"),
+                LabeledContent(strings.t("Sailing Window", "巡航区间"),
                                value: "\(lower)% – \(upperLimit)%")
                     .monospacedDigit()
             }
 
             SettingsNote(text: sailingIssue ?? strings.t(
                 "Charging resumes at the lower edge of this range. Set the range to 0% to turn Sailing off.",
-                "电量降至区间下限时会恢复充电。将幅度设为 0% 可关闭顺其自然模式。"
+                "电量降至区间下限时会恢复充电。将幅度设为 0% 可关闭巡航模式。"
             ), symbol: sailingIssue == nil ? nil : "info.circle")
 
             if let sailingError {

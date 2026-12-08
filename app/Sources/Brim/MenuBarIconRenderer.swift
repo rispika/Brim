@@ -136,10 +136,16 @@ enum MenuBarIconRenderer {
         switch state.style {
         case .batteryOnly, .ring:
             ""
-        case .batteryAndPercent, .percentOnly:
+        case .batteryAndPercent, .percentOnly, .ringWithPercent:
             battery.percent.map { "\($0)%" } ?? "—"
         case .livePower:
             powerText(state)
+        case .percentAndPower:
+            if let percent = battery.percent {
+                "\(percent)% · \(powerText(state))"
+            } else {
+                powerText(state)
+            }
         }
     }
 
@@ -184,8 +190,9 @@ enum MenuBarIconRenderer {
         l10n: BrimL10n
     ) -> String {
         var parts: [String] = [battery.spoken(l10n: l10n), status.label]
-        if style == .livePower, let power = spokenPower(state, l10n: l10n) { parts.append(power) }
-        if state.supplyWarning, style != .livePower {
+        if style == .livePower || style == .percentAndPower,
+           let power = spokenPower(state, l10n: l10n) { parts.append(power) }
+        if state.supplyWarning, style != .livePower, style != .percentAndPower {
             parts.append(l10n.t("Charger delivering no power", "充电器未输出功率"))
         }
         return parts.joined(separator: ", ")
@@ -203,7 +210,7 @@ enum MenuBarIconRenderer {
         battery: BatteryReadout, location: String, state: MenuBarRenderState, l10n: BrimL10n
     ) -> String {
         var parts: [String] = [l10n.app.name, battery.spoken(l10n: l10n), location]
-        if state.style == .livePower || state.supplyWarning,
+        if (state.style == .livePower || state.style == .percentAndPower || state.supplyWarning),
            let power = spokenPower(state, l10n: l10n) {
             parts.append(power)
         }
@@ -261,10 +268,10 @@ enum MenuBarIconRenderer {
             return GlyphDrawing.batteryImage(plan)
         case .batteryAndPercent:
             return GlyphDrawing.batteryImage(plan, trailingGap: 2)
-        case .percentOnly, .livePower:
+        case .percentOnly, .livePower, .percentAndPower:
             guard let symbol = plan.badgeSymbol else { return nil }
             return GlyphDrawing.statusImage(symbol, height: 10.5, trailingGap: 2.5)
-        case .ring:
+        case .ring, .ringWithPercent:
             return GlyphDrawing.ringImage(plan, size: ringSize, lineWidth: ringLineWidth)
         }
     }
@@ -760,7 +767,7 @@ struct DrawingPlan: Sendable {
             badgeSymbol = status.glyph.symbol
             centerGlyph = .none
 
-        case .percentOnly, .livePower:
+        case .percentOnly, .livePower, .percentAndPower:
             showsFillPixels = false
             // Text-only styles stay uncluttered: only a genuinely different power state earns
             // the space next to the number. Holding and sailing look identical to the user, and
@@ -771,7 +778,7 @@ struct DrawingPlan: Sendable {
             }
             centerGlyph = .none
 
-        case .ring:
+        case .ring, .ringWithPercent:
             showsFillPixels = battery.percent != nil
             badgeSymbol = status.glyph.symbol
             centerGlyph = switch status.glyph {

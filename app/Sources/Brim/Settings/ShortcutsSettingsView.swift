@@ -161,10 +161,10 @@ struct ShortcutsSettingsView: View {
     private var shortcutsSection: some View {
         let shortcuts = [
             strings.t("Set Charge Limit", "设定充电上限"),
-            strings.t("Top Up Battery", "充满电池"),
-            strings.t("Cancel Top Up", "取消充满"),
+            strings.t("Top Up Battery", "单次充满电池"),
+            strings.t("Cancel Top Up", "取消单次充满"),
             strings.t("Set Discharge", "设置放电"),
-            strings.t("Set Sailing Range", "设定顺其自然区间"),
+            strings.t("Set Sailing Range", "设定巡航区间"),
             strings.t("Set MagSafe LED", "设置 MagSafe 指示灯"),
             strings.t("Set Low Power Mode", "设置低电量模式"),
             strings.t("Set Heat Protection", "设置高温保护"),

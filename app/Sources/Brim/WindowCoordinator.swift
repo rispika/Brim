@@ -69,7 +69,7 @@ final class WindowCoordinator: NSObject, NSWindowDelegate {
         }
         let window = onboardingWindow ?? makeGlassWindow(
             title: preferences.strings.setupDaemonTitle,
-            size: NSSize(width: 560, height: 516),
+            size: NSSize(width: 572, height: 548),
             material: .hudWindow
         )
         let root = OnboardingWindowContent(store: store, preferences: preferences) { [weak self] in
@@ -197,7 +197,7 @@ private struct OnboardingWindowContent: View {
 extension BrimL10n {
     var dashboardTitle: String { t("Dashboard", "仪表盘") }
     var settingsTitle: String { t("Settings", "设置") }
-    var setupDaemonTitle: String { t("Setup Brim Daemon", "设置 Brim 守护进程") }
+    var setupDaemonTitle: String { t("Welcome to Brim", "欢迎使用 Brim") }
 }
 
 // MARK: - Shared Floating Liquid Glass Chrome & Numeric Motion Helpers

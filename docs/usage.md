@@ -9,21 +9,24 @@
 Click the Brim icon in your menu bar to open the popover:
 
 - **Header Controls**:
-  - **Compact / Full Toggle**: Switches between Compact Mode (hero readout, limit slider, presets, quick action bar, and live Power Flow) and Full Mode (adds protection toggles, Power Mode, significant-energy apps, and collapsible hardware diagnostics).
+  - **Layout Preset**: One free button cycles the three popover presets — **Minimalist** (hero card + one-line summary), **Standard** (default; adds Power Flow), and **Power User** (adds power mode, top energy users, and full hardware readings).
   - **Analytics Dashboard**: Opens the full-window `Swift Charts` telemetry dashboard.
-  - **Settings**: Opens the 8-section Settings Center.
+  - **Settings**: Opens the 6-tab Settings Center.
   - **Pin**: Keeps the popover floating above other windows while you inspect live power draw.
 - **Hero & Charge Limit Card**:
-  - **Percentage Readout**: Click the percentage (`macOS` / `Hardware`) to toggle between macOS's displayed charge and raw hardware mAh charge.
-  - **Status Line**: Displays battery temperature, battery health %, estimated time remaining, and the active backend (`Native`, `Firmware`, `Legacy`, or `Adapter`).
-  - **Limit Slider & Presets (`60% / 80% / 90% / 100%`)**: Drag or pick a preset from 10% to 100%. Double-click the slider in Sailing Mode to top up to your upper limit immediately.
-- **Quick Action Bar**:
-  - **Top Up (`充满`)**: Temporarily charge to 100% (or pick a custom one-time target % from the menu) and automatically restore your charge limit once finished.
-  - **Discharge (`放电`)**: Cut wall power so the Mac runs from battery even while plugged in (supports timed presets like 1h / 2h / 4h / 8h or indefinite, guarded by the minimum battery floor).
-  - **Calibrate (`校准`)**: Start, pause, resume, or cancel a full battery calibration cycle.
-- **Protection Quick Strip** (Full Mode):
-  - **Heat Protection (`温控`)**: One-click toggle for thermal charge pausing (default 35 °C threshold, 3 °C cooling hysteresis).
-  - **Auto Discharge (`自动放电`)**: One-click toggle that automatically runs on battery whenever charge is above your configured limit (stopping at the limit or the emergency minimum floor, default 15%).
+  - **Percentage Readout**: Click the percentage to switch between macOS's displayed charge and the raw hardware charge; the label under it says which one you are seeing.
+  - **Status Line**: One plain sentence — charging, on AC power, Sailing, discharging, heat protection, calibration, or on battery — plus adapter wattage, battery health, and temperature.
+  - **Precision Limit Slider**: One 7 pt track shows the live charge, the Sailing lane as a tinted band, and a draggable handle. Dragging floats an enlarged percentage bubble above the handle and snaps at 60 / 80 / 100. The ticks below set the limit directly, with **80% · Recommended** highlighted.
+- **Contextual Primary Actions**: Two equal-width buttons that change with the power source.
+  - On AC power: **Top Up** (menu: 100%, 85%, 90%, 95%) and **Discharge** — or **Pause Limit** on Macs without adapter control (menu: pause 1 / 2 / 4 h and start calibration).
+  - On battery: **Low Power Mode** and **Top Energy Users**.
+- **Guard Status Strip**: When Sailing, heat protection, auto discharge, or sleep guard is on, one quiet clickable line lists it and opens the matching settings tab. These switches are no longer a permanent row of coloured buttons on the popover.
+- **Power Flow**: Visualizes `Adapter → System`, `Adapter → Battery`, and `Battery → System` wattage in real time, along with USB-C PD wattage rating and a 0 W power-delivery warning when an adapter provides no current.
+- **Power Mode** (Power User preset): Switch macOS between `Low Power`, `Automatic`, and `High Power` directly from the popover.
+- **Apps Using Significant Energy** (Power User preset): Expand to rank top battery-draining GUI apps via `libproc` (`proc_pid_rusage`) with one-click Quit. Sampling stops immediately when collapsed or closed.
+- **Battery Details**: A one-line summary (health · temperature · cycles) that expands to six core readings, with the long hardware list (voltage/current, PD profiles, efficiency, lifetime extremes) behind **More hardware readings**.
+- **Calibration Card**: Four-stage progress track (discharge → charge → full-charge hold → restore) with live countdown and per-step explanations.
+
 - **3-Route Power Flow**:
   - Visualizes `Adapter → System`, `Adapter → Battery`, and `Battery → System` wattage in real time, along with USB-C PD wattage rating and a 0 W power-delivery warning when an adapter provides no current.
 - **Power Mode**: Switch macOS between `Low Power`, `Automatic`, and `High Power` directly from the popover.
@@ -37,29 +40,28 @@ Click the Brim icon in your menu bar to open the popover:
 Open the Dashboard from the popover header or menu bar right-click menu:
 
 - **Time Ranges**: `Live` (2-second real-time sampling), `1h`, `6h`, `24h`, `7d`, and `30d`.
-- **Summary Strip**: Battery Health (with nominal vs. design mAh), Cycle Count & Temperature, Current Charge (macOS & hardware %), and System Power breakdown.
+- **Health Hero Banner**: One wide card with a health ring and verdict sentence, full vs. design capacity, cycle life, current charge against the limit, temperature, and the live system/charging/headroom split. The top-right **Create Report Card** button opens the share-card sheet.
+- **Report Card**: Previews a 520×620 PNG with a light certificate or dark-glass style, an optional hidden battery serial, and **Copy Image** / **Save PNG** buttons. It shows health, capacity, cycles, cell imbalance, resistance, self-check, charger, manufacturer, operating time, and temperature extremes, signed `Generated by Brim · Open Source for Mac`.
 - **Power Budget Bar**: Live adapter utilization vs. remaining USB-C PD headroom.
 - **2×2 Telemetry Charts**:
   1. **Charge & Limit**: macOS %, hardware %, and configured limit line.
   2. **Power Flow History**: Adapter input, system draw, and battery charge/discharge wattage.
   3. **Battery Temperature**: Temperature trend with the Heat Protection threshold line.
-  4. **Health & Capacity Trend**: Long-term battery health and full-charge capacity (shows a placeholder in `Live` mode since health trends are historical).
+  4. **Cell Balance Lab** (Live) / **Health & Capacity Trend** (history): In Live mode the fourth slot is the per-cell voltage lab with a `ΔmV` grade and resistance; historical ranges keep the health and capacity trend. No tab shows an empty placeholder.
 - **Hardware Forensics**: Per-cell voltage balance, negotiated USB-C PD power profiles, and lifetime min/max temperature & voltage extremes.
 
 ---
 
 ## Settings Center
 
-Brim's Settings window is organized into 8 sections:
+Brim's Settings window is organized into 6 sections:
 
-1. **General**: Language (`System`, `English`, `简体中文`), temperature unit (`°C` / `°F`), Launch at Login (`SMAppService`).
-2. **Charging**: Upper charge limit, Sailing Mode lower-limit delta, macOS 27 `no-drain` policy, opt-in Adapter Mode, and MagSafe LED control.
-3. **Protection & Sleep**: Heat Protection threshold & hysteresis, Auto Discharge & minimum battery floor, Clamshell Discharge (`prevent-sleep-on-adapter-disable`), Low Power Mode automation, and legacy sleep hooks.
-4. **Schedule**: Multi-rule Cron schedule editor (visual weekday/time picker or raw 5-field cron) for `set_limit`, `top_up`, `discharge`, `restore_limit`, `calibrate`, and `low_power_mode`.
-5. **Calibration**: Start/pause/resume/cancel calibration, adjust discharge threshold (5%–95%) and 100% hold duration (10–1440 min), and configure a recurring calibration cron schedule.
-6. **Appearance & Notifications**: Dock icon / menu bar icon visibility, 5 menu bar icon styles, Compact Popover mode, widget visibility & ordering, and per-category macOS notifications.
-7. **Shortcuts & Hotkeys**: Global keyboard shortcuts and Apple Shortcuts (`AppIntents`) reference.
-8. **Diagnostics**: Daemon status, hardware compatibility matrix, redacted diagnostics export, Onboarding Wizard launcher, and clean Daemon Uninstaller.
+1. **Charge Control**: Upper charge limit, Sailing Mode lane (with a visible `lower%–upper%` window), automatic discharge and its minimum floor, clamshell discharge, and timed pauses (1 / 2 / 4 h).
+2. **Battery Protection**: Heat protection threshold and hysteresis, the four sleep guards, power-mode automation, and MagSafe LED control.
+3. **Automation & Calibration**: Two sub-pages — multi-rule cron schedules for `set_limit`, `top_up`, `discharge`, `restore_limit`, `calibrate`, and `low_power_mode`; and calibration with its four-stage timeline, discharge threshold, and 100% hold duration.
+4. **Appearance & Popover**: Dock/menu bar visibility, **7 menu bar icon styles** (Battery + %, Battery only, Percentage only, Progress ring, Live power, % + live power, Ring + %), popover layout preset, module visibility and ordering, and per-category macOS notifications.
+5. **Shortcuts**: Global hotkey recorder and the Apple Shortcuts (AppIntents) reference.
+6. **General, Diagnostics & Support**: Startup, language, temperature unit, hardware-percentage preference, charge-control backend, daemon status and reinstall, redacted diagnostics export, safe uninstall — and the **Open Source & Support Brim** page (GPL-2.0, version, GitHub Star, notarized download, sponsor link) with no paywall anywhere.
 
 ---
 

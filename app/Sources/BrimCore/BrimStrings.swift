@@ -83,10 +83,10 @@ public struct BrimL10n: Sendable {
         public var pluggedIn: String { pick("Plugged in", "已接通电源") }
         public var onBattery: String { pick("On battery", "使用电池") }
         public var powerSourceUnavailable: String { pick("Power source unavailable", "电源状态不可用") }
-        public var holding: String { pick("Holding", "保持电量") }
-        public var sailing: String { pick("Sailing", "顺其自然") }
-        public var discharging: String { pick("Discharging", "放电中") }
-        public var topUp: String { pick("Topping up", "正在充满") }
+        public var holding: String { pick("On AC Power", "电源直供中") }
+        public var sailing: String { pick("Sailing Mode", "巡航模式") }
+        public var discharging: String { pick("Discharging", "电池放电") }
+        public var topUp: String { pick("Top Up", "单次充满") }
         public var calibrating: String { pick("Calibrating", "校准中") }
         public var heatProtection: String { pick("Heat protection", "高温保护") }
         public var autoDischarging: String { pick("Auto discharging", "自动放电") }
@@ -169,6 +169,17 @@ public struct BrimL10n: Sendable {
         public var advanced: String { pick("Advanced", "高级") }
         public var about: String { pick("About", "关于") }
 
+        // The six unified settings tabs.
+        public var chargeControl: String { pick("Charge Control", "充电控制") }
+        public var batteryProtection: String { pick("Battery Protection", "电池保护") }
+        public var automation: String { pick("Automation & Calibration", "自动化与校准") }
+        public var appearanceAndPopover: String { pick("Appearance & Popover", "外观与弹窗") }
+        public var shortcuts: String { pick("Shortcuts", "快捷操作") }
+        public var support: String { pick("General, Diagnostics & Support", "通用、诊断与支持 Brim") }
+
+        public var legacyBackend: String { pick("Classic SMC", "经典 SMC 模式") }
+        public var specifications: String { pick("Battery Details", "电池与电源详情") }
+
         func pick(_ en: String, _ zh: String) -> String { isChinese ? zh : en }
     }
 
@@ -197,7 +208,7 @@ public struct BrimL10n: Sendable {
         }
 
         public var notificationsEnabled: String { pick("Enable notifications", "启用通知") }
-        public var notifyTopUpComplete: String { pick("Top-up complete", "充满完成") }
+        public var notifyTopUpComplete: String { pick("Top-up complete", "单次充满完成") }
         public var notifyHeatProtection: String { pick("Heat protection", "高温保护") }
         public var notifyCalibration: String { pick("Calibration updates", "校准进度") }
         public var notifySchedule: String { pick("Scheduled actions", "定时任务") }
@@ -206,10 +217,12 @@ public struct BrimL10n: Sendable {
         public func menuBarStyleLabel(_ style: MenuBarIconStyle) -> String {
             switch style {
             case .batteryAndPercent: pick("Battery + %", "电池 + 百分比")
-            case .batteryOnly: pick("Battery Icon", "电池图标")
-            case .percentOnly: pick("Percentage Only", "仅百分比")
-            case .ring: pick("Progress Ring", "环形进度")
+            case .batteryOnly: pick("Battery Icon", "仅电池图标")
+            case .percentOnly: pick("Percentage Only", "仅百分比数字")
+            case .ring: pick("Progress Ring", "环形进度环")
             case .livePower: pick("Live Power (W)", "实时功率 (W)")
+            case .percentAndPower: pick("% + Live Power", "电量% + 实时功率")
+            case .ringWithPercent: pick("Ring + %", "环形刻度 + 百分比")
             }
         }
 
@@ -243,11 +256,11 @@ public struct BrimL10n: Sendable {
         public var done: String { pick("Done", "完成") }
         public var close: String { pick("Close", "关闭") }
         public var reset: String { pick("Reset", "重置") }
-        public var topUpNow: String { pick("Top Up Now", "立即充满") }
-        public var stopTopUp: String { pick("Stop Top Up", "停止充满") }
-        public var startCalibration: String { pick("Start Calibration", "开始校准") }
+        public var topUpNow: String { pick("Top Up", "单次充满") }
+        public var stopTopUp: String { pick("Stop Top Up", "取消单次充满") }
+        public var startCalibration: String { pick("Start Calibration", "开始电池校准") }
         public var stopCalibration: String { pick("Stop Calibration", "停止校准") }
-        public var discharge: String { pick("Discharge", "放电") }
+        public var discharge: String { pick("Discharge", "电池放电") }
         public var stopDischarge: String { pick("Stop Discharge", "停止放电") }
         public var enableLowPowerMode: String { pick("Enable Low Power Mode", "开启低电量模式") }
         public var disableLowPowerMode: String { pick("Disable Low Power Mode", "关闭低电量模式") }
@@ -278,7 +291,7 @@ public struct BrimL10n: Sendable {
         }
         public var actionFailed: String { pick("That action did not complete.", "该操作未能完成。") }
         public var chargeLimitFailed: String { pick("Could not set the charge limit.", "无法设置充电上限。") }
-        public var topUpFailed: String { pick("Could not top up the battery.", "无法充满电池。") }
+        public var topUpFailed: String { pick("Could not top up the battery.", "无法执行单次充满。") }
         public var calibrationFailed: String { pick("Calibration could not start.", "无法开始校准。") }
         public var scheduleFailed: String { pick("Could not save the schedule.", "无法保存定时任务。") }
         public var unknown: String { pick("Something went wrong.", "出现未知问题。") }
@@ -318,22 +331,42 @@ public struct BrimL10n: Sendable {
         public var stepWelcomeTitle: String { pick("Welcome to Brim", "欢迎使用 Brim") }
         public var stepWelcomeBody: String {
             pick("Keep your MacBook's battery healthy with a charge limit that fits how you work.",
-                 "设置合适的充电上限，让 MacBook 电池更健康。")
+                 "给 MacBook 定一个合适的充电上限，常插电也能护住电池寿命。")
         }
-        public var stepPermissionTitle: String { pick("Connect the daemon", "连接守护进程") }
+        public var stepPermissionTitle: String { pick("Turn on battery care", "开启电池守护") }
         public var stepPermissionBody: String {
-            pick("Brim talks to a local daemon over a Unix socket. Approve access to get started.",
-                 "Brim 通过 Unix 套接字与本地守护进程通信，请授权后继续。")
+            pick("Brim needs your macOS password once so its background service can hold the charge limit while Brim is closed. Nothing leaves this Mac.",
+                 "为在后台持续保护您的电池，需要您通过系统密码授权启用本地充电控制服务，数据不会离开这台 Mac。")
         }
-        public var stepLimitTitle: String { pick("Choose a charge limit", "选择充电上限") }
+        public var technicalDetails: String { pick("View technical details", "查看技术说明") }
+        public var stepConflictTitle: String { pick("Avoid double charging rules", "避免双重充电规则") }
+        public var stepConflictBody: String {
+            pick("If macOS Optimized Battery Charging is on, it can pause below your Brim limit. Turn it off so Brim is the only rule in charge.",
+                 "macOS「优化电池充电」若开启，可能在 Brim 上限之前就暂停充电。建议关闭它，由 Brim 统一管理。")
+        }
+        public var openBatterySettings: String { pick("Open Battery Settings", "打开电池设置") }
+        public var conflictDetected: String {
+            pick("Optimized Battery Charging looks enabled.", "检测到「优化电池充电」可能已开启。")
+        }
+        public var conflictUnknown: String {
+            pick("Check Battery Settings to confirm the current state.", "请在电池设置中确认当前状态。")
+        }
+        public var stepLimitTitle: String { pick("Pick a starting limit", "按使用习惯选起点上限") }
         public var stepLimitBody: String {
-            pick("80% is a good default for daily use. You can change it any time.",
-                 "日常使用推荐 80%，随时可以调整。")
+            pick("You can change this any time from the menu bar or Settings.",
+                 "之后可在菜单栏面板或设置里随时调整。")
         }
+        public var presetDeskLabel: String { pick("Always plugged in", "长期插电桌面党") }
+        public var presetDeskDetail: String { pick("75% keeps the pack coolest", "75% 最护电池") }
+        public var presetDailyLabel: String { pick("Balanced office", "日常均衡办公") }
+        public var presetDailyDetail: String { pick("80% recommended", "80% 推荐起点") }
+        public var presetTravelLabel: String { pick("Frequent travel", "高频移动外勤") }
+        public var presetTravelDetail: String { pick("90% for longer runtime", "90% 续航更长") }
+        public var recommended: String { pick("Recommended", "推荐") }
         public var stepNotificationsTitle: String { pick("Stay informed", "保持通知") }
         public var stepNotificationsBody: String {
             pick("Get a nudge when a top-up finishes or the battery runs hot.",
-                 "充满完成或电池过热时会收到提醒。")
+                 "单次充满完成或电池过热时会收到提醒。")
         }
         public var stepMenuBarTitle: String { pick("Pick your menu bar style", "选择菜单栏样式") }
         public var stepMenuBarBody: String {

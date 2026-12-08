@@ -161,7 +161,7 @@ struct StartTopUpIntent: AppIntent {
                                                             fallback: strings.errors.topUpFailed))
         }
         return .result(dialog: BrimIntentSupport.dialog(
-            strings.t("Topping up to 100%.", "正在充满至 100%。"), systemImage: "arrow.up.circle.fill"
+            strings.t("Topping up to 100%.", "正在单次充满至 100%。"), systemImage: "arrow.up.circle.fill"
         ))
     }
 }
@@ -184,7 +184,7 @@ struct CancelTopUpIntent: AppIntent {
                                                             fallback: strings.errors.topUpFailed))
         }
         return .result(dialog: BrimIntentSupport.dialog(
-            strings.t("One-time charge canceled.", "已取消一次性充满。"),
+            strings.t("One-time charge canceled.", "已取消单次充满。"),
             systemImage: "xmark.circle"
         ))
     }
@@ -252,7 +252,7 @@ struct SetSailingDeltaIntent: AppIntent {
                                                             fallback: strings.errors.chargeLimitFailed))
         }
         return .result(dialog: BrimIntentSupport.dialog(
-            strings.t("Sailing range set to \(delta)%.", "已将顺其自然区间设为 \(delta)%。"),
+            strings.t("Sailing range set to \(delta)%.", "已将巡航区间设为 \(delta)%。"),
             systemImage: "wind"
         ))
     }

@@ -44,10 +44,12 @@ killall Brim 2>/dev/null; open bin/Brim.app
 
 ### Regenerating the App Icon
 
-Brim's multi-layer Liquid Glass app icon is generated programmatically by [`hack/gen_icon.swift`](../hack/gen_icon.swift), which outputs both `hack/boilerplates/Brim.app/Contents/Resources/AppIcon.icns` and `docs/assets/icon.png`:
+Brim's precision-dial app icon is generated programmatically by [`hack/gen_icon.swift`](../hack/gen_icon.swift), which writes the bundle icon plus the three documented variants (Default, Dark, Tinted):
 
 ```bash
-swift hack/gen_icon.swift
+swift hack/gen_icon.swift hack/boilerplates/Brim.app/Contents/Resources/AppIcon.icns docs/assets/icon.png 1024
+swift hack/gen_icon.swift --variant dark   /tmp/Brim-dark.icns   docs/assets/icon-dark.png 1024
+swift hack/gen_icon.swift --variant tinted /tmp/Brim-tinted.icns docs/assets/icon-tinted.png 1024
 ```
 
 ---

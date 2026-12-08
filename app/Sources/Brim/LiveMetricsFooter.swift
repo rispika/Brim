@@ -6,6 +6,8 @@ struct LiveMetricsFooter: View {
     let actions: PopoverActions
     let preferences: AppPreferences
     @State private var isExpanded = false
+    @State private var showsTechnicalDetail = false
+    @Environment(\.colorScheme) private var colorScheme
 
     private var strings: BrimL10n { preferences.strings }
     private var telemetry: TelemetrySnapshot? { actions.store.snapshot }
@@ -17,106 +19,111 @@ struct LiveMetricsFooter: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 8) {
-                PopoverDisclosureButton(
-                    title: strings.t("Battery & Power Diagnostics", "电池与电源检测"),
-                    symbol: "waveform.path.ecg",
-                    isExpanded: isExpanded,
-                    strings: strings
-                ) {
-                    if !isExpanded, let summary = collapsedSummary {
-                        Text(summary)
-                            .font(.system(size: 11, weight: .medium))
-                            .foregroundStyle(.secondary)
-                            .monospacedDigit()
-                    }
-                } action: {
-                    isExpanded.toggle()
+            PopoverDisclosureButton(
+                title: strings.sections.specifications,
+                symbol: "waveform.path.ecg",
+                isExpanded: isExpanded,
+                strings: strings
+            ) {
+                if !isExpanded, let summary = collapsedSummary {
+                    Text(summary)
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(.secondary)
+                        .monospacedDigit()
+                        .lineLimit(1)
                 }
-
-                if !preferences.showPowerModeInPopover, let lowPower, lowPower.supported {
-                    Button {
-                        actions.clearFeedback()
-                        Task { await actions.store.setLowPowerMode(enabled: !lowPower.active) }
-                    } label: {
-                        Label(strings.t("Low Power", "低电量"), systemImage: lowPower.active ? "leaf.fill" : "leaf")
-                            .font(.system(size: 10.5, weight: .medium))
-                    }
-                    .controlSize(.mini)
-                    .brimAdaptiveGlassButton(active: lowPower.active, tint: .orange)
-                    .focusEffectDisabled()
-                    .disabled(actions.isBusy)
-                    .accessibilityLabel(strings.dashboard.lowPowerMode)
-                    .accessibilityValue(lowPower.active ? strings.t("On", "开启") : strings.t("Off", "关闭"))
-                    .help(lowPower.active ? strings.actions.disableLowPowerMode : strings.actions.enableLowPowerMode)
-                }
+            } action: {
+                isExpanded.toggle()
             }
 
             if isExpanded {
                 BrimHairline()
                 VStack(spacing: 5.5) {
-                    metricRow(strings.t("Battery Health", "电池健康"), healthSummary)
+                    metricRow(strings.dashboard.health, healthSummary)
                         .help(nominalHealthTooltip)
-                    metricRow(strings.t("Cycle Life", "循环寿命"), cycleSummary)
                     if let capacityText {
-                        metricRow(strings.t("Capacity", "电池容量"), capacityText)
+                        metricRow(strings.t("Capacity", "满充 / 设计容量"), capacityText)
                     }
-                    if let energyText {
-                        metricRow(strings.t("Stored Energy", "电池能量"), energyText)
-                    }
-                    metricRow(strings.t("Voltage & Current", "电压与电流"), electricalReading)
+                    metricRow(strings.t("Cycle Life", "循环次数"), cycleSummary)
                     if let cellText {
                         let imbalanced = (battery?.cellImbalanceMV ?? 0) >= 30
                         metricRow(
-                            strings.t("Cell Balance", "电芯平衡"),
+                            strings.t("Cell Balance", "电芯压差"),
                             cellText,
-                            valueColor: imbalanced ? .orange : .primary
+                            valueColor: imbalanced ? BrimPalette.discharge(for: colorScheme) : .primary
                         )
                     }
                     if let ra = battery?.internalResistanceMOhm, ra > 0 {
                         metricRow(
-                            strings.t("Internal Resistance", "电芯内阻"),
+                            strings.t("Internal Resistance", "内阻"),
                             "\(ra) mΩ",
-                            valueColor: ra >= 120 ? .orange : .primary
+                            valueColor: ra >= 120 ? BrimPalette.discharge(for: colorScheme) : .primary
                         )
                     }
                     if let thermalText {
                         metricRow(
-                            strings.t("Temp & Thermal", "温度与热状态"),
+                            strings.t("Temperature", "温度"),
                             thermalText,
                             valueColor: thermalState == .nominal ? .primary : thermalState.brimColor
                         )
                     }
-                    if let pdText {
-                        metricRow(strings.t("USB-C PD Profile", "PD 供电协议"), pdText)
+
+                    DisclosureGroup(isExpanded: $showsTechnicalDetail) {
+                        VStack(spacing: 5.5) {
+                            metricRow(strings.t("Voltage & Current", "电压与电流"), electricalReading)
+                            if let energyText {
+                                metricRow(strings.t("Stored Energy", "电池能量"), energyText)
+                            }
+                            if let pdText {
+                                metricRow(strings.t("USB-C PD Profile", "USB-C PD 档位"), pdText)
+                            }
+                            if let efficiencyText {
+                                metricRow(strings.t("Power Efficiency", "供电转换效率"), efficiencyText)
+                            }
+                            if let dailySocText {
+                                metricRow(strings.t("Today's Range", "今日电量区间"), dailySocText)
+                            }
+                            if let hardwareIdentity {
+                                metricRow(strings.t("Gauge & Maker", "电量计 / 电芯"), hardwareIdentity)
+                            }
+                            if let fault = hardwareCheck {
+                                metricRow(strings.t("Hardware Check", "硬件自检"), fault.text, valueColor: fault.color)
+                            }
+                            if let chargeControlMode {
+                                metricRow(strings.t("Charge Backend", "充电后端"), chargeControlMode)
+                            }
+                        }
+                        .padding(.top, 4)
+                    } label: {
+                        Text(strings.t("More hardware readings", "更多硬件读数"))
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundStyle(.secondary)
                     }
-                    if let efficiencyText {
-                        metricRow(strings.t("Power Efficiency", "供电转换效率"), efficiencyText)
-                    }
-                    if let dailySocText {
-                        metricRow(strings.t("Today's Range", "今日电量区间"), dailySocText)
-                    }
-                    if let hardwareIdentity {
-                        metricRow(strings.t("Gauge & Maker", "电量计 / 电芯"), hardwareIdentity)
-                    }
-                    if let fault = hardwareCheck {
-                        metricRow(strings.t("Hardware Check", "硬件自检"), fault.text, valueColor: fault.color)
-                    }
+                    .disclosureGroupStyle(.automatic)
                 }
             }
         }
         .brimGlassCard(horizontalPadding: 12, verticalPadding: 8)
     }
 
+    /// Six core readings, in the order a person checks them: health, temperature, cycles.
     private var collapsedSummary: String? {
         var parts: [String] = []
         if let maxHealth = calc?.healthByMaxCapacity, maxHealth > 0 {
-            parts.append("\(maxHealth)%")
+            parts.append(strings.t("Health \(maxHealth)%", "健康度 \(maxHealth)%"))
         }
-        if let delta = battery?.cellImbalanceMV, (battery?.cellCount ?? 0) >= 2 {
-            parts.append("Δ\(delta)mV")
+        if let temp = telemetry?.state?.batteryTemperatureC ?? battery?.temperatureC, temp > 0 {
+            parts.append(preferences.temperatureUnit.format(temp))
+        }
+        if let cycles = battery?.cycleCount {
+            parts.append(strings.t("\(cycles) cycles", "\(cycles) 次循环"))
         }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+
+    private var chargeControlMode: String? {
+        guard let mode = telemetry?.state?.chargeControlMode else { return nil }
+        return mode.daemonLabel(strings: strings)
     }
 
     private var healthSummary: String {

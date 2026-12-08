@@ -120,7 +120,8 @@ final class MenuBarController: NSObject, NSWindowDelegate {
     private func observeStatus() {
         let (state, strings, energyAvailable) = withObservationTracking {
             let state = preferences.hideMenuBarIcon ? nil : renderState
-            let energyAvailable = store.connection == .connected && !preferences.compactPopoverMode
+            let energyAvailable = store.connection == .connected
+                && preferences.popoverLayoutPreset.showsExtendedWidgets
                 && preferences.showEnergySectionInPopover
             return (state, preferences.strings, energyAvailable)
         } onChange: { [weak self] in

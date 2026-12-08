@@ -3,15 +3,17 @@
 <p align="center">Charge control and battery monitoring for Apple Silicon MacBooks.</p>
 <p align="center">English · <a href="README.zh-CN.md">简体中文</a> · <a href="https://github.com/rispika/Brim/releases">Download</a> · <a href="docs/usage.md">User guide</a></p>
 
-Set a charge limit from the macOS menu bar, top up before you unplug, and see how power moves between the adapter, battery, and Mac. Brim includes a native menu bar app, a battery dashboard, and a CLI for scripting.
+Set a charge limit from the macOS menu bar, top up before you unplug, and see how power moves between the adapter, battery, and Mac. Brim includes a native menu bar app, a battery dashboard, report cards you can share, and a CLI for scripting.
+
+**100% free and open source (GPL-2.0).** No subscription, no Pro tier, no telemetry: every feature is unlocked — Sailing Mode, heat protection, auto discharge, four-phase calibration, cell-voltage and USB-C PD diagnostics, 30-day history, and Apple Shortcuts.
 
 **Requires an Apple Silicon MacBook with macOS 14 or later.** The app supports English and Simplified Chinese and uses native Liquid Glass on macOS 26 and later.
 
 Brim follows your preferred macOS language by default. Choose **System**, **English**, or **简体中文** in **Settings → General → Language**.
 
-![Brim dashboard in Simplified Chinese showing battery health, charge level, system power, and live charts](docs/assets/dashboard.jpg)
+![Brim menu bar popover, dashboard health banner, cell balance lab, USB-C PD ladder, and a battery report card](docs/assets/hero.png)
 
-*The dashboard shows live battery and power readings and keeps up to 30 days of history.*
+*Menu bar popover, battery analytics dashboard, and a one-click report card. [简体中文截图](docs/assets/hero-zh-CN.png)*
 
 ## Install
 
@@ -26,10 +28,12 @@ For CLI-only setup, migration from `batt`, and clean uninstall, see the [install
 
 ## What you can do
 
-- **Control charging.** Set a 10–100% charge limit or use Sailing Mode to keep the battery within a range such as 75–80%. Top up to 100% or a custom target once, then return to your usual limit.
+- **Control charging.** Set a 10–100% charge limit on a precision dual-scale slider, or use Sailing Mode to keep the battery inside a visible lane such as 75–80%. Top up to 100% or a custom target once, then return to your usual limit.
 - **Manage heat and discharge.** Pause charging above a temperature threshold while keeping wall power connected. Discharge on demand or automatically while plugged in, with a configurable minimum battery level.
-- **See where power goes.** Check adapter, battery, and system wattage from the menu bar. Open the dashboard for charge, power, temperature, and battery health trends, plus cell voltages and USB-C Power Delivery profiles.
+- **See where power goes.** Check adapter, battery, and system wattage from the menu bar in one of seven icon styles. Open the dashboard for charge, power, temperature, and battery health trends, cell voltage balance, USB-C Power Delivery profiles, and a one-click report card for used-Mac listings.
 - **Automate routines.** Schedule charging, discharge, and battery calibration. Use Apple Shortcuts for everyday actions or the CLI for scripts. Brim also supports macOS power modes and MagSafe indicator control on compatible hardware.
+
+The menu bar popover has three free layout presets — Minimalist, Standard, and Power User — and the Settings window is organized into six tabs, ending with an **Open Source & Support Brim** page.
 
 The charge-control backend depends on your Mac and macOS version. See the [compatibility matrix](docs/compatibility.md) for supported modes and hardware details.
 

@@ -25,7 +25,15 @@ struct AppearanceSettingsView: View {
                 .disabled(preferences.hideMenuBarIcon)
 
             Section(strings.t("Popover", "弹出面板")) {
-                Toggle(strings.t("Compact Popover Mode", "紧凑弹出面板模式"), isOn: $preferences.compactPopoverMode)
+                Picker(strings.t("Layout Preset", "面板布局"),
+                       selection: $preferences.popoverLayoutPreset) {
+                    ForEach(PopoverLayoutPreset.allCases) { preset in
+                        Text(preset.label(strings)).tag(preset)
+                    }
+                }
+                .pickerStyle(.segmented)
+
+                SettingsNote(text: layoutNote)
             }
             widgetSection
 
@@ -65,7 +73,7 @@ struct AppearanceSettingsView: View {
         case .powerFlow: (strings.t("Power Flow", "功率流向"), $preferences.showPowerFlowInPopover)
         case .powerMode: (strings.t("Power Mode", "电源模式"), $preferences.showPowerModeInPopover)
         case .energyConsumers: (strings.t("Significant Energy", "高耗能应用"), $preferences.showEnergySectionInPopover)
-        case .specifications: (strings.t("Battery Specifications", "电池规格"), $preferences.showMetricsFooterInPopover)
+        case .specifications: (strings.sections.specifications, $preferences.showMetricsFooterInPopover)
         }
     }
 
@@ -76,6 +84,20 @@ struct AppearanceSettingsView: View {
         preferences.popoverWidgetOrder = widgets
     }
 
+    private var layoutNote: String {
+        switch preferences.popoverLayoutPreset {
+        case .minimalist:
+            strings.t("Charge limit and status only. The shortest panel.",
+                      "只保留充电上限与状态，面板最矮。")
+        case .standard:
+            strings.t("Charge limit, power flow, and a one-line summary. Recommended.",
+                      "充电上限、功率流向和单行摘要，推荐日常使用。")
+        case .powerUser:
+            strings.t("Everything: power mode, top energy users, and full hardware readings.",
+                      "全展开：电源模式、高耗能应用与完整硬件读数。")
+        }
+    }
+
     private var iconSection: some View {
         Section(strings.t("Menu Bar Icon Style", "菜单栏图标样式")) {
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 125), spacing: 8)], spacing: 8) {
@@ -84,6 +106,11 @@ struct AppearanceSettingsView: View {
                 }
             }
             .padding(.vertical, 4)
+
+            SettingsNote(text: strings.t(
+                "Every style reacts to charging, on-AC holding, Sailing, discharge, heat protection, a 0 W charger, and a disconnected daemon.",
+                "每种样式都会随充电、电源直供、巡航、放电、高温保护、0W 断供与守护未连接而变化。"
+            ))
         }
     }
 

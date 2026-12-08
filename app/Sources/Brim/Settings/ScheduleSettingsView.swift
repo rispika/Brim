@@ -209,7 +209,7 @@ extension ScheduleActionType {
         case .setLimit:
             if let limit { return strings.t("Set Limit \(limit)%", "设定上限 \(limit)%") }
             return strings.t("Set Limit", "设定上限")
-        case .topUp: return strings.t("Top Up", "充满")
+        case .topUp: return strings.actions.topUpNow
         case .discharge: return strings.actions.discharge
         case .restoreLimit: return strings.t("Restore Limit", "恢复上限")
         case .calibrate: return strings.t("Calibrate", "校准")

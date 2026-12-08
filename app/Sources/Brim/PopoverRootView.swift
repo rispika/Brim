@@ -29,12 +29,20 @@ struct PopoverRootView: View {
                 ScrollView(.vertical, showsIndicators: false) {
                     VStack(alignment: .leading, spacing: 7) {
                         if store.connection == .connected {
-                            connectedContent {
+                            connectedContent(focusCalibration: {
                                 isCalibrationExpanded = true
                                 withAnimation(reduceMotion ? nil : .easeOut(duration: 0.18)) {
                                     scroll.scrollTo("calibration")
                                 }
-                            }
+                            }, revealEnergy: {
+                                panelState.isEnergyExpanded = true
+                                if preferences.popoverLayoutPreset != .powerUser {
+                                    preferences.popoverLayoutPreset = .powerUser
+                                }
+                                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.18)) {
+                                    scroll.scrollTo("energy-consumers", anchor: .top)
+                                }
+                            })
                         } else {
                             diagnostics
                             actionFeedback
@@ -55,7 +63,7 @@ struct PopoverRootView: View {
                 .scrollBounceBehavior(.basedOnSize)
                 .defaultScrollAnchor(.top)
                 .brimTopScrollEdgeSoft()
-                .onChange(of: preferences.compactPopoverMode) {
+                .onChange(of: preferences.popoverLayoutPreset) {
                     if panelState.needsScroll {
                         scroll.scrollTo("popover-top", anchor: .top)
                     }
@@ -91,16 +99,31 @@ struct PopoverRootView: View {
 
             BrimGlassGroup(spacing: 4) {
                 HStack(spacing: 4) {
-                    BrimChromeIconButton(
-                        symbol: preferences.compactPopoverMode ? "rectangle.expand.vertical" : "rectangle.compress.vertical",
-                        help: preferences.compactPopoverMode
-                            ? strings.t("Show Popover Widgets", "显示弹出面板组件")
-                            : strings.t("Use Compact Popover", "使用紧凑弹出面板"),
-                        active: preferences.compactPopoverMode
-                    ) {
-                        preferences.compactPopoverMode.toggle()
+                    Menu {
+                        Picker(strings.t("Popover Layout", "面板布局"),
+                               selection: Binding(
+                                   get: { preferences.popoverLayoutPreset },
+                                   set: { preferences.popoverLayoutPreset = $0 }
+                               )) {
+                            ForEach(PopoverLayoutPreset.allCases) { preset in
+                                Label(preset.label(strings), systemImage: preset.symbol)
+                                    .tag(preset)
+                            }
+                        }
+                        .pickerStyle(.inline)
+                    } label: {
+                        Image(systemName: preferences.popoverLayoutPreset.symbol)
+                            .font(.system(size: 11.5, weight: .medium))
+                            .foregroundStyle(.secondary)
                     }
-                    .brimGlassID("compact", in: headerGlassNS)
+                    .menuStyle(.borderlessButton)
+                    .menuIndicator(.hidden)
+                    .fixedSize()
+                    .frame(width: 26, height: 26)
+                    .help(strings.t("Change Popover Layout", "切换面板布局"))
+                    .accessibilityLabel(strings.t("Popover Layout", "面板布局"))
+                    .accessibilityValue(preferences.popoverLayoutPreset.label(strings))
+
                     BrimChromeIconButton(
                         symbol: "chart.xyaxis.line",
                         help: strings.t("Open Dashboard", "打开仪表盘"),
@@ -141,8 +164,12 @@ struct PopoverRootView: View {
     }
 
     @ViewBuilder
-    private func connectedContent(focusCalibration: @escaping () -> Void) -> some View {
+    private func connectedContent(
+        focusCalibration: @escaping () -> Void,
+        revealEnergy: @escaping () -> Void
+    ) -> some View {
         let snapshot = store.snapshot
+        let preset = preferences.popoverLayoutPreset
         if let state = snapshot?.state {
             ChargeHeroCard(
                 actions: actions,
@@ -152,10 +179,14 @@ struct PopoverRootView: View {
                 preferences: preferences,
                 isPopoverOpen: panelState.isOpen
             )
-            QuickActionsBar(actions: actions, state: state, strings: strings, focusCalibration: focusCalibration)
-            if !preferences.compactPopoverMode {
-                ProtectionQuickStrip(actions: actions, state: state, strings: strings)
-            }
+            QuickActionsBar(
+                actions: actions,
+                state: state,
+                strings: strings,
+                focusCalibration: focusCalibration,
+                onShowEnergyUsers: revealEnergy
+            )
+            ProtectionStatusStrip(actions: actions, state: state, strings: strings, onOpenSettings: onOpenSettings)
         } else {
             Label(strings.status.batteryStatusUnavailable, systemImage: "battery.0percent")
                 .font(.caption)
@@ -177,8 +208,7 @@ struct PopoverRootView: View {
             .id("calibration")
         }
 
-        let widgets: [PopoverWidgetID] = preferences.compactPopoverMode ? [.powerFlow] : preferences.orderedPopoverWidgets
-        ForEach(widgets) { widget in
+        ForEach(widgets(for: preset)) { widget in
             switch widget {
             case .powerFlow:
                 if preferences.showPowerFlowInPopover {
@@ -191,12 +221,25 @@ struct PopoverRootView: View {
             case .energyConsumers:
                 if preferences.showEnergySectionInPopover {
                     EnergyConsumersSection(panelState: panelState, strings: strings)
+                        .id("energy-consumers")
                 }
             case .specifications:
                 if preferences.showMetricsFooterInPopover {
                     LiveMetricsFooter(actions: actions, preferences: preferences)
                 }
             }
+        }
+    }
+
+    /// Which modules a preset shows, in the user's saved order.
+    private func widgets(for preset: PopoverLayoutPreset) -> [PopoverWidgetID] {
+        switch preset {
+        case .minimalist:
+            []
+        case .standard:
+            [.powerFlow, .specifications]
+        case .powerUser:
+            preferences.orderedPopoverWidgets
         }
     }
 

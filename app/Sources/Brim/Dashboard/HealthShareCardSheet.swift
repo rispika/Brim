@@ -3,6 +3,100 @@ import BrimCore
 import SwiftUI
 import UniformTypeIdentifiers
 
+enum MacModelDisplayName {
+    static let current = resolve(model: systemString("hw.model"), chip: systemString("machdep.cpu.brand_string"))
+
+    static func resolve(model: String?, chip: String?) -> String {
+        let chip = chip?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let chipName = chip.flatMap { $0.isEmpty ? nil : $0 }
+        guard let model, !model.isEmpty else { return chipName ?? "Mac" }
+
+        let configuration: (name: String, chip: String)
+        switch model {
+        case "MacBookAir10,1": configuration = ("MacBook Air 13\"", "M1")
+        case "MacBookPro17,1": configuration = ("MacBook Pro 13\"", "M1")
+        case "MacBookPro18,1", "MacBookPro18,2": configuration = ("MacBook Pro 16\"", "M1 Pro/Max")
+        case "MacBookPro18,3", "MacBookPro18,4": configuration = ("MacBook Pro 14\"", "M1 Pro/Max")
+        case "Mac14,2": configuration = ("MacBook Air 13\"", "M2")
+        case "Mac14,15": configuration = ("MacBook Air 15\"", "M2")
+        case "Mac14,7": configuration = ("MacBook Pro 13\"", "M2")
+        case "Mac14,5", "Mac14,9": configuration = ("MacBook Pro 14\"", "M2 Pro/Max")
+        case "Mac14,6", "Mac14,10": configuration = ("MacBook Pro 16\"", "M2 Pro/Max")
+        case "Mac15,3": configuration = ("MacBook Pro 14\"", "M3")
+        case "Mac15,6", "Mac15,8", "Mac15,10": configuration = ("MacBook Pro 14\"", "M3 Pro/Max")
+        case "Mac15,7", "Mac15,9", "Mac15,11": configuration = ("MacBook Pro 16\"", "M3 Pro/Max")
+        case "Mac15,12": configuration = ("MacBook Air 13\"", "M3")
+        case "Mac15,13": configuration = ("MacBook Air 15\"", "M3")
+        case "Mac16,1": configuration = ("MacBook Pro 14\"", "M4")
+        case "Mac16,6", "Mac16,8": configuration = ("MacBook Pro 14\"", "M4 Pro/Max")
+        case "Mac16,5", "Mac16,7": configuration = ("MacBook Pro 16\"", "M4 Pro/Max")
+        case "Mac16,12": configuration = ("MacBook Air 13\"", "M4")
+        case "Mac16,13": configuration = ("MacBook Air 15\"", "M4")
+        default:
+            return [chipName, model].compactMap { $0 }.joined(separator: " · ")
+        }
+        return "\(configuration.name) (\(chipName ?? configuration.chip)) · \(model)"
+    }
+
+    private static func systemString(_ key: String) -> String? {
+        var size = 0
+        guard sysctlbyname(key, nil, &size, nil, 0) == 0, size > 0 else { return nil }
+        var buffer = [UInt8](repeating: 0, count: size)
+        guard sysctlbyname(key, &buffer, &size, nil, 0) == 0 else { return nil }
+        return String(decoding: buffer.prefix { $0 != 0 }, as: UTF8.self)
+    }
+}
+
+enum HealthShareCardGrade {
+    case excellent, good, fair, replaceSoon, unavailable
+
+    init(health: Int?) {
+        guard let health else {
+            self = .unavailable
+            return
+        }
+        switch health {
+        case 90...: self = .excellent
+        case 80..<90: self = .good
+        case 65..<80: self = .fair
+        default: self = .replaceSoon
+        }
+    }
+
+    func label(_ strings: BrimL10n) -> String {
+        switch self {
+        case .excellent: strings.t("Excellent", "极佳")
+        case .good: strings.t("Good", "良好")
+        case .fair: strings.t("Fair", "一般")
+        case .replaceSoon: strings.t("Replace soon", "建议更换")
+        case .unavailable: strings.t("No reading yet", "暂无读数")
+        }
+    }
+
+    func color(for scheme: ColorScheme) -> Color {
+        switch self {
+        case .excellent: BrimPalette.charging(for: scheme)
+        case .good: BrimPalette.sailing(for: scheme)
+        case .fair: BrimPalette.discharge(for: scheme)
+        case .replaceSoon: BrimPalette.fault(for: scheme)
+        case .unavailable: BrimPalette.neutral()
+        }
+    }
+}
+
+@MainActor
+enum HealthShareCardClipboard {
+    static func write(png: Data, bitmap: NSBitmapImageRep, to pasteboard: NSPasteboard) -> Bool {
+        let item = NSPasteboardItem()
+        guard item.setData(png, forType: .png) else { return false }
+        if let tiff = bitmap.tiffRepresentation {
+            item.setData(tiff, forType: .tiff)
+        }
+        pasteboard.clearContents()
+        return pasteboard.writeObjects([item])
+    }
+}
+
 /// The shareable battery report card: what people actually post in a used-Mac listing, a
 /// subreddit thread, or a group chat. A 560 pt sheet previews the exact image that gets copied or
 /// saved, with a light/dark certificate style and a privacy switch for the battery serial.
@@ -29,23 +123,6 @@ struct HealthShareCardSheet: View {
             case .dark: strings.t("Dark glass", "深色质感版")
             }
         }
-    }
-
-    private static let cardSize = CGSize(width: 520, height: 498)
-
-    private var battery: PowerTelemetry.Battery? { snapshot?.power?.battery }
-    private var calculations: PowerTelemetry.Calculations? { snapshot?.power?.calculations }
-    private var adapter: PowerTelemetry.Adapter? { snapshot?.power?.adapter }
-    private var health: Int? { calculations.flatMap { $0.healthByMaxCapacity > 0 ? $0.healthByMaxCapacity : nil } }
-
-    private var machineName: String {
-        var size = 0
-        sysctlbyname("hw.model", nil, &size, nil, 0)
-        var buffer = [CChar](repeating: 0, count: max(1, size))
-        sysctlbyname("hw.model", &buffer, &size, nil, 0)
-        let model = String(cString: buffer)
-        let chip = ProcessInfo.processInfo.processorCount > 0 ? "Apple Silicon" : "Intel"
-        return model.isEmpty ? chip : model
     }
 
     var body: some View {
@@ -82,7 +159,6 @@ struct HealthShareCardSheet: View {
 
             ScrollView {
                 cardPreview
-                    .frame(width: Self.cardSize.width, height: Self.cardSize.height)
                     .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
                     .overlay {
                         RoundedRectangle(cornerRadius: 18, style: .continuous)
@@ -118,14 +194,14 @@ struct HealthShareCardSheet: View {
 
     // MARK: Card
 
-    private var cardPreview: some View {
+    private var cardPreview: HealthShareCardView {
         HealthShareCardView(
             snapshot: snapshot,
             strings: strings,
             temperatureUnit: temperatureUnit,
             style: style,
             hidesSerial: hidesSerial,
-            machineName: machineName
+            machineName: MacModelDisplayName.current
         )
     }
 
@@ -139,18 +215,17 @@ struct HealthShareCardSheet: View {
             return
         }
         let rep = NSBitmapImageRep(cgImage: image)
-        rep.size = Self.cardSize
+        rep.size = HealthShareCardView.cardSize
         guard let data = rep.representation(using: .png, properties: [:]) else {
             notice = strings.t("Could not encode the card.", "无法编码分享卡。")
             return
         }
 
         if copy {
-            let pasteboard = NSPasteboard.general
-            pasteboard.clearContents()
-            pasteboard.setData(data, forType: .png)
-            pasteboard.setString(data.base64EncodedString(), forType: .string)
-            notice = strings.t("Card copied to the clipboard.", "分享卡已复制到剪贴板。")
+            let copied = HealthShareCardClipboard.write(png: data, bitmap: rep, to: .general)
+            notice = copied
+                ? strings.t("Card copied to the clipboard.", "分享卡已复制到剪贴板。")
+                : strings.t("Could not copy the card.", "无法复制分享卡。")
             return
         }
 
@@ -176,6 +251,8 @@ struct HealthShareCardSheet: View {
 /// The rendered card itself. Kept free of environment-dependent modifiers so
 /// `ImageRenderer` produces exactly what the sheet shows.
 struct HealthShareCardView: View {
+    static let cardSize = CGSize(width: 520, height: 464)
+
     let snapshot: TelemetrySnapshot?
     let strings: BrimL10n
     let temperatureUnit: TemperatureUnit
@@ -189,23 +266,24 @@ struct HealthShareCardView: View {
     private var health: Int? { calculations.flatMap { $0.healthByMaxCapacity > 0 ? $0.healthByMaxCapacity : nil } }
 
     private var ink: Color { style == .dark ? Color.white : Color(red: 0.09, green: 0.11, blue: 0.14) }
-    private var muted: Color { style == .dark ? Color.white.opacity(0.55) : Color.black.opacity(0.48) }
-    private var accent: Color { Color(red: 0.12, green: 0.66, blue: 0.29) }
+    private var muted: Color { style == .dark ? Color.white.opacity(0.65) : Color.black.opacity(0.60) }
+    private var grade: HealthShareCardGrade { HealthShareCardGrade(health: health) }
+    private var accent: Color { grade.color(for: style.scheme) }
+    private var brandAccent: Color { BrimPalette.charging(for: style.scheme) }
 
     var body: some View {
-        ZStack {
-            background
-            VStack(alignment: .leading, spacing: 16) {
-                header
-                healthRow
-                metrics
-                Spacer(minLength: 6)
+        VStack(alignment: .leading, spacing: 12) {
+            header
+            healthRow
+            metrics
+            VStack(alignment: .leading, spacing: 8) {
                 Divider().overlay(muted.opacity(0.3))
                 footer
             }
-            .padding(26)
         }
-        .frame(width: 520, height: 498)
+        .padding(26)
+        .frame(width: Self.cardSize.width, height: Self.cardSize.height)
+        .background { background }
         .environment(\.colorScheme, style.scheme)
     }
 
@@ -225,44 +303,54 @@ struct HealthShareCardView: View {
     private var header: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 8) {
-                BrimGlyphMark(size: 17, accent: accent)
-                Text("Brim")
+                BrimGlyphMark(size: 17, accent: brandAccent)
+                Text(strings.t("Battery Report Card", "电池体检分享卡"))
                     .font(.system(size: 14, weight: .semibold))
                     .foregroundStyle(ink)
                 Spacer()
-                Text(Date.now.formatted(.dateTime.year().month(.abbreviated).day()))
+                Text(Date.now.formatted(.dateTime.year().month(.abbreviated).day().locale(strings.locale)))
                     .font(.system(size: 10.5, weight: .medium))
                     .foregroundStyle(muted)
             }
             Text(machineName)
                 .font(.system(size: 11, weight: .medium))
                 .foregroundStyle(muted)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
         }
     }
 
     private var healthRow: some View {
         HStack(alignment: .center, spacing: 18) {
             ZStack {
-                Circle().stroke(muted.opacity(0.22), lineWidth: 12)
+                Circle().strokeBorder(muted.opacity(0.22), lineWidth: 12)
                 Circle()
-                    .trim(from: 0, to: Double(health ?? 0) / 100)
+                    .trim(from: 0, to: Double(min(health ?? 0, 100)) / 100)
                     .stroke(accent, style: StrokeStyle(lineWidth: 12, lineCap: .round))
                     .rotationEffect(.degrees(-90))
-                VStack(spacing: 0) {
-                    Text(health.map { "\($0)" } ?? "—")
+                    .padding(6)
+                HStack(alignment: .firstTextBaseline, spacing: 1) {
+                    Text(health.map(String.init) ?? "—")
                         .font(.system(size: 30, weight: .semibold, design: .rounded))
                         .foregroundStyle(ink)
-                    Text("%")
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(muted)
+                    if health != nil {
+                        Text("%")
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(muted)
+                    }
                 }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(health.map { "\($0)%" } ?? grade.label(strings))
             }
             .frame(width: 118, height: 118)
 
             VStack(alignment: .leading, spacing: 5) {
-                Text(strings.t("Battery health", "电池健康度"))
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(muted)
+                HStack(spacing: 8) {
+                    Text(strings.t("Battery health", "电池健康度"))
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(muted)
+                    gradeBadge
+                }
                 Text(strings.t("Maximum capacity vs. design", "最大容量对比设计容量"))
                     .font(.system(size: 15, weight: .semibold))
                     .foregroundStyle(ink)
@@ -277,6 +365,21 @@ struct HealthShareCardView: View {
         }
     }
 
+    private var gradeBadge: some View {
+        HStack(spacing: 4) {
+            Circle()
+                .fill(accent)
+                .frame(width: 5, height: 5)
+                .accessibilityHidden(true)
+            Text(grade.label(strings))
+                .font(.system(size: 10.5, weight: .semibold))
+                .foregroundStyle(ink)
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 4)
+        .background(accent.opacity(0.12), in: Capsule())
+    }
+
     private var metrics: some View {
         let rows: [(String, String)] = [
             (strings.t("Cycles", "循环次数"), cycles),
@@ -288,7 +391,9 @@ struct HealthShareCardView: View {
             (strings.t("Serial", "电池序列号"), serial),
             (strings.t("Operating time", "累计通电时长"), operatingTime),
             (strings.t("Temperature range", "历史温度极值"), temperatureRange),
+            (strings.t("macOS Health / Wear", "系统标称 / 损耗"), nominalHealthAndWear),
         ]
+        let panel = RoundedRectangle(cornerRadius: 12)
         return LazyVGrid(
             columns: [
                 GridItem(.flexible(), spacing: 22, alignment: .leading),
@@ -312,15 +417,33 @@ struct HealthShareCardView: View {
                 }
             }
         }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
+        .background(ink.opacity(style == .dark ? 0.045 : 0.025), in: panel)
+        .overlay(panel.strokeBorder(ink.opacity(0.10), lineWidth: 1))
     }
 
     private var footer: some View {
         HStack(spacing: 6) {
-            BrimGlyphMark(size: 12, accent: accent)
-            Text("Generated by Brim · Open Source for Mac · 100% Free")
+            BrimGlyphMark(size: 12, accent: brandAccent)
+            Text(strings.t("Generated by Brim · Open Source for Mac · 100% Free",
+                           "由 Brim 生成 · Mac 开源免费电池工具"))
                 .font(.system(size: 10.5, weight: .medium))
                 .foregroundStyle(muted)
             Spacer(minLength: 0)
+        }
+    }
+
+    var nominalHealthAndWear: String {
+        let nominal = calculations?.healthByNominalCapacity.flatMap { $0 > 0 ? "\($0)%" : nil }
+        let wear = calculations?.wearPercent.map {
+            "\($0.formatted(.number.precision(.fractionLength(1)).locale(strings.locale)))%"
+        }
+        switch (nominal, wear) {
+        case let (nominal?, wear?): return "\(nominal) · \(wear)"
+        case let (nominal?, nil): return strings.t("macOS Health \(nominal)", "系统标称 \(nominal)")
+        case let (nil, wear?): return strings.t("Wear \(wear)", "损耗 \(wear)")
+        case (nil, nil): return "—"
         }
     }
 

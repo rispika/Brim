@@ -44,7 +44,8 @@ struct SettingsView<DiagnosticsContent: View>: View {
     @ViewBuilder let diagnosticsContent: () -> DiagnosticsContent
 
     @State private var selection: SettingsSection? = .charging
-    @State private var subPage: SettingsSubPage = .primary
+    @State private var automationSubPage: SettingsSubPage = .primary
+    @State private var supportSubPage: SettingsSubPage = .primary
     @Namespace private var sidebarNS
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var colorScheme
@@ -236,9 +237,9 @@ struct SettingsView<DiagnosticsContent: View>: View {
                     (.primary, strings_t("Schedule", "定时任务")),
                     (.secondary, strings_t("Calibration", "电池校准")),
                 ],
-                selection: $subPage
+                selection: $automationSubPage
             ) {
-                switch subPage {
+                switch automationSubPage {
                 case .secondary:
                     CalibrationSettingsView(store: store, preferences: preferences)
                 default:
@@ -256,9 +257,9 @@ struct SettingsView<DiagnosticsContent: View>: View {
                     (.secondary, strings_t("Diagnostics", "诊断")),
                     (.tertiary, strings_t("Open Source", "开源与支持")),
                 ],
-                selection: $subPage
+                selection: $supportSubPage
             ) {
-                switch subPage {
+                switch supportSubPage {
                 case .primary:
                     GeneralSettingsView(store: store, preferences: preferences,
                                         loginItemService: loginItemService)

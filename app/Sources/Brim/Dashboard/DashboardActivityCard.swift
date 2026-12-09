@@ -6,10 +6,11 @@ struct DashboardActivityCard: View {
     let isConnected: Bool
     let isLoading: Bool
     let strings: BrimL10n
+    var compact = false
 
     @State private var showAll = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    private let visibleLimit = 8
+    private var visibleLimit: Int { compact ? 3 : 8 }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 9) {
@@ -19,8 +20,8 @@ struct DashboardActivityCard: View {
                     .accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 8)
                 if events.count > visibleLimit {
-                    Button(showAll ? strings.t("Show Less", "收起") : strings.t("Show All", "显示全部")) {
-                        if reduceMotion {
+                    Button(showAll && !compact ? strings.t("Show Less", "收起") : strings.t("Show All", "显示全部")) {
+                        if reduceMotion || compact {
                             showAll.toggle()
                         } else {
                             withAnimation(.snappy(duration: 0.24)) {
@@ -31,23 +32,42 @@ struct DashboardActivityCard: View {
                     .font(.system(size: 11.5, weight: .medium))
                     .foregroundStyle(.secondary)
                     .buttonStyle(.plain)
-                    .focusEffectDisabled()
-                }
-            }
-            if events.isEmpty {
-                Text(emptyMessage)
-                    .font(.system(size: 11.5))
-                    .foregroundStyle(.secondary)
-            } else {
-                VStack(spacing: 8) {
-                    ForEach(events.prefix(showAll ? events.count : visibleLimit)) { event in
-                        BrimHairline()
-                        eventRow(event)
+                    .popover(isPresented: compact ? $showAll : .constant(false)) {
+                        ScrollView {
+                            eventList(events[...])
+                                .padding(14)
+                        }
+                        .frame(width: 340, height: 240)
                     }
                 }
             }
+            if events.isEmpty {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(emptyMessage)
+                    if isConnected && !isLoading {
+                        Text(strings.t(
+                            "Limit changes, top-ups, heat protection, and calibrations will appear here.",
+                            "充电上限调整、单次充满、高温保护与电池校准记录将显示在此处。"
+                        ))
+                    }
+                }
+                .font(.system(size: 11.5))
+                .foregroundStyle(.secondary)
+            } else {
+                eventList(events.prefix(showAll && !compact ? events.count : visibleLimit), compact: compact)
+            }
         }
+        .frame(maxHeight: compact ? .infinity : nil, alignment: .top)
         .brimGlassCard(cornerRadius: 18, horizontalPadding: 16, verticalPadding: 12)
+    }
+
+    private func eventList(_ events: ArraySlice<ActivityEvent>, compact: Bool = false) -> some View {
+        VStack(spacing: 8) {
+            ForEach(events) { event in
+                BrimHairline()
+                eventRow(event, compact: compact)
+            }
+        }
     }
 
     private var emptyMessage: String {
@@ -58,7 +78,7 @@ struct DashboardActivityCard: View {
         return strings.t("No recent events.", "暂无近期活动。")
     }
 
-    private func eventRow(_ event: ActivityEvent) -> some View {
+    private func eventRow(_ event: ActivityEvent, compact: Bool) -> some View {
         let date = Date(timeIntervalSince1970: TimeInterval(event.ts))
         let format = Calendar.current.isDateInToday(date)
             ? Date.FormatStyle.dateTime.hour().minute()
@@ -71,15 +91,17 @@ struct DashboardActivityCard: View {
             VStack(alignment: .leading, spacing: 3) {
                 Text(event.localizedTitle(strings))
                     .fontWeight(.medium)
+                    .lineLimit(compact ? 1 : nil)
+                    .help(event.localizedTitle(strings))
                 if let detail = event.localizedDetail(strings) {
                     Text(detail)
                         .foregroundStyle(.secondary)
-                        .lineLimit(2)
+                        .lineLimit(compact ? 1 : 2)
                         .help(detail)
                 }
             }
             Spacer(minLength: 12)
-            Text(date, format: format.locale(strings.locale))
+            Text(date.formatted(format.locale(strings.locale)))
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.trailing)
                 .fixedSize()

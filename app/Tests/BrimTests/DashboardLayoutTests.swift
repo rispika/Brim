@@ -1,0 +1,133 @@
+import BrimCore
+import SwiftUI
+import Testing
+@testable import Brim
+
+@MainActor
+struct DashboardLayoutTests {
+    @Test(arguments: [AppLanguage.english, .simplifiedChinese])
+    func heroFitsOnAdapterAndBattery(language: AppLanguage) throws {
+        let strings = BrimL10n(language: language)
+
+        for (pluggedIn, adapterEnabled) in [(true, true), (false, false), (true, false)] {
+            let snapshot = try snapshot(pluggedIn: pluggedIn, adapterEnabled: adapterEnabled)
+            let hero = DashboardHealthHero(
+                snapshot: snapshot,
+                strings: strings,
+                temperatureUnit: .celsius,
+                onGenerateShareCard: {}
+            )
+            for width in [520.0, 720.0] {
+                for scheme in [ColorScheme.light, .dark] {
+                    let height = fittingHeight(
+                        hero.environment(\.colorScheme, scheme),
+                        width: width
+                    )
+                    #expect(height <= 240, "height \(height) at width \(width), plugged in: \(pluggedIn), adapter enabled: \(adapterEnabled)")
+                }
+            }
+        }
+    }
+
+    @Test(arguments: [AppLanguage.english, .simplifiedChinese])
+    func liveCardsFitSingleAndPairedColumns(language: AppLanguage) throws {
+        let strings = BrimL10n(language: language)
+        let snapshot = try snapshot()
+        let events = (0..<12).map {
+            ActivityEvent(id: "\($0)", ts: 1_796_854_000 - Int64($0) * 60, category: "limit",
+                          title: "Charge limit temporarily disabled", detail: "80% to 100%")
+        }
+
+        for (width, compact) in [(520.0, false), ((720.0 - 14) / 2, true)] {
+            let cells = CellBalanceQuadrant(battery: snapshot.power?.battery, strings: strings)
+            let pd = PDProfileQuadrant(power: snapshot.power, strings: strings, fillsRow: compact)
+            let emptyActivity = DashboardActivityCard(events: [], isConnected: true, isLoading: false,
+                                                      strings: strings, compact: compact)
+            let activity = DashboardActivityCard(events: events, isConnected: true, isLoading: false,
+                                                 strings: strings, compact: compact)
+            let hardware = DashboardHardwareCard(snapshot: snapshot, lowPowerStatus: nil, strings: strings,
+                                                 showsLiveQuadrantSections: false)
+            let historicalHardware = DashboardHardwareCard(snapshot: snapshot, lowPowerStatus: nil, strings: strings)
+
+            #expect(fittingHeight(cells, width: width) <= 210)
+            #expect(fittingHeight(pd, width: width) <= 180)
+            #expect(fittingHeight(emptyActivity, width: width) <= 110)
+            #expect(fittingHeight(hardware, width: width) < fittingHeight(historicalHardware, width: width))
+
+            if compact {
+                let threeEvents = DashboardActivityCard(events: Array(events.prefix(3)), isConnected: true,
+                                                       isLoading: false, strings: strings, compact: true)
+                let height = fittingHeight(activity, width: width)
+                #expect(abs(height - fittingHeight(threeEvents, width: width)) < 0.5)
+                #expect(height <= 195)
+
+                let paired = HStack(alignment: .top, spacing: 14) {
+                    pd.frame(minWidth: 0, maxWidth: .infinity)
+                    activity.frame(minWidth: 0, maxWidth: .infinity)
+                }
+                .fixedSize(horizontal: false, vertical: true)
+                #expect(abs(fittingHeight(paired, width: 720) - max(height, fittingHeight(pd, width: width))) < 0.5)
+            } else {
+                #expect(fittingHeight(activity, width: width) > fittingHeight(emptyActivity, width: width))
+            }
+        }
+    }
+
+    @Test(arguments: [AppLanguage.english, .simplifiedChinese])
+    func normalizesAdapterNames(language: AppLanguage) {
+        let strings = BrimL10n(language: language)
+        #expect(dashboardAdapterName("pd charger", strings: strings) == "USB-C PD")
+        #expect(dashboardAdapterName("  PD Charger\n", strings: strings) == "USB-C PD")
+        #expect(dashboardAdapterName("Apple 67W USB-C Power Adapter", strings: strings) == "Apple 67W USB-C Power Adapter")
+        #expect(dashboardAdapterName(" ", strings: strings) == nil)
+        #expect(dashboardAdapterName(nil, strings: strings) == nil)
+    }
+
+    private func fittingHeight(_ view: some View, width: Double, sourceLocation: SourceLocation = #_sourceLocation) -> Double {
+        let size = NSHostingController(rootView: view.fixedSize(horizontal: false, vertical: true))
+            .sizeThatFits(in: CGSize(width: width, height: .greatestFiniteMagnitude))
+        #expect(abs(size.width - width) < 0.5, "measured width \(size.width), proposed width \(width)",
+                sourceLocation: sourceLocation)
+        #expect(size.height.isFinite && size.height > 0, "invalid measured height \(size.height)",
+                sourceLocation: sourceLocation)
+        return size.height
+    }
+
+    private func snapshot(pluggedIn: Bool = true, adapterEnabled: Bool = true) throws -> TelemetrySnapshot {
+        let onAdapter = pluggedIn && adapterEnabled
+        return try JSONDecoder().decode(TelemetrySnapshot.self, from: Data("""
+        {
+            "power": {
+                "Adapter": {
+                    "InputVoltage": 20, "InputAmperage": 0.6, "RatedWatts": 65,
+                    "Name": "pd charger", "ExternalConnected": \(pluggedIn),
+                    "PDProfiles": [
+                        {"VoltageV": 5, "MaxCurrentA": 3, "Watts": 15},
+                        {"VoltageV": 9, "MaxCurrentA": 3, "Watts": 27},
+                        {"VoltageV": 15, "MaxCurrentA": 3, "Watts": 45},
+                        {"VoltageV": 20, "MaxCurrentA": 3.25, "Watts": 65, "Active": true}
+                    ]
+                },
+                "Battery": {
+                    "CycleCount": 35, "DesignCycleCount": 1000, "MaxCapacity": 8365, "DesignCapacity": 8579,
+                    "CellVoltagesMV": [4099, 4098, 4097], "CellImbalanceMV": 2,
+                    "InternalResistanceMOhm": 58, "TimeRemainingMinutes": 143, "TemperatureC": 29
+                },
+                "Calculations": {
+                    "ACPower": \(onAdapter ? 11.9 : 0), "BatteryPower": \(onAdapter ? 0 : -11.9),
+                    "SystemPower": 11.9, "HealthByMaxCapacity": 97
+                }
+            },
+            "state": {
+                "currentCharge": \(onAdapter ? 79 : 80), "pluggedIn": \(pluggedIn), "adapterEnabled": \(adapterEnabled),
+                "upperLimit": 80, "lowerLimit": 75, "chargeControlMode": "legacy",
+                "capabilities": {
+                    "chargingControl": true, "chargeControlMode": "legacy", "sleepHooks": true,
+                    "magSafeLED": true, "adapterControl": true, "calibration": true
+                },
+                "version": "test", "updatedAt": "2026-12-08T23:00:00Z"
+            }
+        }
+        """.utf8))
+    }
+}

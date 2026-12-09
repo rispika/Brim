@@ -11,10 +11,9 @@ struct DashboardCharts: View {
     let isLoading: Bool
     let emptyMessage: String?
     let currentLimit: Int?
-    let liveHealthPercent: Int?
-    let liveCapacityDetail: String?
     let liveBattery: PowerTelemetry.Battery?
     let livePower: PowerTelemetry?
+    let pairedActivity: DashboardActivityCard?
     let config: DaemonConfig?
     let temperatureUnit: TemperatureUnit
     let strings: BrimL10n
@@ -24,25 +23,39 @@ struct DashboardCharts: View {
         let nowTs = Int64(Date.now.timeIntervalSince1970)
         let start = samples.isEmpty ? (from ?? nowTs - 60) : min(from ?? .max, samples.first?.ts ?? nowTs)
         let end = samples.isEmpty ? (to ?? nowTs) : max(to ?? .min, samples.last?.ts ?? start)
-        let startDate = Date(timeIntervalSince1970: TimeInterval(range == .live ? min(start, end - 10) : start))
+        let liveStart = if samples.count >= 2, let first = samples.first, first.ts < end {
+            first.ts
+        } else {
+            end - 10
+        }
+        let startDate = Date(timeIntervalSince1970: TimeInterval(range == .live ? liveStart : start))
         let endDate = Date(timeIntervalSince1970: TimeInterval(range == .live ? end : max(start + 60, end)))
         let time = startDate...endDate
 
-        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 14), count: columns), spacing: 14) {
-            chargeChart(samples, time: time)
-            powerChart(samples, time: time)
-            temperatureChart(samples, time: time)
-            if range == .live {
-                // Live turns the fourth slot into real hardware value instead of a grey
-                // “history only” placeholder. Two wide columns get both quadrants.
-                if columns > 1 {
+        VStack(spacing: 14) {
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 14), count: columns), spacing: 14) {
+                chargeChart(samples, time: time)
+                powerChart(samples, time: time)
+                temperatureChart(samples, time: time)
+                if range == .live {
                     CellBalanceQuadrant(battery: liveBattery, strings: strings)
-                    PDProfileQuadrant(power: livePower, strings: strings)
                 } else {
-                    CellBalanceQuadrant(battery: liveBattery, strings: strings)
+                    healthChart(samples, time: time)
                 }
-            } else {
-                healthChart(samples, time: time)
+            }
+            if range == .live {
+                if let pairedActivity {
+                    HStack(alignment: .top, spacing: 14) {
+                        PDProfileQuadrant(power: livePower, strings: strings, fillsRow: true)
+                            .frame(minWidth: 0, maxWidth: .infinity)
+                        pairedActivity
+                            .frame(minWidth: 0, maxWidth: .infinity)
+                    }
+                    // Use the taller card's ideal height to size both card surfaces.
+                    .fixedSize(horizontal: false, vertical: true)
+                } else {
+                    PDProfileQuadrant(power: livePower, strings: strings)
+                }
             }
         }
     }
@@ -68,6 +81,7 @@ struct DashboardCharts: View {
             range: range,
             yDomain: 0...100,
             unit: "%",
+            focusValue: { Double($0.charge) },
             isLoading: isLoading,
             emptyMessage: emptyMessage,
             strings: strings
@@ -147,9 +161,9 @@ struct DashboardCharts: View {
 
     private func powerChart(_ samples: [HistorySample], time: ClosedRange<Date>) -> some View {
         let series = [
-            PowerSeries(title: strings.dashboard.acPower, color: Color(red: 0.22, green: 0.78, blue: 0.88), dash: [5, 3], value: \.acPower),
             PowerSeries(title: strings.dashboard.systemPower, color: Color(red: 0.30, green: 0.64, blue: 0.98), dash: [], value: \.systemPower),
             PowerSeries(title: strings.dashboard.batteryPower, color: Color(red: 0.20, green: 0.82, blue: 0.52), dash: [2, 3], value: \.batteryPower),
+            PowerSeries(title: strings.dashboard.acPower, color: .orange, dash: [5, 4], value: \.acPower),
         ]
         let domain = paddedDomain(
             [0] + samples.flatMap { sample in series.map { sample[keyPath: $0.value] } },
@@ -163,6 +177,7 @@ struct DashboardCharts: View {
             range: range,
             yDomain: domain,
             unit: "W",
+            focusValue: { $0.systemPower },
             isLoading: isLoading,
             emptyMessage: emptyMessage,
             strings: strings
@@ -215,6 +230,7 @@ struct DashboardCharts: View {
             range: range,
             yDomain: domain,
             unit: temperatureUnit.symbol,
+            focusValue: { $0.temperatureC.map(temperatureUnit.value(fromCelsius:)) },
             isLoading: isLoading,
             emptyMessage: emptyMessage,
             strings: strings
@@ -271,6 +287,7 @@ struct DashboardCharts: View {
             range: range,
             yDomain: domain,
             unit: "%",
+            focusValue: { $0.health.map(Double.init) },
             isLoading: isLoading,
             emptyMessage: emptyMessage,
             strings: strings
@@ -315,6 +332,7 @@ private struct DashboardHistoryChart<Readings: View, Marks: ChartContent>: View 
     let range: DashboardRange
     let yDomain: ClosedRange<Double>
     let unit: String
+    let focusValue: (HistorySample) -> Double?
     let isLoading: Bool
     let emptyMessage: String?
     let strings: BrimL10n
@@ -322,6 +340,7 @@ private struct DashboardHistoryChart<Readings: View, Marks: ChartContent>: View 
     @ChartContentBuilder let marks: () -> Marks
 
     @State private var selectedTimestamp: Int64?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var selectedSample: HistorySample? { samples.first { $0.ts == selectedTimestamp } }
 
@@ -363,7 +382,7 @@ private struct DashboardHistoryChart<Readings: View, Marks: ChartContent>: View 
                     Text(range == .live ? liveTime(sample.date)
                         : sample.date.formatted(.dateTime.month(.abbreviated).day().hour().minute().locale(dateLocale)))
                         .font(.system(size: 10.5))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(selectedSample == nil ? Color.secondary : Color.primary)
                         .monospacedDigit()
                 }
             }
@@ -387,7 +406,7 @@ private struct DashboardHistoryChart<Readings: View, Marks: ChartContent>: View 
                 if !samples.isEmpty {
                     plot
                         .opacity(isLoading ? 0.35 : 1)
-                        .animation(.easeOut(duration: 0.15), value: isLoading)
+                        .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: isLoading)
                 } else if isLoading {
                     VStack(spacing: 6) {
                         ProgressView()
@@ -439,16 +458,26 @@ private struct DashboardHistoryChart<Readings: View, Marks: ChartContent>: View 
         Chart {
             marks()
             if let selectedSample {
-                RuleMark(x: .value(strings.t("Selected Time", "所选时间"), selectedSample.date))
+                let selectedTime = strings.t("Selected Time", "所选时间")
+                RuleMark(x: .value(selectedTime, selectedSample.date))
                     .foregroundStyle(Color.primary.opacity(0.45))
                     .lineStyle(StrokeStyle(lineWidth: 1))
                     .accessibilityHidden(true)
+                if let value = focusValue(selectedSample) {
+                    PointMark(x: .value(selectedTime, selectedSample.date), y: .value(title, value))
+                        .foregroundStyle(Color.primary.opacity(0.8))
+                        .symbolSize(30)
+                        .accessibilityHidden(true)
+                }
             }
+        }
+        .chartPlotStyle { plot in
+            plot.background(Color.primary.opacity(0.025))
         }
         .chartXScale(domain: time, range: .plotDimension(startPadding: 12, endPadding: 18))
         .chartYScale(domain: yDomain, range: .plotDimension(padding: 6))
         .chartXAxis {
-            AxisMarks(values: .automatic(desiredCount: 4)) { tick in
+            AxisMarks(values: .automatic(desiredCount: 5)) { tick in
                 AxisGridLine(stroke: StrokeStyle(lineWidth: 0.5, dash: [3, 3]))
                     .foregroundStyle(Color.primary.opacity(0.08))
                 AxisValueLabel(collisionResolution: .greedy) {

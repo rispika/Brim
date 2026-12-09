@@ -31,12 +31,17 @@ include makefiles/consts.mk
 # Setup common targets
 include makefiles/targets.mk
 
+# Optional local overrides (gitignored), e.g. fixed macOS SIGN_IDENTITY
+-include makefiles/local.mk
+
 # Swift app sources (built by `make swift-app` / `make app`)
 SWIFT_APP_DIR       := app
 # App bundle assembled by `make app`
 APP_BUNDLE_NAME     := Brim
 APP_BUNDLE          := $(DIST)/$(APP_BUNDLE_NAME).app
 APP_BUNDLE_TEMPLATE := hack/boilerplates/$(APP_BUNDLE_NAME).app
+# Signing identity for `make app` (`-` = ad-hoc; override in makefiles/local.mk or env)
+SIGN_IDENTITY       ?= -
 
 lint: # @HELP run golangci-lint
 lint:
@@ -67,6 +72,19 @@ app: build swift-app
 	swift_bin_dir=$$(cd "$(SWIFT_APP_DIR)" && swift build -c release --show-bin-path) && \
 		cp "$$swift_bin_dir/Brim" "$(APP_BUNDLE)/Contents/MacOS/$(APP_BUNDLE_NAME)" && \
 		bash build/package-app-intents.sh "$(APP_BUNDLE)/Contents" "$$swift_bin_dir" "$(MACOSX_DEPLOYMENT_TARGET)"
+	echo "# SIGN signing $(APP_BUNDLE) with identity: $(SIGN_IDENTITY)"
+	codesign --force --sign "$(SIGN_IDENTITY)" "$(APP_BUNDLE)/Contents/Helpers/brim-daemon"
+	codesign --force --sign "$(SIGN_IDENTITY)" "$(APP_BUNDLE)"
+	codesign --verify --deep --strict "$(APP_BUNDLE)"
+
+install: # @HELP build, sign, install to /Applications/Brim.app, and launch
+install: app
+	pkill -x "$(APP_BUNDLE_NAME)" 2>/dev/null || true
+	sleep 0.5
+	rm -rf "/Applications/$(APP_BUNDLE_NAME).app"
+	ditto "$(APP_BUNDLE)" "/Applications/$(APP_BUNDLE_NAME).app"
+	codesign --verify --deep --strict "/Applications/$(APP_BUNDLE_NAME).app"
+	open -a "/Applications/$(APP_BUNDLE_NAME).app"
 
 dmg: # @HELP build a distributable Brim-<version>.dmg
 dmg: app

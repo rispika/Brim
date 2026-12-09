@@ -7,6 +7,7 @@ struct DashboardHardwareCard: View {
     let snapshot: TelemetrySnapshot?
     let lowPowerStatus: LowPowerStatus?
     let strings: BrimL10n
+    var showsLiveQuadrantSections: Bool = true
     @State private var copyConfirmation: UUID?
 
     private var reportTitle: String { strings.t("Brim Battery Health Report", "Brim 电池健康报告") }
@@ -32,22 +33,26 @@ struct DashboardHardwareCard: View {
                 .disabled(snapshot?.power == nil)
             }
 
-            if let cells = snapshot?.power?.battery.cellVoltagesMV, !cells.isEmpty {
+            if showsLiveQuadrantSections, let cells = snapshot?.power?.battery.cellVoltagesMV, !cells.isEmpty {
                 cellBalanceSection(cells: cells)
                 BrimHairline()
             }
 
-            if let profiles = snapshot?.power?.adapter.pdProfiles, !profiles.isEmpty {
+            if showsLiveQuadrantSections, let profiles = snapshot?.power?.adapter.pdProfiles, !profiles.isEmpty {
                 pdProfilesSection(profiles: profiles)
                 BrimHairline()
             }
 
-            HStack(alignment: .top, spacing: 24) {
+            HStack(alignment: .top, spacing: 36) {
                 batterySpecs.frame(maxWidth: .infinity, alignment: .leading)
+                powerSpecs.frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .overlay {
                 Rectangle()
                     .fill(Color.primary.opacity(0.08))
                     .frame(width: 0.6)
-                powerSpecs.frame(maxWidth: .infinity, alignment: .leading)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
             }
 
             if !lifetimeReadings.isEmpty {
@@ -247,7 +252,8 @@ struct DashboardHardwareCard: View {
             DashboardValue.unavailable
         }
         var rows: [(String, String)] = [
-            (strings.t("Adapter Name", "适配器名称"), adapter?.name ?? DashboardValue.unavailable),
+            (strings.t("Adapter Name", "适配器名称"),
+             dashboardAdapterName(adapter?.name, strings: strings) ?? DashboardValue.unavailable),
             (strings.t("Adapter Type", "连接类型"), adapterType),
             (strings.t("Rated Power", "额定功率"), adapter?.ratedWatts.map { "\($0.formatted()) W" } ?? DashboardValue.unavailable),
             (strings.t("Rated Voltage", "额定电压"), DashboardValue.reading(adapter?.ratedVoltage, unit: "V", digits: 2)),

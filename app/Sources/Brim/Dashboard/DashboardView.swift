@@ -65,23 +65,27 @@ struct DashboardView: View {
         let isLoading = request.isConnected && request != finishedRequest
 
         GeometryReader { geometry in
+            let columns = geometry.size.width < 760 ? 1 : 2
+            let pairsActivity = selectedRange == .live && columns > 1
+            let activity = DashboardActivityCard(
+                events: request.isConnected ? store.recentEvents : [],
+                isConnected: request.isConnected,
+                isLoading: isLoading && loadedActivityRefresh != request.refreshCount,
+                strings: strings,
+                compact: pairsActivity
+            )
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     summaryStrip()
-                    if let power = snapshot?.power {
-                        DashboardPowerBudgetCard(power: power, state: snapshot?.state, strings: strings)
+                    historyContent(isLoading: isLoading, columns: columns, pairedActivity: pairsActivity ? activity : nil)
+                    if !pairsActivity {
+                        activity
                     }
-                    historyContent(isLoading: isLoading, columns: geometry.size.width < 760 ? 1 : 2)
-                    DashboardActivityCard(
-                        events: request.isConnected ? store.recentEvents : [],
-                        isConnected: request.isConnected,
-                        isLoading: isLoading && loadedActivityRefresh != request.refreshCount,
-                        strings: strings
-                    )
                     DashboardHardwareCard(
                         snapshot: snapshot,
                         lowPowerStatus: store.lowPowerStatus,
-                        strings: strings
+                        strings: strings,
+                        showsLiveQuadrantSections: selectedRange != .live
                     )
                 }
                 .padding(.horizontal, 20)
@@ -268,7 +272,7 @@ struct DashboardView: View {
     }
 
     @ViewBuilder
-    private func historyContent(isLoading: Bool, columns: Int) -> some View {
+    private func historyContent(isLoading: Bool, columns: Int, pairedActivity: DashboardActivityCard?) -> some View {
         let activeHistory = history ?? (isLoading ? lastHistory : nil)
         let samples = selectedRange == .live && store.connection == .connected
             ? liveSamples.chronological
@@ -284,9 +288,6 @@ struct DashboardView: View {
             nil
         }
         let battery = snapshot?.power?.battery
-        let liveHealth = snapshot?.power?.calculations.healthByMaxCapacity
-        let liveCapacity = DashboardValue.capacityPair(battery?.maxCapacity, battery?.designCapacity)
-
         DashboardCharts(
             samples: samples,
             from: selectedRange == .live ? nil : activeHistory?.from,
@@ -296,10 +297,9 @@ struct DashboardView: View {
             isLoading: chartLoading,
             emptyMessage: emptyMessage,
             currentLimit: snapshot?.state?.upperLimit,
-            liveHealthPercent: liveHealth.flatMap { $0 > 0 ? $0 : nil },
-            liveCapacityDetail: liveCapacity,
             liveBattery: battery,
             livePower: snapshot?.power,
+            pairedActivity: pairedActivity,
             config: snapshot?.state?.config,
             temperatureUnit: preferences.temperatureUnit,
             strings: strings
@@ -361,11 +361,6 @@ enum DashboardValue {
     static func number(_ value: Int?) -> String { value?.formatted() ?? unavailable }
     static func percent(_ value: Int?) -> String { value.map { "\($0)%" } ?? unavailable }
     static func capacity(_ value: Int?) -> String { value.map { "\($0.formatted()) mAh" } ?? unavailable }
-
-    static func capacityPair(_ maximum: Int?, _ design: Int?) -> String {
-        guard maximum != nil || design != nil else { return unavailable }
-        return "\(number(maximum)) / \(number(design)) mAh"
-    }
 
     static func temperature(_ value: Double?, unit: TemperatureUnit) -> String {
         value.map(unit.format) ?? unavailable

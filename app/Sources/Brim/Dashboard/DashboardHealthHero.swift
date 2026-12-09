@@ -11,9 +11,15 @@ struct DashboardHealthHero: View {
     let snapshot: TelemetrySnapshot?
     let strings: BrimL10n
     let temperatureUnit: TemperatureUnit
-    let onGenerateShareCard: () -> Void
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    init(snapshot: TelemetrySnapshot?, strings: BrimL10n, temperatureUnit: TemperatureUnit,
+         onGenerateShareCard _: (() -> Void)? = nil) {
+        self.snapshot = snapshot
+        self.strings = strings
+        self.temperatureUnit = temperatureUnit
+    }
 
     private var battery: PowerTelemetry.Battery? { snapshot?.power?.battery }
     private var calculations: PowerTelemetry.Calculations? { snapshot?.power?.calculations }
@@ -93,34 +99,14 @@ struct DashboardHealthHero: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(alignment: .center, spacing: 10) {
-                Label(strings.t("Battery Checkup", "电池健康体检"), systemImage: "heart.text.square")
-                    .font(.system(size: 12.5, weight: .semibold))
-                    .foregroundStyle(.secondary)
-                Spacer(minLength: 8)
-                Button(action: onGenerateShareCard) {
-                    Label(strings.t("Create Report Card", "生成体检分享卡"),
-                          systemImage: "square.and.arrow.up")
-                        .font(.system(size: 11, weight: .semibold))
-                }
-                .controlSize(.small)
-                .brimAdaptiveGlassButton(active: false)
-                .focusEffectDisabled()
-                .disabled(snapshot?.power == nil)
-                .help(strings.t("Generate a battery health card to share or keep",
-                                "生成一张可保存或分享的电池体检图卡"))
-            }
-
-            HStack(alignment: .top, spacing: 12) {
-                healthColumn
-                Divider().overlay(Color.primary.opacity(0.10))
-                chargeColumn
-                Divider().overlay(Color.primary.opacity(0.10))
-                powerColumn
-            }
-            .fixedSize(horizontal: false, vertical: true)
+        HStack(alignment: .top, spacing: 12) {
+            healthColumn
+            Divider().overlay(Color.primary.opacity(0.10))
+            chargeColumn
+            Divider().overlay(Color.primary.opacity(0.10))
+            powerColumn
         }
+        .fixedSize(horizontal: false, vertical: true)
         .brimGlassCard(cornerRadius: BrimGlass.dashboardCardCornerRadius,
                        horizontalPadding: 18, verticalPadding: 14)
     }

@@ -23,17 +23,15 @@ struct DashboardView: View {
     @State private var liveSamples = LiveSampleBuffer()
     @State private var liveSnapshot: TelemetrySnapshot?
     @State private var lastHistory: HistoryQueryResult?
-    @State private var refreshCount = 0
     @State private var finishedRequest: DashboardRequest?
-    @State private var loadedActivityRefresh: Int?
+    @State private var hasLoadedActivity = false
     @State private var retryCount = 0
     @State private var waitingForStore = false
     @State private var isShareCardPresented = false
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var colorScheme
 
     private struct DashboardRequest: Equatable {
         let range: DashboardRange
-        let refreshCount: Int
         let retryCount: Int
         let isConnected: Bool
     }
@@ -58,7 +56,6 @@ struct DashboardView: View {
     var body: some View {
         let request = DashboardRequest(
             range: selectedRange,
-            refreshCount: refreshCount,
             retryCount: retryCount,
             isConnected: store.connection == .connected
         )
@@ -70,35 +67,42 @@ struct DashboardView: View {
             let activity = DashboardActivityCard(
                 events: request.isConnected ? store.recentEvents : [],
                 isConnected: request.isConnected,
-                isLoading: isLoading && loadedActivityRefresh != request.refreshCount,
+                isLoading: isLoading && !hasLoadedActivity,
                 strings: strings,
                 compact: pairsActivity
             )
-            ScrollView {
-                VStack(alignment: .leading, spacing: 14) {
-                    summaryStrip()
-                    historyContent(isLoading: isLoading, columns: columns, pairedActivity: pairsActivity ? activity : nil)
-                    if !pairsActivity {
-                        activity
-                    }
-                    DashboardHardwareCard(
-                        snapshot: snapshot,
-                        lowPowerStatus: store.lowPowerStatus,
-                        strings: strings,
-                        showsLiveQuadrantSections: selectedRange != .live
-                    )
+            VStack(spacing: 0) {
+                DashboardToolbar(snapshot: snapshot, strings: strings, selectedRange: $selectedRange) {
+                    isShareCardPresented = true
                 }
-                .padding(.horizontal, 20)
-                .padding(.top, 8)
-                .padding(.bottom, 18)
-                .frame(maxWidth: .infinity)
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 14) {
+                        DashboardHealthHero(snapshot: snapshot, strings: strings, temperatureUnit: preferences.temperatureUnit)
+                        historyContent(isLoading: isLoading, columns: columns, pairedActivity: pairsActivity ? activity : nil)
+                        if !pairsActivity {
+                            activity
+                        }
+                        DashboardHardwareCard(
+                            snapshot: snapshot,
+                            lowPowerStatus: store.lowPowerStatus,
+                            strings: strings,
+                            showsLiveQuadrantSections: selectedRange != .live
+                        )
+                    }
+                    .padding(.horizontal, 20)
+                    .padding(.top, 8)
+                    .padding(.bottom, 18)
+                    .frame(maxWidth: .infinity)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .clipped()
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .contentMargins(.top, 58, for: .scrollContent)
-            .brimSoftTopScrollEdge()
-            .overlay(alignment: .top) {
-                floatingToolbar(isConnected: request.isConnected, isLoading: isLoading)
-            }
+            .background(colorScheme == .dark
+                ? Color(red: 0.09, green: 0.10, blue: 0.12).opacity(0.62)
+                : Color(red: 0.96, green: 0.97, blue: 0.98).opacity(0.68))
+        }
+        .sheet(isPresented: $isShareCardPresented) {
+            HealthShareCardSheet(snapshot: snapshot, strings: strings, temperatureUnit: preferences.temperatureUnit)
         }
         .task(id: request) { await loadDashboard(request) }
         .task(id: request.isConnected && selectedRange == .live) {
@@ -112,92 +116,11 @@ struct DashboardView: View {
         }
     }
 
-    private var headerSubtitle: String? {
-        guard let state = snapshot?.state else { return nil }
-        let mode = state.presentation(
-            battery: snapshot?.power?.battery,
-            hasCalibration: snapshot?.activeCalibration != nil,
-            strings: strings
-        ).title
-        if let charge = state.currentCharge {
-            return "\(charge)% · \(mode)"
-        }
-        return mode
-    }
-
-    private func floatingToolbar(isConnected: Bool, isLoading: Bool) -> some View {
-        ZStack {
-            HStack(spacing: 12) {
-                HStack(spacing: 7) {
-                    BrimGlyphMark(size: 14)
-                    Text(strings.t("Battery Analytics", "电池分析"))
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(.primary)
-                        .lineLimit(1)
-                    if let subtitle = headerSubtitle, !subtitle.isEmpty {
-                        Text("·")
-                            .font(.system(size: 11.5, weight: .medium))
-                            .foregroundStyle(.tertiary)
-                            .accessibilityHidden(true)
-                        Text(subtitle)
-                            .font(.system(size: 11.5, weight: .medium))
-                            .foregroundStyle(.secondary)
-                            .monospacedDigit()
-                            .lineLimit(1)
-                            .brimNumericTransition(subtitle, reduceMotion: reduceMotion)
-                    }
-                }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 6)
-                .brimFloatingGlassCapsule()
-                .padding(.leading, BrimGlass.trafficLightInset)
-
-                Spacer(minLength: 12)
-
-                // No transient toolbar ProgressView — prevents horizontal jitter when switching ranges.
-                BrimChromeIconButton(
-                    symbol: "arrow.clockwise",
-                    help: strings.t("Refresh", "刷新"),
-                    size: 28
-                ) {
-                    if isConnected && !isLoading { refreshCount += 1 }
-                }
-                .disabled(!isConnected || isLoading)
-                .padding(.trailing, 16)
-            }
-
-            // Locked to horizontal center without extra capsule wrapper (single crisp native segmented rim).
-            rangePicker
-        }
-        .frame(height: 52)
-        .background {
-            Color.clear
-                .overlay {
-                    WindowTitleDragArea().allowsHitTesting(true)
-                }
-        }
-    }
-
-    private var rangePicker: some View {
-        Picker(strings.dashboard.history, selection: $selectedRange) {
-            ForEach(DashboardRange.options, id: \.self) { range in
-                Text(range.title(strings))
-                    .monospacedDigit()
-                    .tag(range)
-            }
-        }
-        .pickerStyle(.segmented)
-        .labelsHidden()
-        .controlSize(.regular)
-        .fixedSize()
-        .accessibilityLabel(strings.dashboard.history)
-    }
-
     private func loadDashboard(_ request: DashboardRequest) async {
         guard !Task.isCancelled else { return }
         waitingForStore = false
         guard request.isConnected else {
-            loadedActivityRefresh = nil
+            hasLoadedActivity = false
             finishedRequest = nil
             return
         }
@@ -206,10 +129,10 @@ struct DashboardView: View {
             waitingForStore = true
             return
         }
-        if loadedActivityRefresh != request.refreshCount {
+        if !hasLoadedActivity {
             await store.loadRecentEvents(limit: 30)
             guard !Task.isCancelled else { return }
-            loadedActivityRefresh = request.refreshCount
+            hasLoadedActivity = true
         }
         if case .history(let range) = request.range {
             await store.loadHistory(range: range)
@@ -278,11 +201,12 @@ struct DashboardView: View {
             ? liveSamples.chronological
             : activeHistory?.samples ?? []
         let chartLoading = selectedRange != .live && isLoading && history == nil
+        let canRetry = !chartLoading && history == nil && selectedRange != .live && store.connection == .connected
         let emptyMessage: String? = if store.connection != .connected {
             strings.t("Connect to the Brim daemon to view battery readings.", "连接 Brim 守护进程以查看电池读数。")
         } else if selectedRange == .live {
             strings.t("Waiting for live readings…", "正在等待实时读数…")
-        } else if !chartLoading && history == nil {
+        } else if canRetry {
             strings.t("Couldn’t load history for this range.", "无法加载该时间范围的历史记录。")
         } else {
             nil
@@ -296,6 +220,7 @@ struct DashboardView: View {
             columns: columns,
             isLoading: chartLoading,
             emptyMessage: emptyMessage,
+            onRetry: canRetry ? { retryCount += 1 } : nil,
             currentLimit: snapshot?.state?.upperLimit,
             liveBattery: battery,
             livePower: snapshot?.power,
@@ -305,21 +230,121 @@ struct DashboardView: View {
             strings: strings
         )
     }
+}
 
-    private func summaryStrip() -> some View {
-        DashboardHealthHero(
-            snapshot: snapshot,
-            strings: strings,
-            temperatureUnit: preferences.temperatureUnit,
-            onGenerateShareCard: { isShareCardPresented = true }
-        )
-        .sheet(isPresented: $isShareCardPresented) {
-            HealthShareCardSheet(
-                snapshot: snapshot,
-                strings: strings,
-                temperatureUnit: preferences.temperatureUnit
-            )
+struct DashboardToolbar: View {
+    let snapshot: TelemetrySnapshot?
+    let strings: BrimL10n
+    @Binding var selectedRange: DashboardRange
+    let onGenerateShareCard: () -> Void
+
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        DashboardToolbarLayout {
+            title
+                .allowsHitTesting(false)
+            rangePicker
+            reportButton
         }
+        .background {
+            WindowTitleDragArea()
+        }
+        .background(Color.primary.opacity(colorScheme == .dark ? 0.03 : 0.025))
+        .overlay(alignment: .bottom) {
+            BrimHairline().allowsHitTesting(false)
+        }
+    }
+
+    private var status: (text: String, color: Color)? {
+        guard let state = snapshot?.state else { return nil }
+        let battery = snapshot?.power?.battery
+        let hasCalibration = snapshot?.activeCalibration != nil
+        let mode = state.displayStatusMode(battery: battery, hasCalibration: hasCalibration)
+        let title = state.presentation(battery: battery, hasCalibration: hasCalibration, strings: strings).title
+        let text = (state.currentCharge ?? battery?.systemChargePercent).map { "\($0)% · \(title)" } ?? title
+        let color = mode == .holding ? BrimPalette.charging(for: colorScheme)
+            : BrimPalette.semantic(mode, scheme: colorScheme)
+        return (text, color)
+    }
+
+    var title: some View {
+        HStack(spacing: 7) {
+            BrimGlyphMark(size: 14)
+            Text(strings.t("Battery Analytics", "电池分析"))
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(.primary)
+                .layoutPriority(1)
+            if let status {
+                Circle()
+                    .fill(status.color)
+                    .frame(width: 5, height: 5)
+                    .accessibilityHidden(true)
+                Text(status.text)
+                    .font(.system(size: 11.5, weight: .medium))
+                    .foregroundStyle(.secondary)
+                    .monospacedDigit()
+                    .brimNumericTransition(status.text, reduceMotion: reduceMotion)
+            }
+        }
+        .lineLimit(1)
+        .truncationMode(.tail)
+        .accessibilityElement(children: .combine)
+    }
+
+    var rangePicker: some View {
+        Picker(strings.dashboard.history, selection: $selectedRange) {
+            ForEach(DashboardRange.options, id: \.self) { range in
+                Text(range.title(strings))
+                    .monospacedDigit()
+                    .tag(range)
+            }
+        }
+        .pickerStyle(.segmented)
+        .labelsHidden()
+        .controlSize(.regular)
+        .fixedSize()
+        .accessibilityLabel(strings.dashboard.history)
+    }
+
+    var reportButton: some View {
+        Button(action: onGenerateShareCard) {
+            Label(strings.t("Report Card", "体检分享卡"), systemImage: "square.and.arrow.up")
+                .font(.system(size: 11, weight: .semibold))
+                .lineLimit(1)
+        }
+        .controlSize(.small)
+        .brimAdaptiveGlassButton(active: false)
+        .disabled(snapshot?.power == nil)
+        .help(strings.t("Generate a battery health card to share or keep", "生成一张可保存或分享的电池体检图卡"))
+    }
+}
+
+struct DashboardToolbarLayout: Layout {
+    private let height: CGFloat = 52
+    private let spacing: CGFloat = 12
+    private let trailingInset: CGFloat = 16
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let pickerWidth = subviews[1].sizeThatFits(.unspecified).width
+        let leadingWidth = BrimGlass.trafficLightInset + subviews[0].sizeThatFits(.unspecified).width
+        let trailingWidth = trailingInset + subviews[2].sizeThatFits(.unspecified).width
+        let idealWidth = pickerWidth + 2 * (max(leadingWidth, trailingWidth) + spacing)
+        return CGSize(width: proposal.width ?? idealWidth, height: height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let pickerWidth = subviews[1].sizeThatFits(.unspecified).width
+        // Reserve equal space on both sides of the picker so toolbar content can't shift its center.
+        let sideWidth = (bounds.width - pickerWidth) / 2 - spacing
+        let leadingX = bounds.minX + BrimGlass.trafficLightInset
+        let trailingX = bounds.maxX - trailingInset
+        subviews[0].place(at: CGPoint(x: leadingX, y: bounds.midY), anchor: .leading,
+                          proposal: ProposedViewSize(width: max(0, sideWidth - BrimGlass.trafficLightInset), height: height))
+        subviews[1].place(at: CGPoint(x: bounds.midX, y: bounds.midY), anchor: .center, proposal: .unspecified)
+        subviews[2].place(at: CGPoint(x: trailingX, y: bounds.midY), anchor: .trailing,
+                          proposal: ProposedViewSize(width: max(0, sideWidth - trailingInset), height: height))
     }
 }
 

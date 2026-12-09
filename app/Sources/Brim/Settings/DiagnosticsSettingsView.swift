@@ -73,6 +73,7 @@ struct DiagnosticsSettingsView: View {
                             .accessibilityLabel(strings.t("Installing daemon", "正在安装守护进程"))
                     }
                 }
+                .controlSize(.regular)
                 if installStatus.bundledHelperPath == nil {
                     Text(strings.t("Open a packaged copy of Brim.app to install the helper.",
                                    "请打开已打包的 Brim.app 以安装助手。"))
@@ -108,6 +109,7 @@ struct DiagnosticsSettingsView: View {
                             .accessibilityLabel(strings.t("Exporting diagnostics", "正在导出诊断报告"))
                     }
                 }
+                .controlSize(.regular)
                 if let exportNotice { feedback(exportNotice) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -139,6 +141,7 @@ struct DiagnosticsSettingsView: View {
                             .accessibilityLabel(strings.t("Uninstalling daemon", "正在卸载守护进程"))
                     }
                 }
+                .controlSize(.regular)
                 if let uninstallNotice { feedback(uninstallNotice) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)

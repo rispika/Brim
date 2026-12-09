@@ -32,19 +32,23 @@ struct GeneralSettingsView: View {
             loginSection
 
             Section(strings.sections.general) {
-                Picker(strings.settings.language, selection: $preferences.language) {
-                    Text(strings.settings.languageSystem).tag(AppLanguage.system)
-                    Text("English").tag(AppLanguage.english)
-                    Text("简体中文").tag(AppLanguage.simplifiedChinese)
-                }
-                .pickerStyle(.segmented)
-
-                Picker(strings.settings.temperatureUnit, selection: $preferences.temperatureUnit) {
-                    ForEach(TemperatureUnit.allCases) { unit in
-                        Text(strings.settings.temperatureUnitLabel(unit)).tag(unit)
+                LabeledContent(strings.settings.language) {
+                    Picker(strings.settings.language, selection: $preferences.language) {
+                        Text(strings.settings.languageSystem).tag(AppLanguage.system)
+                        Text("English").tag(AppLanguage.english)
+                        Text("简体中文").tag(AppLanguage.simplifiedChinese)
                     }
+                    .settingsSegmentedPicker()
                 }
-                .pickerStyle(.segmented)
+
+                LabeledContent(strings.settings.temperatureUnit) {
+                    Picker(strings.settings.temperatureUnit, selection: $preferences.temperatureUnit) {
+                        ForEach(TemperatureUnit.allCases) { unit in
+                            Text(strings.settings.temperatureUnitLabel(unit)).tag(unit)
+                        }
+                    }
+                    .settingsSegmentedPicker()
+                }
 
                 Toggle(
                     strings.t("Prefer Hardware Battery Percentage", "优先使用硬件电量百分比"),
@@ -79,6 +83,7 @@ struct GeneralSettingsView: View {
                 Button(strings.t("Open Login Items in System Settings", "在系统设置中打开登录项")) {
                     loginItemService.openSystemSettings()
                 }
+                .controlSize(.regular)
             }
         }
     }

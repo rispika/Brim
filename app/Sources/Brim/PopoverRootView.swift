@@ -13,13 +13,16 @@ struct PopoverRootView: View {
     let onOpenOnboarding: () -> Void
     let contentHeightChanged: (CGFloat) -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var colorScheme
     @Namespace private var headerGlassNS
     @State private var isCalibrationExpanded = true
+    @State private var isLayoutMenuHovered = false
 
     private var store: BrimStore { actions.store }
     private var strings: BrimL10n { preferences.strings }
     private var lowPower: LowPowerStatus? { store.snapshot?.state?.lowPowerMode ?? store.lowPowerStatus }
     private let headerHeight: CGFloat = 38
+    private let headerControlSize: CGFloat = 26
 
     var body: some View {
         VStack(spacing: 0) {
@@ -99,42 +102,22 @@ struct PopoverRootView: View {
 
             BrimGlassGroup(spacing: 4) {
                 HStack(spacing: 4) {
-                    Menu {
-                        Picker(strings.t("Popover Layout", "面板布局"),
-                               selection: Binding(
-                                   get: { preferences.popoverLayoutPreset },
-                                   set: { preferences.popoverLayoutPreset = $0 }
-                               )) {
-                            ForEach(PopoverLayoutPreset.allCases) { preset in
-                                Label(preset.label(strings), systemImage: preset.symbol)
-                                    .tag(preset)
-                            }
-                        }
-                        .pickerStyle(.inline)
-                    } label: {
-                        Image(systemName: preferences.popoverLayoutPreset.symbol)
-                            .font(.system(size: 11.5, weight: .medium))
-                            .foregroundStyle(.secondary)
-                    }
-                    .menuStyle(.borderlessButton)
-                    .menuIndicator(.hidden)
-                    .fixedSize()
-                    .frame(width: 26, height: 26)
-                    .help(strings.t("Change Popover Layout", "切换面板布局"))
-                    .accessibilityLabel(strings.t("Popover Layout", "面板布局"))
-                    .accessibilityValue(preferences.popoverLayoutPreset.label(strings))
+                    layoutMenu
+                        .brimGlassID("layout", in: headerGlassNS)
 
                     BrimChromeIconButton(
                         symbol: "chart.xyaxis.line",
                         help: strings.t("Open Dashboard", "打开仪表盘"),
                         action: onOpenDashboard
                     )
+                    .frame(width: headerControlSize, height: headerControlSize)
                     .brimGlassID("dashboard", in: headerGlassNS)
                     BrimChromeIconButton(
                         symbol: "gearshape",
                         help: strings.t("Open Settings", "打开设置"),
                         action: onOpenSettings
                     )
+                    .frame(width: headerControlSize, height: headerControlSize)
                     .brimGlassID("settings", in: headerGlassNS)
                     BrimChromeIconButton(
                         symbol: panelState.isPinned ? "pin.fill" : "pin",
@@ -142,6 +125,7 @@ struct PopoverRootView: View {
                         active: panelState.isPinned,
                         action: togglePin
                     )
+                    .frame(width: headerControlSize, height: headerControlSize)
                     .brimGlassID("pin", in: headerGlassNS)
                 }
             }
@@ -151,6 +135,56 @@ struct PopoverRootView: View {
         .overlay(alignment: .bottom) {
             if #unavailable(macOS 26.0) {
                 BrimHairline()
+            }
+        }
+    }
+
+    private var layoutMenu: some View {
+        let menu = Menu {
+            Picker(strings.t("Popover Layout", "面板布局"),
+                   selection: Binding(
+                       get: { preferences.popoverLayoutPreset },
+                       set: { preferences.popoverLayoutPreset = $0 }
+                   )) {
+                ForEach(PopoverLayoutPreset.allCases) { preset in
+                    Label(preset.label(strings), systemImage: preset.symbol)
+                        .tag(preset)
+                }
+            }
+            .pickerStyle(.inline)
+        } label: {
+            Image(systemName: preferences.popoverLayoutPreset.symbol)
+                .font(.system(size: 11.5, weight: .medium))
+                .foregroundStyle(isLayoutMenuHovered ? .primary : .secondary)
+                .frame(width: headerControlSize, height: headerControlSize)
+                .contentShape(Circle())
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .frame(width: headerControlSize, height: headerControlSize)
+        .help(strings.t("Change Popover Layout", "切换面板布局"))
+        .accessibilityLabel(strings.t("Popover Layout", "面板布局"))
+        .accessibilityValue(preferences.popoverLayoutPreset.label(strings))
+
+        return Group {
+            if #available(macOS 26.0, *) {
+                menu.glassEffect(.regular.interactive(), in: .circle)
+            } else {
+                menu
+                    .background {
+                        if isLayoutMenuHovered {
+                            let tint: Color = colorScheme == .dark ? .white : .black
+                            Circle()
+                                .fill(tint.opacity(colorScheme == .dark ? 0.10 : 0.06))
+                                .overlay {
+                                    Circle().strokeBorder(
+                                        tint.opacity(colorScheme == .dark ? 0.14 : 0.08), lineWidth: 0.5
+                                    )
+                                }
+                        }
+                    }
+                    .onHover { isLayoutMenuHovered = $0 }
             }
         }
     }

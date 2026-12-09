@@ -8,7 +8,7 @@ import SwiftUI
 /// - the live charge level drawn as a solid fill,
 /// - the sailing lane `[lower…upper]` as a tinted band when Sailing Mode is on,
 /// - the draggable limit handle, and
-/// - micro ticks at 20 / 60 / 80 / 100 with the 80% golden mark highlighted.
+/// - ticks anchored to the available range, with the recommended 80% mark highlighted.
 ///
 /// While dragging, a floating percentage bubble rides above the handle so the value is readable
 /// without hunting for the label; near 60 / 80 / 100 the handle snaps with an alignment haptic.
@@ -35,11 +35,7 @@ struct ChargeLimitSliderView: View {
     private var range: ClosedRange<Double> {
         let lower = Double(limits.first ?? 20)
         let upper = Double(limits.last ?? 100)
-        return lower...max(lower + 1, upper)
-    }
-
-    private var ticks: [Int] {
-        [20, 60, 80, 100].filter { range.contains(Double($0)) }
+        return lower...upper
     }
 
     private var disabledReason: String? {
@@ -63,7 +59,9 @@ struct ChargeLimitSliderView: View {
         VStack(alignment: .leading, spacing: 7) {
             header
             slider
-            tickRow
+            ChargeLimitTickRow(range: range, strings: strings, canAdjust: canAdjust) {
+                apply(snap($0))
+            }
         }
         .accessibilityElement(children: .contain)
     }
@@ -127,8 +125,11 @@ struct ChargeLimitSliderView: View {
     private var slider: some View {
         GeometryReader { geometry in
             let width = max(1, geometry.size.width)
-            let handleX = x(for: Double(displayedLimit), width: width)
-            let chargeX = currentCharge.map { x(for: Double($0), width: width) }
+            let handleX = trackPosition(for: Double(displayedLimit), in: range, width: width)
+            let lowerX = showsSailing
+                ? trackPosition(for: Double(displayedLimit) - Double(sailingDelta), in: range, width: width)
+                : handleX
+            let chargeX = currentCharge.map { trackPosition(for: Double($0), in: range, width: width) }
             let sailingColor = BrimPalette.sailing(for: colorScheme)
 
             ZStack(alignment: .leading) {
@@ -144,24 +145,30 @@ struct ChargeLimitSliderView: View {
                         .frame(width: max(3, chargeX), height: 7)
                 }
 
-                // Sailing lane [lower…upper]
-                if showsSailing {
-                    let lower = max(range.lowerBound, Double(displayedLimit) - Double(sailingDelta))
-                    let lowerX = x(for: lower, width: width)
+                Capsule()
+                    .fill(canAdjust ? Color.primary.opacity(colorScheme == .dark ? 0.55 : 0.34)
+                                     : Color.primary.opacity(0.18))
+                    .frame(width: lowerX, height: 7)
+
+                // Keep the sailing tint above both fills.
+                if showsSailing && handleX > lowerX {
                     Capsule()
                         .fill(sailingColor.opacity(colorScheme == .dark ? 0.34 : 0.26))
                         .overlay {
                             Capsule().strokeBorder(sailingColor.opacity(0.55), lineWidth: 0.8)
                         }
-                        .frame(width: max(2, handleX - lowerX), height: 7)
+                        .frame(width: handleX - lowerX, height: 7)
                         .offset(x: lowerX)
                 }
 
-                // Filled portion up to the limit
-                Capsule()
-                    .fill(canAdjust ? Color.primary.opacity(colorScheme == .dark ? 0.55 : 0.34)
-                                     : Color.primary.opacity(0.18))
-                    .frame(width: max(3, handleX), height: 7)
+                if range.contains(80) {
+                    let notchX = trackPosition(for: 80, in: range, width: width)
+                    Capsule()
+                        .fill(BrimPalette.charging(for: colorScheme).opacity(0.75))
+                        .frame(width: 2, height: 9)
+                        .offset(x: max(0, min(width - 2, notchX - 1)))
+                        .accessibilityHidden(true)
+                }
 
                 // Current charge cursor
                 if let chargeX {
@@ -202,7 +209,7 @@ struct ChargeLimitSliderView: View {
             Circle()
                 .strokeBorder(Color.primary.opacity(0.12), lineWidth: 0.5)
             Circle()
-                .fill(canAdjust ? Color.primary.opacity(0.85) : Color.primary.opacity(0.35))
+                .fill(Color.black.opacity(canAdjust ? 0.75 : 0.45))
                 .padding(5)
         }
         .frame(width: 18, height: 18)
@@ -225,84 +232,6 @@ struct ChargeLimitSliderView: View {
             }
         }
         .accessibilityHidden(true)
-    }
-
-    /// Two deliberate lines: the numeric ticks sit on the track's own scale, and the golden
-    /// recommendation gets its own baseline so a long English label never collides with `100%`.
-    private var tickRow: some View {
-        GeometryReader { geometry in
-            let width = max(1, geometry.size.width)
-            ZStack(alignment: .topLeading) {
-                ForEach(ticks.filter { $0 != 80 }, id: \.self) { tick in
-                    tickButton(tick) { isGolden in
-                        Text("\(tick)%")
-                            .font(.system(size: 10, weight: .medium))
-                            .monospacedDigit()
-                            .foregroundStyle(.secondary)
-                            .fixedSize()
-                    }
-                    .offset(x: tickOffset(for: tick, width: width, label: "\(tick)%"), y: 0)
-                }
-
-                if ticks.contains(80) {
-                    tickButton(80) { _ in
-                        HStack(spacing: 4) {
-                            Text("80%")
-                                .font(.system(size: 10.5, weight: .semibold))
-                            Text("·")
-                                .font(.system(size: 10))
-                                .foregroundStyle(.tertiary)
-                            Text(strings.t("Recommended", "推荐"))
-                                .font(.system(size: 10, weight: .medium))
-                        }
-                        .monospacedDigit()
-                        .foregroundStyle(BrimPalette.charging(for: colorScheme))
-                        .fixedSize()
-                    }
-                    .offset(x: centeredOffset(for: 80, width: width,
-                                              labelWidth: goldenLabelWidth), y: 13)
-                }
-            }
-        }
-        .frame(height: 25)
-    }
-
-    private var goldenLabelWidth: CGFloat {
-        strings.isChinese ? 74 : 112
-    }
-
-    private func tickButton<Label: View>(
-        _ tick: Int, @ViewBuilder label: @escaping (Bool) -> Label
-    ) -> some View {
-        Button {
-            apply(snap(tick))
-        } label: {
-            label(tick == 80).contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .focusEffectDisabled()
-        .disabled(!canAdjust)
-        .help(strings.t("Set limit to \(tick)%", "将上限设为 \(tick)%"))
-        .accessibilityLabel(strings.dashboard.chargeLimit)
-        .accessibilityValue(strings.t("\(tick) percent", "\(tick)%"))
-    }
-
-    /// Center a label on its tick, then keep it inside the card.
-    private func centeredOffset(for tick: Int, width: CGFloat, labelWidth: CGFloat) -> CGFloat {
-        let raw = x(for: Double(tick), width: width) - labelWidth / 2
-        return min(max(0, raw), max(0, width - labelWidth))
-    }
-
-    private func tickOffset(for tick: Int, width: CGFloat, label: String) -> CGFloat {
-        let labelWidth: CGFloat = CGFloat(label.count) * 6.2 + 4
-        let raw = x(for: Double(tick), width: width) - labelWidth / 2
-        return min(max(0, raw), max(0, width - labelWidth))
-    }
-
-    private func x(for value: Double, width: CGFloat) -> CGFloat {
-        let clamped = min(max(value, range.lowerBound), range.upperBound)
-        let fraction = (clamped - range.lowerBound) / (range.upperBound - range.lowerBound)
-        return CGFloat(fraction) * width
     }
 
     private func value(atX x: CGFloat, width: CGFloat) -> Double {
@@ -350,4 +279,78 @@ struct ChargeLimitSliderView: View {
         store.scheduleLimit(value)
         NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
     }
+}
+
+struct ChargeLimitTickRow: View {
+    let range: ClosedRange<Double>
+    let strings: BrimL10n
+    let canAdjust: Bool
+    let apply: (Int) -> Void
+
+    @Environment(\.colorScheme) private var colorScheme
+
+    var ticks: [Int] {
+        let lower = Int(range.lowerBound)
+        let upper = Int(range.upperBound)
+        let middle = lower <= 10 ? 50 : 60
+        return Set([lower, middle, 80, upper].filter { (lower...upper).contains($0) }).sorted()
+    }
+
+    private var recommendedHelp: String {
+        strings.t("80% · Recommended for daily desk use", "80% · 日常插电推荐上限")
+    }
+
+    var body: some View {
+        ChargeLimitTickLayout(range: range, ticks: ticks) {
+            ForEach(ticks, id: \.self) { tick in
+                let recommended = tick == 80
+                Button {
+                    apply(tick)
+                } label: {
+                    Text(recommended ? "\(tick)% ★" : "\(tick)%")
+                        .font(.system(size: 10, weight: recommended ? .semibold : .medium))
+                        .monospacedDigit()
+                        .foregroundStyle(recommended ? BrimPalette.charging(for: colorScheme) : .secondary)
+                        .fixedSize()
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .focusEffectDisabled()
+                .disabled(!canAdjust)
+                .help(recommended ? recommendedHelp : strings.t("Set limit to \(tick)%", "将上限设为 \(tick)%"))
+                .accessibilityLabel(strings.dashboard.chargeLimit)
+                .accessibilityValue(strings.t("\(tick) percent", "\(tick)%"))
+                .accessibilityHint(recommended ? recommendedHelp : "")
+            }
+        }
+    }
+}
+
+private struct ChargeLimitTickLayout: Layout {
+    let range: ClosedRange<Double>
+    let ticks: [Int]
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        CGSize(width: proposal.width ?? subviews.reduce(0) { $0 + $1.sizeThatFits(.unspecified).width }, height: 16)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let dimensions = subviews.map { $0.dimensions(in: .unspecified) }
+        let ascent = dimensions.map { $0[.firstTextBaseline] }.max() ?? 0
+        let descent = dimensions.map { $0.height - $0[.firstTextBaseline] }.max() ?? 0
+        let baseline = bounds.midY + (ascent - descent) / 2
+
+        for (index, subview) in subviews.enumerated() {
+            let size = dimensions[index]
+            let position = trackPosition(for: Double(ticks[index]), in: range, width: bounds.width)
+            let left = max(0, min(bounds.width - size.width, position - size.width / 2))
+            subview.place(at: CGPoint(x: bounds.minX + left, y: baseline - size[.firstTextBaseline]),
+                          anchor: .topLeading, proposal: .unspecified)
+        }
+    }
+}
+
+private func trackPosition(for value: Double, in range: ClosedRange<Double>, width: CGFloat) -> CGFloat {
+    let clamped = min(max(value, range.lowerBound), range.upperBound)
+    return CGFloat((clamped - range.lowerBound) / max(1, range.upperBound - range.lowerBound)) * width
 }

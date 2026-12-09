@@ -4,7 +4,7 @@ import SwiftUI
 /// The popover's two context-adaptive primary actions.
 ///
 /// *On power*: `Top Up` · `Discharge` (or `Pause Limit` on Macs without adapter control).
-/// Calibration and timed pause live one level deeper, in the right-hand button's menu.
+/// Calibration, Sailing Mode and timed pause live in the right-hand button's menu.
 /// *On battery*: `Low Power Mode` · `Top Energy Users`.
 ///
 /// Both buttons share one 1fr : 1fr grid, 32 pt tall, so Chinese and English labels fit a
@@ -24,6 +24,17 @@ struct QuickActionsBar: View {
     private var pausedUntil: Date? { state.config?.disableUntil.flatMap(settingsDaemonDate) }
     private var calibrationTargets: CalibrationTargets { CalibrationTargets(state: state) }
     private var lowPower: LowPowerStatus? { state.lowPowerMode ?? store.lowPowerStatus }
+    var sailingToggleDelta: Int? {
+        guard state.capabilities.chargingControl, state.chargeControlMode != .native,
+              state.upperLimit > 10 else { return nil }
+        let currentDelta = state.config?.lowerLimitDelta ?? max(0, state.upperLimit - state.lowerLimit)
+        return currentDelta > 0 ? 0 : min(5, state.upperLimit - 10)
+    }
+
+    private var canToggleSailing: Bool {
+        sailingToggleDelta != nil && !actions.isBusy && !actions.hasCalibration && store.pendingLimit == nil
+    }
+
     private var canPause: Bool {
         state.capabilities.chargingControl && !actions.hasCalibration && !actions.isBusy
             && store.pendingLimit == nil && !actions.hasChargeOnce
@@ -87,7 +98,8 @@ struct QuickActionsBar: View {
                 tint: BrimPalette.discharge(for: .light),
                 disabled: !actions.canToggleDischarge,
                 help: dischargeHelp,
-                primaryAction: actions.toggleDischarge
+                primaryAction: actions.toggleDischarge,
+                menuDisabled: !actions.canToggleDischarge && !canToggleSailing
             ) {
                 secondaryActions
             }
@@ -99,7 +111,8 @@ struct QuickActionsBar: View {
                 tint: BrimPalette.sailing(for: .light),
                 disabled: !canPause,
                 help: pauseHelp,
-                primaryAction: { pause(hours: 2) }
+                primaryAction: { pause(hours: 2) },
+                menuDisabled: !canPause && !canToggleSailing
             ) {
                 secondaryActions
             }
@@ -123,6 +136,17 @@ struct QuickActionsBar: View {
             }
             .monospacedDigit()
             .disabled(!canPause)
+        }
+        if let delta = sailingToggleDelta {
+            Divider()
+            Button(delta == 0
+                   ? strings.t("Disable Sailing Mode", "关闭巡航模式")
+                   : strings.t("Enable Sailing Mode (\(delta)%)", "开启巡航模式（\(delta)% 区间）")) {
+                guard canToggleSailing else { return }
+                actions.clearFeedback()
+                Task { await store.setLowerLimitDelta(delta) }
+            }
+            .disabled(!canToggleSailing)
         }
     }
 
@@ -271,13 +295,14 @@ struct SplitActionButton<MenuContent: View>: View {
     let primaryAction: () -> Void
     @ViewBuilder let menuContent: () -> MenuContent
     var hasMenu: Bool = true
+    private let menuDisabled: Bool
 
     @Environment(\.colorScheme) private var colorScheme
     @State private var hovered = false
 
     init(
         title: String, symbol: String, active: Bool, tint: Color, disabled: Bool, help: String,
-        primaryAction: @escaping () -> Void,
+        primaryAction: @escaping () -> Void, menuDisabled: Bool? = nil,
         @ViewBuilder menuContent: @escaping () -> MenuContent
     ) {
         self.title = title
@@ -287,6 +312,7 @@ struct SplitActionButton<MenuContent: View>: View {
         self.disabled = disabled
         self.help = help
         self.primaryAction = primaryAction
+        self.menuDisabled = menuDisabled ?? disabled
         self.menuContent = menuContent
     }
 
@@ -302,6 +328,7 @@ struct SplitActionButton<MenuContent: View>: View {
         self.disabled = disabled
         self.help = help
         self.primaryAction = primaryAction
+        self.menuDisabled = true
         self.menuContent = { EmptyView() }
         self.hasMenu = false
     }
@@ -309,6 +336,7 @@ struct SplitActionButton<MenuContent: View>: View {
     var body: some View {
         let cornerRadius: CGFloat = BrimGlass.controlCornerRadius
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        let surfaceDisabled = disabled && menuDisabled
         let content = HStack(spacing: 0) {
             Button(action: primaryAction) {
                 HStack(spacing: 4) {
@@ -327,11 +355,12 @@ struct SplitActionButton<MenuContent: View>: View {
             .buttonStyle(.plain)
             .focusEffectDisabled()
             .disabled(disabled)
+            .opacity(disabled && !surfaceDisabled ? 0.42 : 1)
 
             if hasMenu {
                 Rectangle()
-                    .fill(active ? Color.white.opacity(0.24) : Color.primary.opacity(0.12))
-                    .frame(width: 0.6, height: 15)
+                    .fill(active ? Color.white.opacity(0.20) : Color.primary.opacity(0.10))
+                    .frame(width: 0.5, height: 12)
 
                 Menu {
                     menuContent()
@@ -345,7 +374,7 @@ struct SplitActionButton<MenuContent: View>: View {
                 .menuIndicator(.hidden)
                 .fixedSize()
                 .focusEffectDisabled()
-                .disabled(disabled)
+                .disabled(menuDisabled)
             }
         }
         .foregroundStyle(active ? Color.white : .primary)
@@ -360,11 +389,11 @@ struct SplitActionButton<MenuContent: View>: View {
                     .background {
                         shape.fill(active
                             ? tint.opacity(0.82)
-                            : Color.white.opacity(colorScheme == .dark ? 0.07 : 0.34))
+                            : Color.white.opacity(colorScheme == .dark ? 0.045 : 0.34))
                     }
                     .glassEffect(
-                        active ? .regular.tint(tint.opacity(0.84)).interactive(!disabled)
-                               : .regular.interactive(!disabled),
+                        active ? .regular.tint(tint.opacity(0.84)).interactive(!surfaceDisabled)
+                               : .regular.interactive(!surfaceDisabled),
                         in: .rect(cornerRadius: cornerRadius)
                     )
             } else {
@@ -376,7 +405,7 @@ struct SplitActionButton<MenuContent: View>: View {
                             } else {
                                 shape.fill(BrimGlass.neutralFill(for: colorScheme, elevated: true))
                             }
-                            if !disabled && hovered {
+                            if !surfaceDisabled && hovered {
                                 shape.fill(Color.primary.opacity(0.06))
                             }
                         }
@@ -391,7 +420,7 @@ struct SplitActionButton<MenuContent: View>: View {
             }
         }
         .contentShape(shape)
-        .opacity(disabled ? 0.42 : 1)
+        .opacity(surfaceDisabled ? 0.42 : 1)
         .help(help)
         .accessibilityAddTraits(active ? .isSelected : [])
     }
@@ -417,31 +446,29 @@ struct ProtectionStatusStrip: View {
     private var autoDischargeOn: Bool { config?.autoDischarge == true }
     private var sleepGuardOn: Bool { config?.disableChargingPreSleep == true }
 
-    private var items: [(title: String, symbol: String, tint: Color?)] {
-        var result: [(String, String, Color?)] = []
+    private var items: [(title: String, tint: Color?)] {
+        var result: [(String, Color?)] = []
         if sailingSupported, sailingDelta > 0 {
             let lower = max(0, state.upperLimit - sailingDelta)
             result.append((strings.t("Sailing \(lower)–\(state.upperLimit)%",
                                       "巡航 \(lower)–\(state.upperLimit)%"),
-                           "wind", BrimPalette.sailing(for: colorScheme)))
+                           BrimPalette.sailing(for: colorScheme)))
         }
         if heatOn {
             let threshold = config?.heatProtectionThresholdC
             let label = threshold.map { strings.t("Heat \(Int($0.rounded()))°C", "温控 \(Int($0.rounded()))°C") }
                 ?? strings.t("Heat protection", "高温保护")
-            result.append((label, "thermometer.medium",
-                           heatTriggered ? BrimPalette.fault(for: colorScheme)
+            result.append((label, heatTriggered ? BrimPalette.fault(for: colorScheme)
                                : BrimPalette.discharge(for: colorScheme)))
         }
         if autoDischargeOn {
-            result.append((strings.t("Auto discharge", "自动放电"),
-                           "arrow.down.to.line", BrimPalette.discharge(for: colorScheme)))
+            result.append((strings.t("Auto discharge", "自动放电"), BrimPalette.discharge(for: colorScheme)))
         }
         if sleepGuardOn {
-            result.append((strings.t("Sleep guard", "睡眠防充"), "moon.fill", nil))
+            result.append((strings.t("Sleep guard", "睡眠防充"), nil))
         }
         if state.chargeControlPaused {
-            result.append((strings.t("Limit paused", "限充已暂停"), "pause.circle", nil))
+            result.append((strings.t("Limit paused", "限充已暂停"), nil))
         }
         return result
     }
@@ -449,6 +476,8 @@ struct ProtectionStatusStrip: View {
     var body: some View {
         let items = self.items
         if !items.isEmpty {
+            let allTitles = items.map(\.title).joined(separator: strings.t(", ", "，"))
+            let openSettings = strings.t("Open protection settings", "打开电池保护设置")
             Button {
                 onOpenSettings()
             } label: {
@@ -460,16 +489,11 @@ struct ProtectionStatusStrip: View {
                     Text(strings.t("Protecting:", "守护中："))
                         .font(.system(size: 10.5, weight: .medium))
                         .foregroundStyle(.secondary)
-                    ForEach(Array(items.enumerated()), id: \.offset) { _, item in
-                        HStack(spacing: 3) {
-                            Circle()
-                                .fill(item.tint ?? Color.secondary)
-                                .frame(width: 4, height: 4)
-                                .accessibilityHidden(true)
-                            Text(item.title)
-                                .font(.system(size: 10.5, weight: .medium))
-                                .foregroundStyle(.primary.opacity(0.9))
-                                .lineLimit(1)
+                        .fixedSize()
+                    ViewThatFits(in: .horizontal) {
+                        protectionLabels(items, extraCount: 0)
+                        if items.count > 2 {
+                            protectionLabels(Array(items.prefix(2)), extraCount: items.count - 2)
                         }
                     }
                     Spacer(minLength: 0)
@@ -484,9 +508,33 @@ struct ProtectionStatusStrip: View {
             }
             .buttonStyle(.plain)
             .focusEffectDisabled()
-            .help(strings.t("Open protection settings", "打开电池保护设置"))
-            .accessibilityLabel(items.map(\.title).joined(separator: strings.t(", ", "，")))
+            .help("\(openSettings)\n\(allTitles)")
+            .accessibilityLabel(allTitles)
+            .accessibilityHint(openSettings)
             .brimGlassCard(cornerRadius: 10, horizontalPadding: 0, verticalPadding: 0)
         }
+    }
+
+    private func protectionLabels(_ items: [(title: String, tint: Color?)], extraCount: Int) -> some View {
+        HStack(spacing: 6) {
+            ForEach(Array(items.enumerated()), id: \.offset) { _, item in
+                HStack(spacing: 3) {
+                    Circle()
+                        .fill(item.tint ?? Color.secondary)
+                        .frame(width: 4, height: 4)
+                        .accessibilityHidden(true)
+                    Text(item.title)
+                        .foregroundStyle(.primary.opacity(0.9))
+                        .lineLimit(1)
+                }
+            }
+            if extraCount > 0 {
+                Text("+\(extraCount)")
+                    .foregroundStyle(.secondary)
+                    .monospacedDigit()
+                    .fixedSize()
+            }
+        }
+        .font(.system(size: 10.5, weight: .medium))
     }
 }

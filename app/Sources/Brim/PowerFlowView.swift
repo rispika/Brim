@@ -27,7 +27,7 @@ struct PowerFlowView: View {
 
     var body: some View {
         topologyDiagram
-            .frame(height: 126)
+            .frame(height: 116)
             .brimGlassCard(horizontalPadding: 12, verticalPadding: 8)
     }
 
@@ -55,12 +55,12 @@ struct PowerFlowView: View {
             let adapterCenterY: CGFloat = 15
             let stemTopY: CGFloat = 30
             let busY: CGFloat = 46
-            let bottomCircleY: CGFloat = 78
-            let circleRadius: CGFloat = 15
+            let bottomCircleY: CGFloat = 72
+            let circleRadius: CGFloat = 14
             let nodeTop = bottomCircleY - circleRadius
             let nodeHeight = geometry.size.height - nodeTop
             let nodeCenterY = nodeTop + nodeHeight / 2
-            let arrowGap: CGFloat = 4
+            let arrowGap: CGFloat = 3
             let downArrowTipY = nodeTop - arrowGap
             let leftArrowTipX = leftX + circleRadius + arrowGap
             let headingWidth = w * 0.30
@@ -82,7 +82,7 @@ struct PowerFlowView: View {
 
                     Canvas { context, _ in
                         let dormant = Color.primary.opacity(0.12)
-                        let corner: CGFloat = 10
+                        let corner: CGFloat = 7
 
                         // Route 1: Adapter -> System (top-center down to bus, left, then down into System)
                         let acToSys = Path { p in
@@ -263,7 +263,7 @@ struct PowerFlowView: View {
                     .fill(colorScheme == .dark ? Color.white.opacity(acActive ? 0.14 : 0.06) : Color.black.opacity(acActive ? 0.07 : 0.03))
                 Image(systemName: "powerplug.fill")
                     .font(.system(size: 11.5, weight: .semibold))
-                    .foregroundStyle(acActive ? Color.primary : Color.secondary.opacity(0.65))
+                    .foregroundStyle(acActive ? Color.primary : Color.secondary.opacity(0.82))
             }
             .frame(width: 24, height: 24)
             .overlay(alignment: .topTrailing) {
@@ -306,7 +306,7 @@ struct PowerFlowView: View {
         let iconColor: Color = if let tint {
             tint
         } else {
-            active ? .primary.opacity(0.92) : .secondary.opacity(0.65)
+            active ? .primary.opacity(0.92) : .secondary.opacity(0.82)
         }
         let circleFill: Color = if let tint {
             tint.opacity(colorScheme == .dark ? 0.18 : 0.12)
@@ -323,7 +323,7 @@ struct PowerFlowView: View {
             Color.black.opacity(active ? 0.12 : 0.06)
         }
 
-        return VStack(spacing: 2) {
+        return VStack(spacing: 1) {
             Group {
                 if #available(macOS 26.0, *) {
                     Image(systemName: symbol)
@@ -351,7 +351,7 @@ struct PowerFlowView: View {
                 .foregroundStyle(.secondary)
             Text(watts)
                 .font(.system(size: 12.5, weight: .semibold, design: .rounded))
-                .foregroundStyle(tint ?? (active ? .primary : .secondary))
+                .foregroundStyle(tint ?? (active ? .primary : .primary.opacity(0.72)))
                 .contentTransition(.numericText())
                 .animation(reduceMotion ? nil : .snappy(duration: 0.24), value: watts)
         }

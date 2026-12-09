@@ -165,8 +165,7 @@ struct QuickActionsBar: View {
                 primaryAction: {
                     actions.clearFeedback()
                     Task { await actions.store.setLowPowerMode(enabled: !lowPower.active) }
-                },
-                menuContent: { EmptyView() }
+                }
             )
         }
 

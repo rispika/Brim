@@ -188,38 +188,39 @@ struct SettingsView<DiagnosticsContent: View>: View {
     }
 
     private func detailContainer(section: SettingsSection, strings: BrimL10n) -> some View {
-        ZStack(alignment: .topLeading) {
-            detail(section)
-                .scrollContentBackground(.hidden)
-                .contentMargins(.top, 46, for: .scrollContent)
-                .brimSoftTopScrollEdge()
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-
-            HStack(spacing: 8) {
-                HStack(spacing: 7) {
-                    Image(systemName: section.symbol)
-                        .font(.system(size: 11.5, weight: .semibold))
-                        .foregroundStyle(Color.accentColor)
-                    Text(section.title(strings))
-                        .font(.system(size: 12.5, weight: .semibold))
-                        .foregroundStyle(.primary)
-                        .lineLimit(1)
-                }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 6)
-                .brimFloatingGlassCapsule()
-                .accessibilityAddTraits(.isHeader)
-
-                Spacer(minLength: 0)
+        VStack(spacing: 0) {
+            HStack(spacing: 7) {
+                Image(systemName: section.symbol)
+                    .font(.system(size: 11.5, weight: .semibold))
+                    .foregroundStyle(Color.accentColor)
+                    .accessibilityHidden(true)
+                Text(section.title(strings))
+                    .font(.system(size: 13.5, weight: .semibold))
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+                    .accessibilityAddTraits(.isHeader)
             }
-            .padding(.leading, 18)
-            .padding(.trailing, 16)
-            .padding(.top, 10)
-            .frame(height: 46, alignment: .top)
+            .padding(.leading, 20)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(height: 46)
             .background {
                 Color.clear.overlay {
                     WindowTitleDragArea().allowsHitTesting(true)
                 }
+            }
+
+            BrimHairline()
+
+            detail(section)
+                .scrollContentBackground(.hidden)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .clipped()
+        }
+        .background {
+            if colorScheme == .dark {
+                Color(red: 0.09, green: 0.10, blue: 0.12).opacity(0.50)
+            } else {
+                Color(red: 0.96, green: 0.97, blue: 0.98).opacity(0.60)
             }
         }
     }

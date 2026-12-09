@@ -50,7 +50,6 @@ struct PopoverLayoutTests {
 
     @Test(arguments: [AppLanguage.english, .simplifiedChinese])
     func heroCardFitsThePanelWithItsSlider(language: AppLanguage) throws {
-        let strings = BrimL10n(language: language)
         let state = try JSONDecoder().decode(TelemetryState.self, from: Data("""
         {
             "currentCharge": 78,

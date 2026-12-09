@@ -90,18 +90,18 @@ struct CellBalanceQuadrant: View {
         return VStack(spacing: 3) {
             GeometryReader { geometry in
                 let height = geometry.size.height
-                let markerHeight: CGFloat = 9
+                let markerHeight: CGFloat = 6
                 // A relative scale, shown as a level marker rather than a fill: three near-equal
                 // cells must not look like three identical full bars.
                 ZStack(alignment: .bottomLeading) {
                     RoundedRectangle(cornerRadius: 5, style: .continuous)
                         .fill(BrimGlass.insetFill(for: colorScheme))
-                    RoundedRectangle(cornerRadius: 4, style: .continuous)
+                    DashedMeanLine()
+                        .offset(y: -max(0, min(height - 1, height * meanFraction)))
+                    RoundedRectangle(cornerRadius: 3, style: .continuous)
                         .fill(grade.color)
                         .frame(height: markerHeight)
                         .offset(y: -max(0, min(height - markerHeight, height * fraction - markerHeight / 2)))
-                    DashedMeanLine()
-                        .offset(y: -max(0, min(height - 1, height * meanFraction)))
                 }
             }
             .frame(height: 62)

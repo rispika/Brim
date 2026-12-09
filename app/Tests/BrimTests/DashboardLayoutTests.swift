@@ -6,6 +6,43 @@ import Testing
 @MainActor
 struct DashboardLayoutTests {
     @Test(arguments: [AppLanguage.english, .simplifiedChinese])
+    func toolbarKeepsPickerCenteredAndClearAtMinimumWidth(language: AppLanguage) throws {
+        let strings = BrimL10n(language: language)
+        let toolbar = DashboardToolbar(
+            snapshot: try snapshot(), strings: strings, selectedRange: .constant(.live),
+            onGenerateShareCard: {}
+        )
+        let width: CGFloat = 760
+        #expect(abs(fittingHeight(toolbar, width: width) - 52) < 0.5)
+
+        var titleFrame: CGRect?
+        var pickerFrame: CGRect?
+        var reportFrame: CGRect?
+        let host = NSHostingView(rootView: DashboardToolbarLayout {
+            toolbar.title.onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { titleFrame = $0 }
+            toolbar.rangePicker.onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { pickerFrame = $0 }
+            toolbar.reportButton.onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { reportFrame = $0 }
+        })
+        host.frame = CGRect(x: 0, y: 0, width: width, height: 52)
+        host.layoutSubtreeIfNeeded()
+
+        let title = try #require(titleFrame)
+        let picker = try #require(pickerFrame)
+        let report = try #require(reportFrame)
+        #expect(title.minX >= BrimGlass.trafficLightInset - 0.5)
+        #expect(abs(picker.midX - width / 2) < 0.5)
+        #expect(title.maxX + 10 <= picker.minX)
+        #expect(picker.maxX + 10 <= report.minX)
+        #expect(report.maxX <= width - 15.5)
+        let reportIdealWidth = NSHostingController(rootView: toolbar.reportButton.fixedSize())
+            .sizeThatFits(in: CGSize(width: width, height: 52)).width
+        #expect(abs(report.width - reportIdealWidth) < 0.5)
+        for frame in [title, picker, report] {
+            #expect(frame.minY >= 0 && frame.maxY <= 52)
+        }
+    }
+
+    @Test(arguments: [AppLanguage.english, .simplifiedChinese])
     func heroFitsOnAdapterAndBattery(language: AppLanguage) throws {
         let strings = BrimL10n(language: language)
 

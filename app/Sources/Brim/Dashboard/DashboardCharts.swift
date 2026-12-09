@@ -10,6 +10,7 @@ struct DashboardCharts: View {
     let columns: Int
     let isLoading: Bool
     let emptyMessage: String?
+    let onRetry: (() -> Void)?
     let currentLimit: Int?
     let liveBattery: PowerTelemetry.Battery?
     let livePower: PowerTelemetry?
@@ -84,6 +85,7 @@ struct DashboardCharts: View {
             focusValue: { Double($0.charge) },
             isLoading: isLoading,
             emptyMessage: emptyMessage,
+            onRetry: onRetry,
             strings: strings
         ) { sample in
             DashboardChartReading(charge, DashboardValue.percent(sample.charge), color: chargeColor)
@@ -105,7 +107,7 @@ struct DashboardCharts: View {
                 AreaMark(x: .value(timeLabel, sample.date), y: .value(charge, Double(sample.charge)))
                     .foregroundStyle(
                         .linearGradient(
-                            colors: [chargeColor.opacity(0.22), chargeColor.opacity(0.01)],
+                            colors: [chargeColor.opacity(0.15), chargeColor.opacity(0)],
                             startPoint: .top,
                             endPoint: .bottom
                         )
@@ -250,7 +252,7 @@ struct DashboardCharts: View {
                     )
                     .foregroundStyle(
                         .linearGradient(
-                            colors: [.orange.opacity(0.22), .orange.opacity(0.01)],
+                            colors: [.orange.opacity(0.16), .orange.opacity(0)],
                             startPoint: .top,
                             endPoint: .bottom
                         )
@@ -335,6 +337,7 @@ private struct DashboardHistoryChart<Readings: View, Marks: ChartContent>: View 
     let focusValue: (HistorySample) -> Double?
     let isLoading: Bool
     let emptyMessage: String?
+    var onRetry: (() -> Void)? = nil
     let strings: BrimL10n
     @ViewBuilder let readings: (HistorySample) -> Readings
     @ChartContentBuilder let marks: () -> Marks
@@ -426,6 +429,10 @@ private struct DashboardHistoryChart<Readings: View, Marks: ChartContent>: View 
                             .font(.system(size: 11))
                             .foregroundStyle(.secondary)
                             .multilineTextAlignment(.center)
+                        if let onRetry {
+                            Button(strings.t("Retry", "重试"), action: onRetry)
+                                .controlSize(.small)
+                        }
                     }
                     .padding(.horizontal, 12)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -448,7 +455,7 @@ private struct DashboardHistoryChart<Readings: View, Marks: ChartContent>: View 
                     .allowsHitTesting(false)
                 }
             }
-            .frame(height: 156)
+            .frame(height: 162)
         }
         .brimGlassCard(cornerRadius: 18, horizontalPadding: 16, verticalPadding: 14)
         .onChange(of: range) { selectedTimestamp = nil }
@@ -472,9 +479,9 @@ private struct DashboardHistoryChart<Readings: View, Marks: ChartContent>: View 
             }
         }
         .chartPlotStyle { plot in
-            plot.background(Color.primary.opacity(0.025))
+            plot.background(Color.primary.opacity(0.02), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
         }
-        .chartXScale(domain: time, range: .plotDimension(startPadding: 12, endPadding: 18))
+        .chartXScale(domain: time, range: .plotDimension(startPadding: 4, endPadding: 6))
         .chartYScale(domain: yDomain, range: .plotDimension(padding: 6))
         .chartXAxis {
             AxisMarks(values: .automatic(desiredCount: 5)) { tick in

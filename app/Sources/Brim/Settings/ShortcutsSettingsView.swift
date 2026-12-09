@@ -75,6 +75,7 @@ struct ShortcutsSettingsView: View {
                 }
                 .accessibilityLabel(strings.t("Reset \(actionName)", "重置\(actionName)"))
             }
+            .controlSize(.regular)
 
             if isRecording {
                 SettingsNote(text: recordingError ?? strings.t(
@@ -179,6 +180,7 @@ struct ShortcutsSettingsView: View {
             } label: {
                 Label(strings.t("Open Shortcuts", "打开快捷指令"), systemImage: "arrow.up.forward.app")
             }
+            .controlSize(.regular)
 
             if shortcutsOpenFailed {
                 SettingsNote(text: strings.t("The Shortcuts app could not be opened.", "无法打开快捷指令 App。"),

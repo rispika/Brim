@@ -25,13 +25,15 @@ struct AppearanceSettingsView: View {
                 .disabled(preferences.hideMenuBarIcon)
 
             Section(strings.t("Popover", "弹出面板")) {
-                Picker(strings.t("Layout Preset", "面板布局"),
-                       selection: $preferences.popoverLayoutPreset) {
-                    ForEach(PopoverLayoutPreset.allCases) { preset in
-                        Text(preset.label(strings)).tag(preset)
+                let title = strings.t("Layout Preset", "面板布局")
+                LabeledContent(title) {
+                    Picker(title, selection: $preferences.popoverLayoutPreset) {
+                        ForEach(PopoverLayoutPreset.allCases) { preset in
+                            Text(preset.label(strings)).tag(preset)
+                        }
                     }
+                    .settingsSegmentedPicker()
                 }
-                .pickerStyle(.segmented)
 
                 SettingsNote(text: layoutNote)
             }
@@ -220,6 +222,7 @@ struct AppearanceSettingsView: View {
                             await notificationService.requestAuthorizationIfNeeded()
                         }
                     }
+                    .controlSize(.regular)
                     .settingsGate(permissionIssue, busy: isRequestingPermission)
                 }
             }

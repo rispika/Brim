@@ -85,6 +85,7 @@ struct CalibrationSettingsView: View {
             }
             .disabled(!status.canCancel)
         }
+        .controlSize(.regular)
         .disabled(store.connection != .connected || busy)
     }
 
@@ -93,6 +94,7 @@ struct CalibrationSettingsView: View {
             Task { await store.startCalibration() }
         }
         .buttonStyle(.borderedProminent)
+        .controlSize(.regular)
         .settingsGate(issue, busy: busy)
     }
 

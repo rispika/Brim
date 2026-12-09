@@ -181,6 +181,7 @@ struct ChargingSettingsView: View {
                     }
                 }
             }
+            .controlSize(.regular)
             .settingsGate(pauseIssue, busy: busy || store.pendingLimit != nil)
 
             if let until, until > .now, pauseIssue == nil {

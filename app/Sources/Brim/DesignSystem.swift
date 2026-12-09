@@ -100,11 +100,19 @@ enum BrimPalette {
 }
 
 enum BrimMotion {
-    static let morph: Animation = .spring(response: 0.34, dampingFraction: 0.82, blendDuration: 0.10)
-    static let tactile: Animation = .spring(response: 0.22, dampingFraction: 0.74)
-    static let numeric: Animation = .snappy(duration: 0.24)
+    static let morph: Animation = .spring(duration: 0.22, bounce: 0)
+    static let tactile: Animation = .spring(duration: 0.15, bounce: 0)
+    static let disclosureExpand: Animation = .spring(duration: 0.20, bounce: 0)
+    static let disclosureCollapse: Animation = .easeOut(duration: 0.14)
+    static let hover: Animation = .easeOut(duration: 0.12)
+    static let press: Animation = .easeOut(duration: 0.10)
+    static let numeric: Animation = .snappy(duration: 0.18, extraBounce: 0)
     /// Slow, breathing motion for power-flow particles and the live status dot.
     static let breath: Animation = .easeInOut(duration: 0.9)
+
+    static func disclosure(expanding: Bool) -> Animation {
+        expanding ? disclosureExpand : disclosureCollapse
+    }
 }
 
 // MARK: - Typography Tokens
@@ -236,6 +244,7 @@ private struct BrimGlassPillButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         let cornerRadius: CGFloat = 10
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        let pressed = isEnabled && configuration.isPressed
         let label = configuration.label
             .foregroundStyle(active ? Color.white : .primary)
             .padding(.horizontal, horizontalPadding)
@@ -249,8 +258,6 @@ private struct BrimGlassPillButtonStyle: ButtonStyle {
                                : .regular.interactive(isEnabled),
                         in: .rect(cornerRadius: cornerRadius)
                     )
-                    .scaleEffect(isEnabled && configuration.isPressed ? 0.97 : 1.0)
-                    .animation(reduceMotion ? nil : BrimMotion.tactile, value: configuration.isPressed)
             } else {
                 label
                     .background {
@@ -260,9 +267,7 @@ private struct BrimGlassPillButtonStyle: ButtonStyle {
                             } else {
                                 shape.fill(BrimGlass.neutralFill(for: colorScheme, elevated: true))
                             }
-                            if isEnabled && (configuration.isPressed || hovered) {
-                                shape.fill(Color.primary.opacity(configuration.isPressed ? 0.12 : 0.06))
-                            }
+                            shape.fill(Color.primary.opacity(pressed ? 0.12 : isEnabled && hovered ? 0.06 : 0))
                         }
                     }
                     .overlay {
@@ -275,10 +280,26 @@ private struct BrimGlassPillButtonStyle: ButtonStyle {
                         }
                     }
                     .onHover { hovered = $0 }
+                    .animation(reduceMotion ? nil : BrimMotion.hover, value: hovered)
             }
         }
+        .scaleEffect(pressed && !reduceMotion ? 0.96 : 1)
+        .animation(reduceMotion ? nil : BrimMotion.press, value: pressed)
         .contentShape(shape)
         .opacity(isEnabled ? 1 : 0.42)
+    }
+}
+
+struct BrimPressButtonStyle: ButtonStyle {
+    let scale: CGFloat
+    @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func makeBody(configuration: Configuration) -> some View {
+        let pressed = isEnabled && configuration.isPressed
+        configuration.label
+            .scaleEffect(pressed && !reduceMotion ? scale : 1)
+            .animation(reduceMotion ? nil : BrimMotion.press, value: pressed)
     }
 }
 
@@ -305,55 +326,50 @@ struct BrimChromeIconButton: View {
 
     @State private var hovered = false
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        if #available(macOS 26.0, *) {
-            // Pure neutral `.glass` circle — no colored tint fill; icon glyph & weight indicate active state.
-            Button(action: action) {
-                Image(systemName: symbol)
-                    .font(.system(size: 11.5, weight: active ? .semibold : .medium))
-                    .foregroundStyle(active ? .primary : .secondary)
-                    .frame(width: max(18, size - 8), height: max(18, size - 8))
-            }
-            .buttonStyle(.glass)
-            .buttonBorderShape(.circle)
-            .controlSize(.small)
-            .focusEffectDisabled()
-            .help(help)
-            .accessibilityLabel(help)
-        } else {
-            Button(action: action) {
-                Image(systemName: symbol)
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(active ? .primary : (hovered ? .primary : .secondary))
-                    .frame(width: size, height: size)
+        Button(action: action) {
+            let icon = Image(systemName: symbol)
+                .font(.system(size: 11.5, weight: active ? .semibold : .medium))
+                .foregroundStyle(active || (isEnabled && hovered) ? .primary : .secondary)
+                .contentTransition(reduceMotion ? .identity : .symbolEffect(.replace))
+                .animation(reduceMotion ? nil : BrimMotion.morph, value: symbol)
+                .frame(width: size, height: size)
+                .contentShape(Circle())
+
+            if #available(macOS 26.0, *) {
+                icon.glassEffect(.regular.interactive(isEnabled), in: .circle)
+            } else {
+                icon
                     .background {
                         Circle().fill(legacyFillColor)
                     }
                     .overlay {
-                        if active || hovered {
-                            Circle().strokeBorder(
-                                colorScheme == .dark ? Color.white.opacity(active ? 0.24 : 0.14)
-                                                     : Color.black.opacity(active ? 0.14 : 0.08),
-                                lineWidth: 0.5
-                            )
-                        }
+                        Circle().strokeBorder(
+                            colorScheme == .dark ? Color.white.opacity(active ? 0.24 : 0.14)
+                                                 : Color.black.opacity(active ? 0.14 : 0.08),
+                            lineWidth: 0.5
+                        )
+                        .opacity(active || (isEnabled && hovered) ? 1 : 0)
                     }
-                    .contentShape(Circle())
             }
-            .buttonStyle(.plain)
-            .focusEffectDisabled()
-            .help(help)
-            .accessibilityLabel(help)
-            .onHover { hovered = $0 }
         }
+        .buttonStyle(BrimPressButtonStyle(scale: 0.94))
+        .focusEffectDisabled()
+        .help(help)
+        .accessibilityLabel(help)
+        .onHover { hovered = $0 }
+        .animation(reduceMotion ? nil : BrimMotion.hover, value: hovered)
+        .opacity(isEnabled ? 1 : 0.42)
     }
 
     private var legacyFillColor: Color {
         if active {
             return colorScheme == .dark ? Color.white.opacity(0.18) : Color.black.opacity(0.10)
         }
-        if hovered {
+        if isEnabled && hovered {
             return colorScheme == .dark ? Color.white.opacity(0.10) : Color.black.opacity(0.06)
         }
         return .clear

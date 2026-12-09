@@ -55,6 +55,7 @@ final class EnergyMonitorViewModel {
 struct EnergyConsumersSection: View {
     let panelState: PanelState
     let strings: BrimL10n
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var monitor: EnergyMonitorViewModel { panelState.energyMonitor }
     private var expanded: Bool { panelState.isEnergyExpanded }
@@ -75,26 +76,31 @@ struct EnergyConsumersSection: View {
                         .accessibilityLabel(strings.t("\(monitor.consumers.count) apps", "\(monitor.consumers.count) 个应用"))
                 }
             } action: {
-                // Synchronous toggle so NSPanel auto-height updates cleanly without clipping.
-                panelState.isEnergyExpanded.toggle()
+                let next = !expanded
+                withAnimation(reduceMotion ? nil : BrimMotion.disclosure(expanding: next)) {
+                    panelState.isEnergyExpanded = next
+                }
             }
 
             if expanded {
-                BrimHairline()
-                if monitor.isSampling {
-                    emptyState(strings.t("Sampling running apps…", "正在采样运行中的应用…"))
-                } else if monitor.consumers.isEmpty {
-                    emptyState(strings.t("No apps using significant energy", "暂无高耗能应用"))
-                } else {
-                    let peak = max(monitor.consumers.first?.energyScore ?? 1, 1)
-                    VStack(spacing: 6) {
-                        ForEach(monitor.consumers) { consumer in
-                            EnergyConsumerRow(consumer: consumer, peak: peak, strings: strings) {
-                                monitor.remove(consumer)
+                VStack(alignment: .leading, spacing: 8) {
+                    BrimHairline()
+                    if monitor.isSampling {
+                        emptyState(strings.t("Sampling running apps…", "正在采样运行中的应用…"))
+                    } else if monitor.consumers.isEmpty {
+                        emptyState(strings.t("No apps using significant energy", "暂无高耗能应用"))
+                    } else {
+                        let peak = max(monitor.consumers.first?.energyScore ?? 1, 1)
+                        VStack(spacing: 6) {
+                            ForEach(monitor.consumers) { consumer in
+                                EnergyConsumerRow(consumer: consumer, peak: peak, strings: strings) {
+                                    monitor.remove(consumer)
+                                }
                             }
                         }
                     }
                 }
+                .popoverDisclosureTransition(reduceMotion: reduceMotion)
             }
         }
         .brimGlassCard(horizontalPadding: 12, verticalPadding: 8)

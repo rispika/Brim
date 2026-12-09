@@ -15,6 +15,7 @@ struct LiveMetricsFooter: View {
     private var battery: PowerTelemetry.Battery? { telemetry?.power?.battery }
     private var adapter: PowerTelemetry.Adapter? { telemetry?.power?.adapter }
     private var calc: PowerTelemetry.Calculations? { telemetry?.power?.calculations }
+    private var health: PopoverBatteryHealth { PopoverBatteryHealth(power: telemetry?.power, strings: strings) }
     private var thermalState: ProcessInfo.ThermalState { ProcessInfo.processInfo.thermalState }
 
     var body: some View {
@@ -39,8 +40,8 @@ struct LiveMetricsFooter: View {
             if isExpanded {
                 BrimHairline()
                 VStack(spacing: 5.5) {
-                    metricRow(strings.dashboard.health, healthSummary)
-                        .help(nominalHealthTooltip)
+                    metricRow(strings.dashboard.health, health.summary)
+                        .help(health.explanation)
                     if let capacityText {
                         metricRow(strings.t("Capacity", "满充 / 设计容量"), capacityText)
                     }
@@ -106,17 +107,20 @@ struct LiveMetricsFooter: View {
         .brimGlassCard(horizontalPadding: 12, verticalPadding: 8)
     }
 
-    /// Six core readings, in the order a person checks them: health, temperature, cycles.
     private var collapsedSummary: String? {
+        if let cycles = battery?.cycleCount {
+            let count = strings.t("\(cycles) cycles", "\(cycles) 次循环")
+            if let imbalance = battery?.cellImbalanceMV {
+                return "\(count) · Δ \(imbalance) mV"
+            }
+            return count
+        }
         var parts: [String] = []
-        if let maxHealth = calc?.healthByMaxCapacity, maxHealth > 0 {
-            parts.append(strings.t("Health \(maxHealth)%", "健康度 \(maxHealth)%"))
+        if let reading = health.capacityText {
+            parts.append(strings.t("Health \(reading)", "健康度 \(reading)"))
         }
         if let temp = telemetry?.state?.batteryTemperatureC ?? battery?.temperatureC, temp > 0 {
             parts.append(preferences.temperatureUnit.format(temp))
-        }
-        if let cycles = battery?.cycleCount {
-            parts.append(strings.t("\(cycles) cycles", "\(cycles) 次循环"))
         }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
@@ -124,25 +128,6 @@ struct LiveMetricsFooter: View {
     private var chargeControlMode: String? {
         guard let mode = telemetry?.state?.chargeControlMode else { return nil }
         return mode.daemonLabel(strings: strings)
-    }
-
-    private var healthSummary: String {
-        guard let maxH = calc?.healthByMaxCapacity, maxH > 0 else { return "—" }
-        var pieces = ["\(maxH)%"]
-        if let nomH = calc?.healthByNominalCapacity, nomH > 0, nomH != maxH {
-            pieces.append("\(strings.t("Nom", "标称")) \(nomH)%")
-        }
-        if let wear = calc?.wearPercent, wear > 0 {
-            pieces.append("\(strings.t("Wear", "损耗")) \(wear.formatted(.number.precision(.fractionLength(1))))%")
-        }
-        return pieces.joined(separator: " · ")
-    }
-
-    private var nominalHealthTooltip: String {
-        if let nominal = calc?.healthByNominalCapacity, nominal > 0 {
-            return strings.t("Nominal battery health: \(nominal)%", "标称电池健康度：\(nominal)%")
-        }
-        return strings.t("Nominal battery health is unavailable", "标称电池健康度不可用")
     }
 
     private var cycleSummary: String {
@@ -257,5 +242,42 @@ struct LiveMetricsFooter: View {
                 .lineLimit(1)
                 .minimumScaleFactor(0.80)
         }
+    }
+}
+
+struct PopoverBatteryHealth {
+    let power: PowerTelemetry?
+    let strings: BrimL10n
+
+    private var measuredTenths: Double? {
+        guard let maximum = power?.battery.maxCapacity, maximum > 0,
+              let design = power?.battery.designCapacity, design > 0 else { return nil }
+        return (Double(maximum) * 1_000 / Double(design)).rounded()
+    }
+
+    var capacityText: String? {
+        if let measuredTenths { return percent(tenths: measuredTenths) }
+        if let health = power?.calculations.healthByMaxCapacity, health > 0 { return "\(health)%" }
+        return nil
+    }
+
+    var summary: String {
+        guard let capacityText else { return "—" }
+        guard let measuredTenths, measuredTenths < 1_000 else { return capacityText }
+        // Round capacity once, then derive the displayed wear from that same reading.
+        let wear = percent(tenths: 1_000 - measuredTenths)
+        return strings.t("\(capacityText) · Wear \(wear)", "\(capacityText) · 损耗 \(wear)")
+    }
+
+    var explanation: String {
+        if let nominal = power?.calculations.healthByNominalCapacity, nominal > 0 {
+            return strings.t("Actual full-charge capacity vs. design capacity. macOS System Settings reports \(nominal)%.",
+                             "按实测满充容量与设计容量计算。macOS 系统设置显示为 \(nominal)%。")
+        }
+        return strings.t("Actual full-charge capacity vs. design capacity.", "按实测满充容量与设计容量计算。")
+    }
+
+    private func percent(tenths: Double) -> String {
+        "\((tenths / 10).formatted(.number.precision(.fractionLength(1)).locale(strings.locale)))%"
     }
 }

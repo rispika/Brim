@@ -203,7 +203,7 @@ struct ChargeHeroCard: View {
     /// Battery health as a single short token, or the charging time remaining when health is
     /// unavailable; the hero card never shows a bare “—” with no explanation.
     private var healthText: String {
-        if let health = power?.calculations.healthByMaxCapacity, health > 0 { return "\(health)%" }
+        if let reading = PopoverBatteryHealth(power: power, strings: strings).capacityText { return reading }
         if let minutes = battery?.timeRemainingMinutes, minutes > 0 {
             return (battery?.charging ?? state.charging) == true
                 ? strings.t("~" + compactDuration(minutes: minutes) + " to full",

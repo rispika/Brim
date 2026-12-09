@@ -5,9 +5,18 @@ import SwiftUI
 struct LiveMetricsFooter: View {
     let actions: PopoverActions
     let preferences: AppPreferences
-    @State private var isExpanded = false
-    @State private var showsTechnicalDetail = false
+    @State private var isExpanded: Bool
+    @State private var showsTechnicalDetail: Bool
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    init(actions: PopoverActions, preferences: AppPreferences,
+         isExpanded: Bool = false, showsTechnicalDetail: Bool = false) {
+        self.actions = actions
+        self.preferences = preferences
+        _isExpanded = State(initialValue: isExpanded)
+        _showsTechnicalDetail = State(initialValue: showsTechnicalDetail)
+    }
 
     private var strings: BrimL10n { preferences.strings }
     private var telemetry: TelemetrySnapshot? { actions.store.snapshot }
@@ -34,12 +43,15 @@ struct LiveMetricsFooter: View {
                         .lineLimit(1)
                 }
             } action: {
-                isExpanded.toggle()
+                let next = !isExpanded
+                withAnimation(reduceMotion ? nil : BrimMotion.disclosure(expanding: next)) {
+                    isExpanded = next
+                }
             }
 
             if isExpanded {
-                BrimHairline()
-                VStack(spacing: 5.5) {
+                VStack(alignment: .leading, spacing: 5.5) {
+                    BrimHairline()
                     metricRow(strings.dashboard.health, health.summary)
                         .help(health.explanation)
                     if let capacityText {
@@ -69,7 +81,8 @@ struct LiveMetricsFooter: View {
                         )
                     }
 
-                    DisclosureGroup(isExpanded: $showsTechnicalDetail) {
+                    technicalDisclosureButton
+                    if showsTechnicalDetail {
                         VStack(spacing: 5.5) {
                             metricRow(strings.t("Voltage & Current", "电压与电流"), electricalReading)
                             if let energyText {
@@ -95,16 +108,35 @@ struct LiveMetricsFooter: View {
                             }
                         }
                         .padding(.top, 4)
-                    } label: {
-                        Text(strings.t("More hardware readings", "更多硬件读数"))
-                            .font(.system(size: 11, weight: .medium))
-                            .foregroundStyle(.secondary)
+                        .popoverDisclosureTransition(reduceMotion: reduceMotion)
                     }
-                    .disclosureGroupStyle(.automatic)
                 }
+                .popoverDisclosureTransition(reduceMotion: reduceMotion)
             }
         }
         .brimGlassCard(horizontalPadding: 12, verticalPadding: 8)
+    }
+
+    private var technicalDisclosureButton: some View {
+        Button {
+            let next = !showsTechnicalDetail
+            withAnimation(reduceMotion ? nil : BrimMotion.disclosure(expanding: next)) {
+                showsTechnicalDetail = next
+            }
+        } label: {
+            HStack {
+                Text(strings.t("More hardware readings", "更多硬件读数"))
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(.secondary)
+                Spacer(minLength: 4)
+                PopoverDisclosureChevron(isExpanded: showsTechnicalDetail)
+            }
+            .frame(minHeight: 20)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .focusEffectDisabled()
+        .accessibilityValue(showsTechnicalDetail ? strings.t("Expanded", "已展开") : strings.t("Collapsed", "已折叠"))
     }
 
     private var collapsedSummary: String? {

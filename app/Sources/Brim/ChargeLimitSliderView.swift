@@ -60,7 +60,10 @@ struct ChargeLimitSliderView: View {
             header
             slider
             ChargeLimitTickRow(range: range, strings: strings, canAdjust: canAdjust) {
-                apply(snap($0))
+                let value = snap($0)
+                withAnimation(reduceMotion ? nil : BrimMotion.tactile) {
+                    apply(value)
+                }
             }
         }
         .accessibilityElement(children: .contain)
@@ -85,7 +88,7 @@ struct ChargeLimitSliderView: View {
                 .font(.system(size: 13.5, weight: .semibold, design: .rounded))
                 .foregroundStyle(canAdjust ? .primary : .secondary)
                 .brimNumericDigits()
-                .animation(reduceMotion ? nil : BrimMotion.numeric, value: displayedLimit)
+                .animation(reduceMotion || isDragging ? nil : BrimMotion.numeric, value: displayedLimit)
                 .fixedSize()
                 .accessibilityHidden(true)
 
@@ -213,8 +216,7 @@ struct ChargeLimitSliderView: View {
                 .padding(5)
         }
         .frame(width: 18, height: 18)
-        .scaleEffect(isDragging ? 1.08 : 1)
-        .animation(reduceMotion ? nil : BrimMotion.tactile, value: isDragging)
+        .scaleEffect(isDragging && !reduceMotion ? 1.08 : 1)
         .overlay(alignment: .top) {
             if isDragging {
                 Text("\(displayedLimit)%")
@@ -227,10 +229,11 @@ struct ChargeLimitSliderView: View {
                     .overlay { Capsule().strokeBorder(Color.primary.opacity(0.10), lineWidth: 0.5) }
                     .fixedSize()
                     .offset(y: -22)
-                    .transition(.opacity.combined(with: .scale(scale: 0.9)))
+                    .transition(reduceMotion ? .identity : .opacity.combined(with: .scale(scale: 0.94, anchor: .bottom)))
                     .accessibilityHidden(true)
             }
         }
+        .animation(reduceMotion ? nil : BrimMotion.tactile, value: isDragging)
         .accessibilityHidden(true)
     }
 

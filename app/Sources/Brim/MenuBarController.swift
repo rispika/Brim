@@ -1,6 +1,7 @@
 import AppKit
 import BrimCore
 import Observation
+import QuartzCore
 import SwiftUI
 
 @MainActor
@@ -29,6 +30,7 @@ final class MenuBarController: NSObject, NSWindowDelegate {
     private static let minimumHeight: CGFloat = 220
     private var contentHeight: CGFloat = 440
     private var resizeScheduled = false
+    private var openGeneration = 0
     private let actions: PopoverActions
     private let panel = BrimPanel(
         contentRect: NSRect(x: 0, y: 0, width: panelWidth, height: minimumHeight),
@@ -67,7 +69,7 @@ final class MenuBarController: NSObject, NSWindowDelegate {
         panel.isMovable = false
         panel.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
         panel.level = .popUpMenu
-        panel.animationBehavior = .utilityWindow
+        panel.animationBehavior = .none
 
         let root = PopoverRootView(
             actions: actions,
@@ -176,24 +178,66 @@ final class MenuBarController: NSObject, NSWindowDelegate {
 
     private func openPanel() {
         guard !panelState.isOpen else { return }
+        openGeneration += 1
+        let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        // Measure the hosted layout while the panel is still logically closed.
+        panel.contentView?.layoutSubtreeIfNeeded()
         resizePanel(anchorToStatusItem: true, animated: false)
+        if reduceMotion {
+            NSAnimationContext.runAnimationGroup { context in
+                context.duration = 0
+                panel.animator().alphaValue = 1
+            }
+        } else if !panel.isVisible {
+            panel.alphaValue = 0
+        }
+        panel.ignoresMouseEvents = false
         panelState.isOpen = true
         store.setPopoverOpen(true)
         installOutsideClickMonitors()
         panel.makeKeyAndOrderFront(nil)
+        if !reduceMotion {
+            NSAnimationContext.runAnimationGroup { context in
+                context.duration = 0.11
+                context.timingFunction = CAMediaTimingFunction(name: .easeOut)
+                panel.animator().alphaValue = 1
+            }
+        }
     }
 
     func shutdown() {
-        closePanel()
+        closePanel(animated: false)
         NSStatusBar.system.removeStatusItem(statusItem)
     }
 
-    private func closePanel() {
-        guard panelState.isOpen else { return }
-        panelState.isOpen = false
-        removeOutsideClickMonitors()
-        store.setPopoverOpen(false)
-        panel.orderOut(nil)
+    private func closePanel(animated: Bool = true) {
+        guard panelState.isOpen || !animated else { return }
+        openGeneration += 1
+        let generation = openGeneration
+        if panelState.isOpen {
+            panelState.isOpen = false
+            removeOutsideClickMonitors()
+            store.setPopoverOpen(false)
+        }
+        panel.ignoresMouseEvents = true
+        if animated, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            NSAnimationContext.runAnimationGroup { context in
+                context.duration = 0.09
+                context.timingFunction = CAMediaTimingFunction(name: .easeOut)
+                panel.animator().alphaValue = 0
+            } completionHandler: { [weak self] in
+                MainActor.assumeIsolated {
+                    guard let self, self.openGeneration == generation else { return }
+                    self.panel.orderOut(nil)
+                }
+            }
+        } else {
+            panel.orderOut(nil)
+            NSAnimationContext.runAnimationGroup { context in
+                context.duration = 0
+                panel.animator().alphaValue = 0
+            }
+        }
     }
 
     private func fitContent(height: CGFloat) {
@@ -209,7 +253,7 @@ final class MenuBarController: NSObject, NSWindowDelegate {
                 guard let self else { return }
                 self.resizeScheduled = false
                 guard self.panelState.isOpen else { return }
-                self.resizePanel(anchorToStatusItem: !self.panelState.isPinned, animated: false)
+                self.resizePanel(anchorToStatusItem: !self.panelState.isPinned, animated: true)
             }
         }
     }
@@ -255,17 +299,25 @@ final class MenuBarController: NSObject, NSWindowDelegate {
         guard frame != panel.frame else { return }
 
         if animated, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            let duration = Self.panelResizeDuration(from: panel.frame.height, to: frame.height)
             NSAnimationContext.runAnimationGroup { context in
-                context.duration = 0.14
-                context.timingFunction = CAMediaTimingFunction(name: .easeOut)
+                context.duration = duration
+                context.timingFunction = CAMediaTimingFunction(controlPoints: 0.2, 0.0, 0.0, 1.0)
                 panel.animator().setFrame(frame, display: true)
             }
         } else {
-            panel.setFrame(frame, display: panelState.isOpen)
+            NSAnimationContext.runAnimationGroup { context in
+                context.duration = 0
+                panel.animator().setFrame(frame, display: panelState.isOpen)
+            }
             if let contentView = panel.contentView, contentView.frame.size != frame.size {
                 contentView.frame = NSRect(origin: .zero, size: frame.size)
             }
         }
+    }
+
+    static func panelResizeDuration(from currentHeight: CGFloat, to targetHeight: CGFloat) -> TimeInterval {
+        targetHeight > currentHeight ? 0.19 : 0.14
     }
 
     func windowDidResignKey(_ notification: Notification) {

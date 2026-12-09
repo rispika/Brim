@@ -38,7 +38,9 @@ struct PopoverRootView: View {
                                     scroll.scrollTo("calibration")
                                 }
                             }, revealEnergy: {
-                                panelState.isEnergyExpanded = true
+                                withAnimation(reduceMotion ? nil : BrimMotion.disclosureExpand) {
+                                    panelState.isEnergyExpanded = true
+                                }
                                 if preferences.popoverLayoutPreset != .powerUser {
                                     preferences.popoverLayoutPreset = .powerUser
                                 }
@@ -173,20 +175,20 @@ struct PopoverRootView: View {
             } else {
                 menu
                     .background {
-                        if isLayoutMenuHovered {
-                            let tint: Color = colorScheme == .dark ? .white : .black
-                            Circle()
-                                .fill(tint.opacity(colorScheme == .dark ? 0.10 : 0.06))
-                                .overlay {
-                                    Circle().strokeBorder(
-                                        tint.opacity(colorScheme == .dark ? 0.14 : 0.08), lineWidth: 0.5
-                                    )
-                                }
-                        }
+                        let tint: Color = colorScheme == .dark ? .white : .black
+                        Circle()
+                            .fill(tint.opacity(colorScheme == .dark ? 0.10 : 0.06))
+                            .overlay {
+                                Circle().strokeBorder(
+                                    tint.opacity(colorScheme == .dark ? 0.14 : 0.08), lineWidth: 0.5
+                                )
+                            }
+                            .opacity(isLayoutMenuHovered ? 1 : 0)
                     }
-                    .onHover { isLayoutMenuHovered = $0 }
             }
         }
+        .onHover { isLayoutMenuHovered = $0 }
+        .animation(reduceMotion ? nil : BrimMotion.hover, value: isLayoutMenuHovered)
     }
 
     private var headerAccent: Color {
@@ -243,26 +245,30 @@ struct PopoverRootView: View {
         }
 
         ForEach(widgets(for: preset)) { widget in
-            switch widget {
-            case .powerFlow:
-                if preferences.showPowerFlowInPopover {
-                    PowerFlowView(power: snapshot?.power, state: snapshot?.state, panelState: panelState, strings: strings)
-                }
-            case .powerMode:
-                if preferences.showPowerModeInPopover, let lowPower, lowPower.supported {
-                    PowerModeWidget(actions: actions, status: lowPower, strings: strings)
-                }
-            case .energyConsumers:
-                if preferences.showEnergySectionInPopover {
-                    EnergyConsumersSection(panelState: panelState, strings: strings)
-                        .id("energy-consumers")
-                }
-            case .specifications:
-                if preferences.showMetricsFooterInPopover {
-                    LiveMetricsFooter(actions: actions, preferences: preferences)
+            Group {
+                switch widget {
+                case .powerFlow:
+                    if preferences.showPowerFlowInPopover {
+                        PowerFlowView(power: snapshot?.power, state: snapshot?.state, panelState: panelState, strings: strings)
+                    }
+                case .powerMode:
+                    if preferences.showPowerModeInPopover, let lowPower, lowPower.supported {
+                        PowerModeWidget(actions: actions, status: lowPower, strings: strings)
+                    }
+                case .energyConsumers:
+                    if preferences.showEnergySectionInPopover {
+                        EnergyConsumersSection(panelState: panelState, strings: strings)
+                            .id("energy-consumers")
+                    }
+                case .specifications:
+                    if preferences.showMetricsFooterInPopover {
+                        LiveMetricsFooter(actions: actions, preferences: preferences)
+                    }
                 }
             }
+            .transition(reduceMotion ? .identity : .opacity)
         }
+        .animation(reduceMotion ? nil : BrimMotion.morph, value: preset)
     }
 
     /// Which modules a preset shows, in the user's saved order.
@@ -382,11 +388,7 @@ struct PopoverDisclosureButton<Trailing: View>: View {
                     .foregroundStyle(.primary)
                 Spacer(minLength: 4)
                 trailing()
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 9.5, weight: .semibold))
-                    .foregroundStyle(.secondary)
-                    .rotationEffect(.degrees(isExpanded ? 90 : 0))
-                    .animation(.easeOut(duration: 0.14), value: isExpanded)
+                PopoverDisclosureChevron(isExpanded: isExpanded)
             }
             .frame(minHeight: 20)
             .contentShape(Rectangle())
@@ -397,11 +399,30 @@ struct PopoverDisclosureButton<Trailing: View>: View {
     }
 }
 
+struct PopoverDisclosureChevron: View {
+    let isExpanded: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        Image(systemName: "chevron.right")
+            .font(.system(size: 9.5, weight: .semibold))
+            .foregroundStyle(.secondary)
+            .rotationEffect(.degrees(isExpanded ? 90 : 0))
+            .animation(reduceMotion ? nil : BrimMotion.disclosure(expanding: isExpanded), value: isExpanded)
+            .accessibilityHidden(true)
+    }
+}
+
 struct PopoverHairline: View {
     var body: some View { BrimHairline() }
 }
 
 extension View {
+    func popoverDisclosureTransition(reduceMotion: Bool) -> some View {
+        clipped()
+            .transition(reduceMotion ? .identity : .opacity.combined(with: .offset(y: -4)))
+    }
+
     func popoverSurface(verticalPadding: CGFloat = 10) -> some View {
         brimGlassCard(horizontalPadding: 13, verticalPadding: verticalPadding)
     }

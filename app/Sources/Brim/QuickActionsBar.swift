@@ -297,6 +297,7 @@ struct SplitActionButton<MenuContent: View>: View {
     private let menuDisabled: Bool
 
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var hovered = false
 
     init(
@@ -341,6 +342,8 @@ struct SplitActionButton<MenuContent: View>: View {
                 HStack(spacing: 4) {
                     Image(systemName: symbol)
                         .font(.system(size: 11.5, weight: .semibold))
+                        .contentTransition(reduceMotion ? .identity : .symbolEffect(.replace))
+                        .animation(reduceMotion ? nil : BrimMotion.morph, value: symbol)
                     Text(title)
                         .font(BrimText.controlTitle)
                         .lineLimit(1)
@@ -351,7 +354,7 @@ struct SplitActionButton<MenuContent: View>: View {
                 .padding(.trailing, hasMenu ? 1 : 9)
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(BrimPressButtonStyle(scale: 0.97))
             .focusEffectDisabled()
             .disabled(disabled)
             .opacity(disabled && !surfaceDisabled ? 0.42 : 1)
@@ -389,6 +392,9 @@ struct SplitActionButton<MenuContent: View>: View {
                         shape.fill(active
                             ? tint.opacity(0.82)
                             : Color.white.opacity(colorScheme == .dark ? 0.045 : 0.34))
+                            .overlay {
+                                shape.fill(Color.primary.opacity(!surfaceDisabled && hovered ? 0.06 : 0))
+                            }
                     }
                     .glassEffect(
                         active ? .regular.tint(tint.opacity(0.84)).interactive(!surfaceDisabled)
@@ -404,9 +410,7 @@ struct SplitActionButton<MenuContent: View>: View {
                             } else {
                                 shape.fill(BrimGlass.neutralFill(for: colorScheme, elevated: true))
                             }
-                            if !surfaceDisabled && hovered {
-                                shape.fill(Color.primary.opacity(0.06))
-                            }
+                            shape.fill(Color.primary.opacity(!surfaceDisabled && hovered ? 0.06 : 0))
                         }
                     }
                     .overlay {
@@ -415,11 +419,12 @@ struct SplitActionButton<MenuContent: View>: View {
                                 .allowsHitTesting(false)
                         }
                     }
-                    .onHover { hovered = $0 }
             }
         }
         .contentShape(shape)
         .opacity(surfaceDisabled ? 0.42 : 1)
+        .onHover { hovered = $0 }
+        .animation(reduceMotion ? nil : BrimMotion.hover, value: hovered)
         .help(help)
         .accessibilityAddTraits(active ? .isSelected : [])
     }

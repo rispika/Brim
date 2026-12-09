@@ -4,6 +4,7 @@ import SwiftUI
 struct CellBalanceQuadrant: View {
     let battery: PowerTelemetry.Battery?
     let strings: BrimL10n
+    var fillsRow = false
     @Environment(\.colorScheme) private var colorScheme
 
     private var cells: [Int] { battery?.cellVoltagesMV ?? [] }
@@ -51,6 +52,7 @@ struct CellBalanceQuadrant: View {
                         cellBar(index: index, millivolts: millivolts, mean: mean, domain: domain)
                     }
                 }
+                .frame(maxHeight: fillsRow ? .infinity : nil)
 
                 HStack(spacing: 8) {
                     if let resistance, resistance > 0 {
@@ -76,6 +78,7 @@ struct CellBalanceQuadrant: View {
                 }
             }
         }
+        .frame(maxWidth: .infinity, maxHeight: fillsRow ? .infinity : nil, alignment: .topLeading)
         .brimGlassCard(cornerRadius: BrimGlass.dashboardCardCornerRadius,
                        horizontalPadding: 16, verticalPadding: 14)
     }
@@ -104,7 +107,7 @@ struct CellBalanceQuadrant: View {
                         .offset(y: -max(0, min(height - markerHeight, height * fraction - markerHeight / 2)))
                 }
             }
-            .frame(height: 62)
+            .frame(minHeight: 62, maxHeight: fillsRow ? .infinity : 62)
 
             Text(voltage)
                 .font(.system(size: 11, weight: .semibold, design: .rounded))

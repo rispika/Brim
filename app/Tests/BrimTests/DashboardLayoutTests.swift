@@ -120,6 +120,40 @@ struct DashboardLayoutTests {
         #expect(dashboardAdapterName(nil, strings: strings) == nil)
     }
 
+    @Test(arguments: [AppLanguage.english, .simplifiedChinese])
+    func cellBalanceMatchesPairedChartRowHeight(language: AppLanguage) throws {
+        let strings = BrimL10n(language: language)
+        let snapshot = try snapshot()
+        let rowWidth: CGFloat = 720
+        let chartHeight: CGFloat = 250
+
+        var leftFrame: CGRect?
+        var rightFrame: CGRect?
+        let row = HStack(alignment: .top, spacing: 14) {
+            Color.clear
+                .frame(minWidth: 0, maxWidth: .infinity)
+                .frame(height: chartHeight)
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { leftFrame = $0 }
+            CellBalanceQuadrant(battery: snapshot.power?.battery, strings: strings, fillsRow: true)
+                .frame(minWidth: 0, maxWidth: .infinity)
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { rightFrame = $0 }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+
+        let measuredHeight = fittingHeight(row, width: Double(rowWidth))
+        #expect(abs(measuredHeight - Double(chartHeight)) < 0.5)
+
+        let host = NSHostingView(rootView: row)
+        host.frame = CGRect(x: 0, y: 0, width: rowWidth, height: measuredHeight)
+        host.layoutSubtreeIfNeeded()
+
+        let left = try #require(leftFrame)
+        let right = try #require(rightFrame)
+        #expect(abs(left.minY - right.minY) < 0.5)
+        #expect(abs(left.maxY - right.maxY) < 0.5)
+        #expect(abs(right.height - chartHeight) < 0.5)
+    }
+
     private func fittingHeight(_ view: some View, width: Double, sourceLocation: SourceLocation = #_sourceLocation) -> Double {
         let size = NSHostingController(rootView: view.fixedSize(horizontal: false, vertical: true))
             .sizeThatFits(in: CGSize(width: width, height: .greatestFiniteMagnitude))

@@ -34,7 +34,28 @@ struct DashboardCharts: View {
         let time = startDate...endDate
 
         VStack(spacing: 14) {
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 14), count: columns), spacing: 14) {
+            if columns > 1 {
+                HStack(alignment: .top, spacing: 14) {
+                    chargeChart(samples, time: time)
+                        .frame(minWidth: 0, maxWidth: .infinity)
+                    powerChart(samples, time: time)
+                        .frame(minWidth: 0, maxWidth: .infinity)
+                }
+                .fixedSize(horizontal: false, vertical: true)
+
+                HStack(alignment: .top, spacing: 14) {
+                    temperatureChart(samples, time: time)
+                        .frame(minWidth: 0, maxWidth: .infinity)
+                    if range == .live {
+                        CellBalanceQuadrant(battery: liveBattery, strings: strings, fillsRow: true)
+                            .frame(minWidth: 0, maxWidth: .infinity)
+                    } else {
+                        healthChart(samples, time: time)
+                            .frame(minWidth: 0, maxWidth: .infinity)
+                    }
+                }
+                .fixedSize(horizontal: false, vertical: true)
+            } else {
                 chargeChart(samples, time: time)
                 powerChart(samples, time: time)
                 temperatureChart(samples, time: time)

@@ -1,0 +1,85 @@
+{
+  "$schema": "https://www.raycast.com/schemas/extension.json",
+  "name": "brim",
+  "title": "Brim",
+  "description": "Control Mac battery charging with the local Brim daemon",
+  "icon": "icon.png",
+  "author": "rispika",
+  "license": "GPL-2.0-only",
+  "categories": [
+    "System"
+  ],
+  "platforms": [
+    "macOS"
+  ],
+  "commands": [
+    {
+      "name": "status",
+      "title": "Battery Status",
+      "description": "Read battery charge and configured limit",
+      "mode": "no-view"
+    },
+    {
+      "name": "limit",
+      "title": "Set Charge Limit",
+      "description": "Set the charge limit in percent",
+      "mode": "no-view",
+      "arguments": [
+        {
+          "name": "percent",
+          "placeholder": "10–100",
+          "type": "text",
+          "required": true
+        }
+      ]
+    },
+    {
+      "name": "top-up",
+      "title": "Top Up",
+      "description": "Start a single full charge",
+      "mode": "no-view"
+    },
+    {
+      "name": "ready-by",
+      "title": "Ready By",
+      "description": "Schedule departure charging or enter cancel",
+      "mode": "no-view",
+      "arguments": [
+        {
+          "name": "time",
+          "placeholder": "HH:MM or cancel",
+          "type": "text",
+          "required": true
+        },
+        {
+          "name": "target",
+          "placeholder": "85, 90, 95, 100",
+          "type": "text",
+          "required": false
+        }
+      ]
+    }
+  ],
+  "preferences": [
+    {
+      "name": "binary",
+      "type": "textfield",
+      "required": false,
+      "title": "Brim executable",
+      "description": "Absolute path to the installed Brim CLI",
+      "default": "/Applications/Brim.app/Contents/Helpers/brim-daemon"
+    }
+  ],
+  "scripts": {
+    "build": "ray build -e dist",
+    "dev": "ray develop",
+    "check": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@raycast/api": "2.16.2"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "typescript": "^5.9.3"
+  }
+}

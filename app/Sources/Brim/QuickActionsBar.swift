@@ -26,7 +26,8 @@ struct QuickActionsBar: View {
     private var calibrationTargets: CalibrationTargets { CalibrationTargets(state: state) }
     private var lowPower: LowPowerStatus? { state.lowPowerMode ?? store.lowPowerStatus }
     var sailingToggleDelta: Int? {
-        guard state.capabilities.chargingControl, state.chargeControlMode != .native,
+        guard state.smart?.active.isEmpty != false,
+              state.capabilities.chargingControl, state.chargeControlMode != .native,
               state.upperLimit > 10 else { return nil }
         let currentDelta = state.config?.lowerLimitDelta ?? max(0, state.upperLimit - state.lowerLimit)
         return currentDelta > 0 ? 0 : min(5, state.upperLimit - 10)
@@ -77,6 +78,22 @@ struct QuickActionsBar: View {
             .monospacedDigit()
             .disabled(!actions.canStartTopUp)
 
+            if let smart = state.smart {
+                Divider()
+                if smart.plan != nil {
+                    Button(strings.t("Cancel Ready By", "取消出发前充电")) { Task { await store.smart(.init("cancel")) } }
+                } else {
+                    Menu(strings.t("Ready by next 08:30", "下个 08:30 前充至")) {
+                        ForEach([85, 90, 95, 100].filter { $0 > state.upperLimit }, id: \.self) { target in
+                            Button("\(target)%") {
+                                guard let date = Calendar.current.nextDate(after: .now, matching: DateComponents(hour: 8, minute: 30),
+                                                                           matchingPolicy: .nextTime) else { return }
+                                Task { await store.smart(.init("ready", date: date, target: target)) }
+                            }
+                        }
+                    }
+                }
+            }
             if state.chargeControlMode != .native {
                 let targets = [85, 90, 95].filter { $0 > state.upperLimit }
                 if !targets.isEmpty {
@@ -455,7 +472,12 @@ struct ProtectionStatusStrip: View {
     @Environment(\.colorScheme) private var colorScheme
 
     private var config: DaemonConfig? { state.config }
-    private var sailingDelta: Int { config?.lowerLimitDelta ?? max(0, state.upperLimit - state.lowerLimit) }
+    private var sailingDelta: Int {
+        if let smart = state.smart, !smart.active.isEmpty {
+            return smart.profiles?.first { $0.name == smart.active }?.sailing == true ? state.upperLimit - state.lowerLimit : 0
+        }
+        return config?.lowerLimitDelta ?? max(0, state.upperLimit - state.lowerLimit)
+    }
     private var sailingSupported: Bool { state.capabilities.chargingControl && state.chargeControlMode != .native }
     private var heatOn: Bool { config?.heatProtectionEnabled == true }
     private var heatTriggered: Bool { state.heatProtectionActive == true || state.statusMode == .heatProtection }

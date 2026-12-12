@@ -3,9 +3,19 @@ package main
 // cliChinese maps Brim and Cobra display text to Simplified Chinese.
 // Command names, flags, enum values on the wire, and JSON remain stable.
 var cliChinese = map[string]string{
-	"\nError: Permission Denied":                                                                 "\n错误：权限不足",
-	"\nError: brim daemon is not running":                                                        "\n错误：brim 守护进程未运行",
-	"    The battery can take a minute or more to respond to a new target.":                      "    电池可能需要一分钟或更久才会响应新目标。",
+	"Power profile: %s\n": "电源情景：%s\n",
+	"Adapter %.1f W < load %.1f W. Battery is discharging.\n": "适配器 %.1f W < 负载 %.1f W，电池正在放电。\n",
+	"Check the 5 A e-marked cable or dock port.":              "请检查 5A e-Marker 线材或扩展坞端口。",
+	"Profiles paused": "情景已暂停",
+
+	"Schedule a top-up by local time or show the countdown":                 "按本地时间预约充电或查看倒计时",
+	"Use HH:MM in local time":                                               "请使用本地时间 HH:MM",
+	"Choose 85, 90, 95 or 100":                                              "请选择 85、90、95 或 100",
+	"No pending Ready By plan":                                              "暂无待启动的出发前充电计划",
+	"%d%% by %s · starts in %s\n":                                           "目标 %d%% · 截止 %s · %s 后启动\n",
+	"\nError: Permission Denied":                                            "\n错误：权限不足",
+	"\nError: brim daemon is not running":                                   "\n错误：brim 守护进程未运行",
+	"    The battery can take a minute or more to respond to a new target.": "    电池可能需要一分钟或更久才会响应新目标。",
 	"    The firmware decides when to charge and can continue enforcing the limit during sleep.": "    固件会决定何时充电，并在睡眠期间继续执行充电上限。",
 	"    action: %s\n": "    操作：%s\n",
 	"    brim holds the limit by cutting wall power at the upper limit and restoring it at the lower limit, so any limit works, including below 80%. See the battery state below for whether it is currently charging. The limit is only enforced while brim is awake; it is disabled just before sleep to avoid overcharging.": "    brim 达到上限时切断适配器供电，达到下限时恢复供电，因此也可设置低于 80% 的上限。请查看下方电池状态确认是否在充电。上限只在唤醒时生效，brim 会在睡眠前停用充电以避免过充。",

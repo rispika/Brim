@@ -15,6 +15,16 @@ Brim follows your preferred macOS language by default. Choose **System**, **Engl
 
 *Menu bar popover, battery analytics dashboard, and a one-click report card. [简体中文截图](docs/assets/hero-zh-CN.png)*
 
+## Smart power
+
+In **Settings → Automation → Schedule**, put specific profiles first. Every condition in a profile must match. Display and adapter names use case-insensitive substrings. SSIDs match exactly. Brim never requests location. When Wi-Fi details are unavailable it skips only rules requiring an SSID. Desktop context expires after 90 seconds without the app. Adapter rules work in the daemon alone. A manual limit pauses the current profile for one hour. Top Up holds profile selection until it ends.
+
+Use `brim ready-by 08:30 95` for the next local 08:30, `brim ready-by` to check the estimate and `brim ready-by cancel` to remove a pending plan. Once charging starts use `brim charge cancel`. Choose 85, 90, 95 or 100 above the current ceiling. Leave the Mac awake and powered. The daemon estimates time from pack capacity, charging power and a taper allowance. Heat protection and native macOS policy still apply.
+
+The popover flags sustained battery drain on AC and unexpectedly low PD contracts. A calibration suggestion alone never starts discharge. The dashboard retains daily UTC summaries beyond the 30-day raw history. Its 30-day estimate counts observed time holding at or below 90% on AC and excludes gaps over two minutes. It cannot determine how long an unprotected Mac would have spent above 90%.
+
+See the [Raycast extension](integrations/raycast/) and [WidgetKit signing guide](integrations/widget/).
+
 ## Install
 
 ```bash

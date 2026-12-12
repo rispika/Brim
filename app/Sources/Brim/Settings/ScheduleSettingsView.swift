@@ -14,6 +14,10 @@ struct ScheduleSettingsView: View {
 
     var body: some View {
         Form {
+            if let state = store.snapshot?.state, let smart = state.smart {
+                SmartSections(store: store, strings: strings, state: state, smart: smart)
+                    .disabled(connectionIssue != nil || store.isPerformingAction)
+            }
             Section(strings.t("Schedule Rules", "定时规则")) {
                 HStack {
                     Button {

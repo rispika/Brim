@@ -38,7 +38,10 @@ var (
 // resolveChargeOnceTarget returns the charge percentage a one-time charge aims
 // for. Both variants need a configured limit to hand control back to.
 func resolveChargeOnceTarget(conf config.Config, full bool) (int, error) {
-	limit := conf.UpperLimit()
+	return resolveTargetForLimit(conf.UpperLimit(), full)
+}
+
+func resolveTargetForLimit(limit int, full bool) (int, error) {
 	if limit >= 100 {
 		return 0, ErrChargeLimitDisabled
 	}

@@ -82,6 +82,10 @@ final class MenuBarController: NSObject, NSWindowDelegate {
                 self?.dismissIfUnpinned()
                 self?.windows.showSettings(section)
             },
+            onScheduleCalibration: { [weak self] in
+                self?.dismissIfUnpinned()
+                self?.windows.showCalibrationSchedule()
+            },
             onOpenOnboarding: { [weak self] in self?.openOnboarding() },
             contentHeightChanged: { [weak self] in self?.fitContent(height: $0) }
         )

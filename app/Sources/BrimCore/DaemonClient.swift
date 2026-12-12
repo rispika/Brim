@@ -12,6 +12,15 @@ public struct DaemonClient: Sendable {
         socket = UnixSocketClient(path: resolvedPath)
     }
 
+    public func smart(_ request: SmartRequest) async throws -> String {
+        try await mutate(method: "PUT", resource: "/smart", body: encode(request))
+    }
+
+    public func archive() async throws -> [HealthDay] {
+        let data = try await socket.request(method: "GET", resource: "/archive", body: nil)
+        return try decode([HealthDay].self, from: data)
+    }
+
     public func systemChargeLimit() async throws -> Int {
         let data = try await socket.request(method: "GET", resource: "/system-charge-limit", body: nil)
         return try decode(Int.self, from: data)

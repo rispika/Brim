@@ -78,6 +78,9 @@ struct DashboardView: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 14) {
                         DashboardHealthHero(snapshot: snapshot, strings: strings, temperatureUnit: preferences.temperatureUnit)
+                        if let smart = snapshot?.state?.smart {
+                            AnnualHealth(smart: smart, strings: strings, socketPath: store.socketPath)
+                        }
                         historyContent(isLoading: isLoading, columns: columns, pairedActivity: pairsActivity ? activity : nil)
                         if !pairsActivity {
                             activity

@@ -21,6 +21,7 @@ func (d *Daemon) sampleHistory(now time.Time) {
 		return
 	}
 	state := d.readTelemetryState(b, true)
+	d.smart.archive.record(now.Unix(), b, state)
 	charge := b.SystemChargePercent
 	if state.CurrentCharge != nil {
 		charge = *state.CurrentCharge

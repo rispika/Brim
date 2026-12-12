@@ -109,7 +109,8 @@ public enum DiagnosticsExporter {
         private func redactJSON(_ object: Any) -> Any {
             switch object {
             case let string as String: redact(string)
-            case let dictionary as [String: Any]: dictionary.mapValues(redactJSON)
+            // Profile conditions can include a home or workplace SSID.
+            case let dictionary as [String: Any]: dictionary.filter { $0.key != "smart" }.mapValues(redactJSON)
             case let array as [Any]: array.map(redactJSON)
             default: object
             }

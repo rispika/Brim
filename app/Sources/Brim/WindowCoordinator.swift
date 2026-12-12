@@ -40,6 +40,11 @@ final class WindowCoordinator: NSObject, NSWindowDelegate {
 
     private let settingsRoute = SettingsRoute()
 
+    func showCalibrationSchedule() {
+        settingsRoute.automationSubPage = .secondary
+        showSettings(.automation)
+    }
+
     func showSettings(_ section: SettingsSection? = nil) {
         if let section { settingsRoute.section = section }
         if let settingsWindow {

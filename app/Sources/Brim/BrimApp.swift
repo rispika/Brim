@@ -1,6 +1,7 @@
 import AppKit
 import BrimCore
 import Observation
+import CoreWLAN
 
 @main
 enum BrimApp {
@@ -16,6 +17,7 @@ enum BrimApp {
 
 @MainActor
 private final class BrimAppDelegate: NSObject, NSApplicationDelegate {
+    private var contextTask: Task<Void, Never>?
     private let store = BrimStore()
     private let preferences = AppPreferences()
     private let notificationService = NotificationService()
@@ -40,6 +42,22 @@ private final class BrimAppDelegate: NSObject, NSApplicationDelegate {
         loginItemService.refresh()
         Task { [notificationService] in await notificationService.refreshAuthorizationStatus() }
         store.start()
+        contextTask = Task { [store] in
+            let client = DaemonClient(socketPath: store.socketPath)
+            while !Task.isCancelled {
+                if let profiles = store.snapshot?.state?.smart?.profiles, profiles.contains(where: { $0.enabled }) {
+                    let displays = NSScreen.screens.compactMap { screen -> String? in
+                        guard let id = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? UInt32,
+                              CGDisplayIsBuiltin(id) == 0 else { return nil }
+                        return screen.localizedName
+                    }
+                    let needsSSID = profiles.contains { $0.enabled && !$0.ssid.isEmpty }
+                    let ssid = needsSSID ? CWWiFiClient.shared().interface()?.ssid() : nil
+                    _ = try? await client.smart(.desktop(displays, ssid: ssid ?? ""))
+                }
+                try? await Task.sleep(for: .seconds(20))
+            }
+        }
 
         if !preferences.onboardingCompleted, ProcessInfo.processInfo.environment["BRIM_SKIP_ONBOARDING"] != "1" {
             windowCoordinator.showOnboarding()
@@ -63,6 +81,7 @@ private final class BrimAppDelegate: NSObject, NSApplicationDelegate {
         menuBarController = nil
         hotkeyService.unregisterAll()
         store.onDaemonEvent = nil
+        contextTask?.cancel()
         store.stop()
     }
 

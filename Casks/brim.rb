@@ -7,18 +7,18 @@ cask "brim" do
   desc "Menu bar app to control battery charging on Apple Silicon MacBooks"
   homepage "https://github.com/rispika/Brim"
 
-  depends_on arch: :arm64
-  depends_on macos: :sonoma
-
   livecheck do
     url :url
     strategy :github_latest
   end
 
+  depends_on arch: :arm64
+  depends_on macos: :sonoma
+
   app "Brim.app"
   binary "#{appdir}/Brim.app/Contents/Helpers/brim-daemon", target: "brim"
 
-  uninstall quit: "dev.brim.app",
+  uninstall quit:   "dev.brim.app",
             script: {
               executable: "#{appdir}/Brim.app/Contents/Helpers/brim-daemon",
               args:       ["uninstall"],
@@ -26,13 +26,13 @@ cask "brim" do
             }
 
   zap trash: [
-    "~/Library/Preferences/dev.brim.app.plist",
-    "/Library/Application Support/Brim",
-    "/etc/brim.json",
-    "/etc/batt.state.json",
     "/etc/batt.sleep.json",
-    "/etc/schedules.json",
+    "/etc/batt.state.json",
+    "/etc/brim.json",
     "/etc/history",
+    "/etc/schedules.json",
+    "/Library/Application Support/Brim",
     "/tmp/brim.log",
+    "~/Library/Preferences/dev.brim.app.plist",
   ]
 end

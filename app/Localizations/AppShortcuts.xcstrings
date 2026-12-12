@@ -94,6 +94,48 @@
           }
         }
       }
+    },
+    "Schedule a top-up with ${applicationName}": {
+      "extractionState": "extracted_with_value",
+      "localizations": {
+        "en": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Schedule a top-up with ${applicationName}"
+            ]
+          }
+        },
+        "zh-Hans": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "用 ${applicationName} 预约出发前充电"
+            ]
+          }
+        }
+      }
+    },
+    "Cancel departure charging with ${applicationName}": {
+      "extractionState": "extracted_with_value",
+      "localizations": {
+        "en": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Cancel departure charging with ${applicationName}"
+            ]
+          }
+        },
+        "zh-Hans": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "用 ${applicationName} 取消出发前充电"
+            ]
+          }
+        }
+      }
     }
   },
   "version": "1.0"

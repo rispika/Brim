@@ -235,8 +235,28 @@ func (c *Client) GetPowerTelemetry() (*powerinfo.PowerTelemetry, error) {
 	return &info, nil
 }
 
+// SmartSummary intentionally excludes profile conditions and SSIDs from CLI output.
+type SmartSummary struct {
+	Active     string  `json:"active,omitempty"`
+	Paused     bool    `json:"paused"`
+	Deficit    bool    `json:"deficit"`
+	Bottleneck bool    `json:"bottleneck"`
+	Input      float64 `json:"input"`
+	Load       float64 `json:"load"`
+	Plan       *struct {
+		Deadline int64 `json:"deadline"`
+		Start    int64 `json:"start"`
+		Target   int   `json:"target"`
+	} `json:"plan,omitempty"`
+}
+
 // TelemetryResponse represents unified telemetry returned from the daemon.
 type TelemetryResponse struct {
+	State *struct {
+		Smart      *SmartSummary `json:"smart"`
+		UpperLimit int           `json:"upperLimit"`
+		LowerLimit int           `json:"lowerLimit"`
+	} `json:"state,omitempty"`
 	Power       *powerinfo.PowerTelemetry `json:"power,omitempty"`
 	Calibration *calibration.Status       `json:"calibration,omitempty"`
 }

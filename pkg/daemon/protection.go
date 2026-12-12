@@ -148,7 +148,7 @@ func (d *Daemon) maintainProtections(caps compatibility.Capabilities, startAutoD
 	}
 
 	d.updateHeatProtection()
-	upper := d.conf.UpperLimit()
+	upper, _ := d.limits()
 	autoEligible := d.canAutoDischarge(caps, upper)
 	limitRaised := d.autoDischargeActive && upper > d.autoDischargeLimit
 	if d.autoDischargeActive {
@@ -228,6 +228,10 @@ func (d *Daemon) maintainHeatPause(caps compatibility.Capabilities, upper int) (
 
 func (d *Daemon) automaticLowPowerDesired() (bool, error) {
 	onDischarge, onBattery := d.conf.LowPowerModeOnDischarge(), d.conf.LowPowerModeOnBattery()
+	p := d.profile()
+	if p != nil {
+		onDischarge, onBattery = false, p.BatterySaver
+	}
 	var adapterErr error
 	if onDischarge && d.adapterSleepPolicyCapable() {
 		if d.autoDischargeActive {
@@ -246,7 +250,7 @@ func (d *Daemon) automaticLowPowerDesired() (bool, error) {
 		}
 		if !pluggedIn {
 			threshold := d.conf.LowPowerModeBelowPercent()
-			if threshold == 0 {
+			if p != nil || threshold == 0 {
 				return true, nil
 			}
 			charge, err := d.smc.GetBatteryCharge()

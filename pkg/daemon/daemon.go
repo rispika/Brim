@@ -46,6 +46,7 @@ type Daemon struct {
 	scheduler *Scheduler
 
 	// These services are initialized before any daemon goroutines start.
+	smart         smartRuntime
 	historyStore  *history.Store
 	ruleScheduler *schedule.Engine
 	lowPower      lowpower.LowPowerController
@@ -196,6 +197,8 @@ func (d *Daemon) routes() http.Handler {
 	mux.HandleFunc("POST /calibration/pause", d.postPauseCalibration)
 	mux.HandleFunc("POST /calibration/resume", d.postResumeCalibration)
 	mux.HandleFunc("POST /calibration/cancel", d.postCancelCalibration)
+	mux.HandleFunc("PUT /smart", d.updateSmart)
+	mux.HandleFunc("GET /archive", d.getArchive)
 	mux.HandleFunc("PUT /schedule", d.setSchedule)
 	mux.HandleFunc("PUT /schedule/postpone", d.postponeSchedule)
 	mux.HandleFunc("PUT /schedule/skip", d.skipSchedule)
@@ -293,6 +296,7 @@ func (d *Daemon) start(stateDir string) error {
 	}
 
 	var err error
+	d.smart.init(filepath.Join(stateDir, "smart.json"))
 	d.historyStore, err = history.NewStore(statePath("history"))
 	if err != nil {
 		slog.Warn("battery history unavailable", "error", err)

@@ -26,7 +26,8 @@ func (d *Daemon) isManagedChargeControl() bool {
 func (d *Daemon) ensureManagedChargeLimit(lower, upper int) (bool, error) {
 	switch d.getCapabilities().ChargeControlMode {
 	case compatibility.ChargeControlFirmware:
-		return d.smc.EnsureFirmwareChargeLimit(lower, upper)
+		// Firmware needs distinct thresholds even when sailing is off.
+		return d.smc.EnsureFirmwareChargeLimit(min(lower, upper-1), upper)
 	case compatibility.ChargeControlNative:
 		return d.ensureNativeChargeLimit(upper)
 	default:

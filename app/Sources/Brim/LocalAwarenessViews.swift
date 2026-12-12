@@ -29,9 +29,13 @@ struct AwarenessSettings: View {
             SettingsNote(text: strings.t(
                 "macOS requires full access to read events. Brim only reads titles and times locally. You confirm each top-up.",
                 "macOS 要求授予完整日历访问权限。Brim 仅在本机读取标题与时间，每次预约都需你确认。"))
-            if denied || (departures && EKEventStore.authorizationStatus(for: .event) != .fullAccess) {
+            let access = EKEventStore.authorizationStatus(for: .event)
+            if denied || access == .denied || access == .restricted || (departures && EKEventStore.authorizationStatus(for: .event) != .fullAccess) {
                 SettingsNote(text: strings.t("Allow Calendars in System Settings → Privacy & Security.",
                                             "请在系统设置 → 隐私与安全性中允许访问日历。"), symbol: "calendar.badge.exclamationmark")
+                if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Calendars") {
+                    Link(strings.t("Open Calendar privacy settings", "打开日历隐私设置"), destination: url)
+                }
             }
             if departures {
                 TextField(strings.t("Keywords, comma separated", "关键词（逗号分隔）"), text: $keywords, axis: .vertical)
@@ -48,18 +52,18 @@ struct AwarenessSettings: View {
 }
 
 private actor CalendarReader {
+    private lazy var store = EKEventStore()
     func events(now: Date, hours: Int) -> [Departure] {
         guard EKEventStore.authorizationStatus(for: .event) == .fullAccess else { return [] }
-        let store = EKEventStore()
         let predicate = store.predicateForEvents(withStart: now, end: now.addingTimeInterval(Double(hours) * 3600), calendars: nil)
         return store.events(matching: predicate).compactMap { event in
             guard event.status != .canceled, let title = event.title, let start = event.startDate else { return nil }
-            return Departure(identifier: event.calendarItemIdentifier, title: title, start: start)
+            return Departure(identifier: event.calendarItemIdentifier, title: title, start: start, isAllDay: event.isAllDay)
         }
     }
 }
 
-struct DepartureCard: View {
+struct DepartureCard: ViewModifier {
     let store: BrimStore
     let strings: BrimL10n
     let open: Bool
@@ -73,17 +77,25 @@ struct DepartureCard: View {
 
     private var active: Bool {
         guard enabled, open, let state = store.snapshot?.state, let smart = state.smart else { return false }
-        return state.upperLimit < 100 && smart.plan == nil && state.capabilities.chargingControl
+        return smart.plan == nil && state.capabilities.readyTargets(above: state.upperLimit).contains(100)
             && (state.config?.chargeOnceTarget ?? 0) == 0 && state.statusMode != .calibrating
-            && (state.capabilities.supportedLimits?.contains(100) ?? true)
+            && state.statusMode != .disabled
     }
 
-    var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            if active, let event {
+    func body(content: Content) -> some View {
+        VStack(alignment: .leading, spacing: 7) {
+            suggestion
+            content
+        }
+        .task(id: "\(active)-\(hours)-\(keywords)-\(revision)") { await refresh() }
+    }
+
+    @ViewBuilder private var suggestion: some View {
+        if active, let event {
+            VStack(alignment: .leading, spacing: 6) {
                 Label(event.title, systemImage: "calendar").font(.headline).lineLimit(2)
-                Text(event.start.formatted(date: .abbreviated, time: .shortened))
-                let time = deadline.formatted(date: .abbreviated, time: .shortened)
+                Text(event.start.formatted(.dateTime.month().day().hour().minute().locale(strings.locale)))
+                let time = deadline.formatted(.dateTime.month().day().hour().minute().locale(strings.locale))
                 Text(strings.t("Ready by \(time) · 100%", "\(time) 前充至 100%")).foregroundStyle(.secondary)
                 HStack {
                     Button(strings.t("Schedule top-up", "预约充满")) {
@@ -94,25 +106,28 @@ struct DepartureCard: View {
                     Button(strings.t("Ignore event", "忽略此日程")) { dismiss(event) }
                 }
             }
+            .padding(10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(.quaternary, in: RoundedRectangle(cornerRadius: 10))
+        } else {
+            EmptyView()
         }
-        .padding(active && event != nil ? 10 : 0)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.quaternary, in: RoundedRectangle(cornerRadius: 10))
-        .task(id: "\(active)-\(hours)-\(keywords)-\(revision)") {
-            event = nil
-            guard active else { return }
-            let reader = CalendarReader()
-            while !Task.isCancelled {
-                let now = Date()
-                let events = await reader.events(now: now, hours: hours)
-                guard !Task.isCancelled else { return }
-                let ignored = Set(UserDefaults.standard.stringArray(forKey: key) ?? [])
-                event = Departure.suggestion(events, keywords: keywords, now: now, hours: hours,
-                                             ignored: ignored, limit: store.snapshot?.state?.upperLimit ?? 100,
-                                             hasPlan: store.snapshot?.state?.smart?.plan != nil)
-                if let event { deadline = event.readyBy(now: now) }
-                try? await Task.sleep(for: .seconds(60))
-            }
+    }
+
+    private func refresh() async {
+        event = nil
+        guard active else { return }
+        let reader = CalendarReader()
+        while !Task.isCancelled {
+            let now = Date()
+            let events = await reader.events(now: now, hours: hours)
+            guard !Task.isCancelled else { return }
+            let ignored = Set(UserDefaults.standard.stringArray(forKey: key) ?? [])
+            event = Departure.suggestion(events, keywords: keywords, now: now, hours: hours,
+                                         ignored: ignored, limit: store.snapshot?.state?.upperLimit ?? 100,
+                                         hasPlan: store.snapshot?.state?.smart?.plan != nil)
+            if let event { deadline = event.readyBy(now: now) }
+            try? await Task.sleep(for: .seconds(60))
         }
     }
 
@@ -131,6 +146,8 @@ struct PeripheralSection: View {
     @AppStorage(AppPreferenceKey.peripheralThreshold.rawValue) private var threshold = 20
     @State private var readings: [PeripheralBattery]?
     @State private var expanded = false
+    @State private var nextSample = Date.distantPast
+    private var sampling: Bool { visible && (!compact || expanded) }
 
     var body: some View {
         if enabled {
@@ -143,13 +160,18 @@ struct PeripheralSection: View {
             }
             .padding(10)
             .background(.quaternary, in: RoundedRectangle(cornerRadius: 10))
-            .task(id: visible) {
-                guard visible else { readings = nil; return }
+            .task(id: sampling) {
+                guard sampling else { return }
                 while !Task.isCancelled {
+                    let delay = nextSample.timeIntervalSinceNow
+                    if delay > 0 {
+                        try? await Task.sleep(for: .seconds(min(delay, 120)))
+                        guard !Task.isCancelled else { return }
+                    }
                     let result = await PeripheralBattery.sample()
                     guard !Task.isCancelled else { return }
                     readings = result
-                    try? await Task.sleep(for: .seconds(120))
+                    nextSample = Date().addingTimeInterval(120)
                 }
             }
         }

@@ -47,7 +47,7 @@ struct ScheduleSettingsView: View {
                 }
 
                 if let error = store.actionError {
-                    SettingsActionError(summary: strings.t("The schedule operation failed.", "定时任务操作失败。"),
+                    SettingsActionError(summary: strings.t("Could not update charging plans or schedules.", "无法更新充电计划或定时规则。"),
                                         detail: error)
                 }
             }

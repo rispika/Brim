@@ -16,6 +16,7 @@ struct PortableSettings: View {
         let id = UUID()
         let data: Data
         let fields: [String]
+        let blocked: Bool
     }
 
     var body: some View {
@@ -36,13 +37,18 @@ struct PortableSettings: View {
                 Text(strings.t("These fields will be replaced.", "以下字段将被替换。"))
                 ScrollView {
                     VStack(alignment: .leading, spacing: 10) {
-                        Text(item.fields.joined(separator: "\n")).monospaced().textSelection(.enabled)
+                        Text(item.fields.joined(separator: "\n")).monospacedDigit().textSelection(.enabled)
                         DisclosureGroup(strings.t("Review incoming JSON", "查看待导入的 JSON")) {
                             Text(String(decoding: item.data, as: UTF8.self)).font(.system(.caption, design: .monospaced))
                                 .textSelection(.enabled)
                         }
                     }.frame(maxWidth: .infinity, alignment: .leading)
                 }.frame(maxHeight: 230)
+                if item.blocked {
+                    Label(strings.t("Finish or cancel temporary charging actions before importing.",
+                                    "请先结束或取消临时充电操作，再导入配置。"), systemImage: "exclamationmark.triangle")
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 HStack {
                     Spacer()
                     Button(strings.t("Cancel", "取消")) { preview = nil }.keyboardShortcut(.cancelAction)
@@ -54,7 +60,7 @@ struct PortableSettings: View {
                             await store.loadSchedules()
                             notice = strings.t("Settings imported.", "已导入配置。")
                         }
-                    }.buttonStyle(.borderedProminent)
+                    }.buttonStyle(.borderedProminent).disabled(item.blocked)
                 }
             }.padding(22).frame(width: 410)
         }
@@ -90,7 +96,11 @@ struct PortableSettings: View {
         guard data.count <= 1_048_576 else { throw CocoaError(.fileReadTooLarge) }
         let result = try await client.importSettings(data, dryRun: true, current: preferences.notifications)
         if result.changed.isEmpty { notice = strings.t("Settings already match.", "配置相同，无需更改。") }
-        else { preview = Preview(data: data, fields: result.changed) }
+        else {
+            let current = try await client.exportSettings(notifications: preferences.notifications)
+            let fields = try SettingsDiff(strings: strings).rows(result.changed, from: current, to: data)
+            preview = Preview(data: data, fields: fields, blocked: result.temporaryActionConflict == true)
+        }
     }
 }
 

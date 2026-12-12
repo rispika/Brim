@@ -84,13 +84,14 @@ struct HealthShareCardTests {
     func cardRendersInBothStylesAndLanguages(
         style: HealthShareCardSheet.CardStyle, language: AppLanguage
     ) throws {
-        let card = try makeCard(style: style, language: language)
+        var card = try makeCard(style: style, language: language)
+        card.includeInsights = true
         let renderer = ImageRenderer(content: card)
         renderer.scale = 3
 
         let image = try #require(renderer.cgImage)
         #expect(image.width == 1560)
-        #expect(image.height == 1392)
+        #expect(image.height == 1506)
         let png = try #require(NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]))
         #expect(!png.isEmpty)
     }
@@ -131,6 +132,14 @@ struct HealthShareCardTests {
     ) throws -> HealthShareCardView {
         let snapshot = try JSONDecoder().decode(TelemetrySnapshot.self, from: Data("""
         {
+            "state": {
+                "upperLimit":80,"lowerLimit":75,"chargeControlMode":"legacy","version":"test","updatedAt":"",
+                "capabilities":{"chargingControl":true,"chargeControlMode":"legacy","sleepHooks":true,
+                    "magSafeLED":false,"adapterControl":true,"calibration":true},
+                "smart":{"active":"","paused":false,"wiFiMissing":false,"remind":false,"bottleneck":false,
+                    "deficit":false,"input":0,"load":0,"lastFull":0,"days":30,"drift":5,
+                    "savedSeconds":2592000,"heatEvents":1234}
+            },
             "power": {
                 "Adapter": {"InputVoltage": 20.1, "InputAmperage": 3.3, "RatedWatts": 67},
                 "Battery": {

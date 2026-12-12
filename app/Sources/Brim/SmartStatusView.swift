@@ -3,16 +3,27 @@ import SwiftUI
 
 struct ReadyCountdown: View {
     let plan: ReadyPlan
+    let pluggedIn: Bool?
     let strings: BrimL10n
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 30)) { context in
-            let minutes = max(0, Int(ceil(plan.startDate.timeIntervalSince(context.date) / 60)))
-            let due = plan.dueDate.formatted(date: .abbreviated, time: .shortened)
-            Text(strings.t("\(plan.target)% by \(due) · starts in \(minutes) min",
-                           "\(due) 前充至 \(plan.target)% · \(minutes) 分钟后启动"))
+            let due = plan.dueDate.formatted(.dateTime.month().day().hour().minute().locale(strings.locale))
+            let status = startStatus(at: context.date)
+            Text(strings.t("\(plan.target)% by \(due) · \(status)",
+                           "\(due) 前充至 \(plan.target)% · \(status)"))
                 .monospacedDigit()
         }
+    }
+}
+
+extension ReadyCountdown {
+    func startStatus(at now: Date) -> String {
+        if plan.startDate <= now {
+            return pluggedIn == false ? strings.t("Plug in to start", "接入电源后启动") : strings.t("Starting soon", "即将启动")
+        }
+        let minutes = Int(ceil(plan.startDate.timeIntervalSince(now) / 60))
+        return strings.t("starts in \(minutes) min", "\(minutes) 分钟后启动")
     }
 }
 
@@ -39,7 +50,7 @@ struct SmartStatusView: View {
             }
             if let plan = smart.plan {
                 HStack {
-                    ReadyCountdown(plan: plan, strings: strings)
+                    ReadyCountdown(plan: plan, pluggedIn: state.pluggedIn, strings: strings)
                     Button(strings.t("Cancel", "取消")) { Task { await store.smart(.init("cancel")) } }
                 }
             }

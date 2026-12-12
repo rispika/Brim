@@ -11,7 +11,7 @@ public enum DaemonConnectionState: Equatable, Sendable {
     init(error: any Error) {
         switch error as? DaemonConnectionError {
         case .daemonNotRunning: self = .daemonNotRunning
-        case .permissionDenied: self = .permissionDenied
+        case .permissionDenied, .httpError(403, _): self = .permissionDenied
         default: self = .error(error.localizedDescription)
         }
     }

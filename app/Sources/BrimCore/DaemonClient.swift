@@ -362,6 +362,7 @@ private struct EventParser {
 
 public struct BundlePreview: Decodable, Sendable {
     public var changed: [String]
+    public let temporaryActionConflict: Bool?
     public let notifications: NotificationPreferences
 }
 

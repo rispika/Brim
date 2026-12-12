@@ -3,6 +3,18 @@ import Testing
 @testable import BrimCore
 
 struct EcosystemTests {
+    @Test func allDayTravelUsesLocalMorning() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try #require(TimeZone(identifier: "America/Los_Angeles"))
+        let midnight = try #require(calendar.date(from: DateComponents(year: 2026, month: 3, day: 8)))
+        let event = Departure(identifier: "trip", title: "出差", start: midnight, isAllDay: true, calendar: calendar)
+        let due = event.readyBy(now: midnight.addingTimeInterval(-3600))
+        #expect(calendar.component(.hour, from: event.start) == 8)
+        #expect(calendar.component(.minute, from: event.start) == 30)
+        #expect(calendar.component(.hour, from: due) == 8)
+        #expect(calendar.isDate(due, inSameDayAs: midnight))
+    }
+
     @Test func travelWindowAndOccurrences() {
         let now = Date(timeIntervalSince1970: 1_800_000_000)
         let flight = Departure(identifier: "series", title: "FLIGHT 001", start: now.addingTimeInterval(7200))
@@ -53,7 +65,7 @@ struct EcosystemTests {
                 try connection.writeResponse(#"{"version":1,"upperLimit":80}"#)
             case "PUT /config/bundle?dryRun=true HTTP/1.1":
                 #expect(String(decoding: request.body, as: UTF8.self).contains("onTopUpComplete"))
-                try connection.writeResponse(#"{"changed":["upperLimit"],"notifications":{"enabled":false}}"#)
+                try connection.writeResponse(#"{"temporaryActionConflict":true,"changed":["upperLimit"],"notifications":{"enabled":false}}"#)
             default: Issue.record("Unexpected request")
             }
         }
@@ -63,6 +75,7 @@ struct EcosystemTests {
         let preview = try await client.importSettings(data, dryRun: true, current: .init())
         #expect(preview.changed == ["upperLimit", "notifications"])
         #expect(!preview.notifications.enabled)
+        #expect(preview.temporaryActionConflict == true)
     }
 
     @Test func reportUsesOnlyPublicFields() throws {

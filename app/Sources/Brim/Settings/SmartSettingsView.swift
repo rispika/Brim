@@ -12,21 +12,27 @@ struct SmartSections: View {
                                                        matchingPolicy: .nextTime) ?? Date().addingTimeInterval(3600)
 
     var body: some View {
+        let targets = state.capabilities.readyTargets(above: state.upperLimit)
+        let limits = state.capabilities.profileLimits
         Section(strings.t("Ready By", "出发前充满")) {
             if let plan = smart.plan {
-                ReadyCountdown(plan: plan, strings: strings)
+                ReadyCountdown(plan: plan, pluggedIn: state.pluggedIn, strings: strings)
                 Button(strings.t("Cancel plan", "取消预约")) { submit(.init("cancel")) }
-            } else {
+            } else if !targets.isEmpty {
                 DatePicker(strings.t("Departure", "出发时间"), selection: $date, in: Date()...Date().addingTimeInterval(604800))
+                    .environment(\.locale, strings.locale)
                 Picker(strings.t("Target", "目标电量"), selection: $target) {
-                    ForEach([85, 90, 95, 100], id: \.self) { Text("\($0)%").tag($0) }
+                    ForEach(targets, id: \.self) { Text("\($0)%").tag($0) }
                 }.pickerStyle(.segmented)
+                .onChange(of: targets, initial: true) { _, options in
+                    if !options.contains(target), let last = options.last { target = last }
+                }
                 Text(strings.t("Choose a target above the limit. Keep your Mac awake and plugged in. Timing is an estimate.",
                                "目标须高于当前上限。请保持 Mac 唤醒并接通电源，启动时间为估算值。"))
                     .font(.caption).foregroundStyle(.secondary)
                 Button(strings.t("Schedule top-up", "预约充电")) {
                     submit(.init("ready", date: date, target: target))
-                }.disabled(target <= state.upperLimit || !state.capabilities.chargingControl)
+                }.disabled(!targets.contains(target))
             }
         }
         Section(strings.t("Power profiles", "电源情景")) {
@@ -43,7 +49,7 @@ struct SmartSections: View {
             }
             ForEach(draft.profiles.indices, id: \.self) { index in
                 DisclosureGroup {
-                    ProfileFields(profile: $draft.profiles[index], strings: strings)
+                    ProfileFields(profile: $draft.profiles[index], strings: strings, limits: limits)
                     HStack {
                         Button(strings.t("Move up", "上移")) { draft.profiles.swapAt(index, index - 1) }.disabled(index == 0)
                         Button(strings.t("Move down", "下移")) { draft.profiles.swapAt(index, index + 1) }
@@ -61,14 +67,15 @@ struct SmartSections: View {
                 var profile = PowerProfile()
                 profile.name = strings.t("Desk", "桌面")
                 profile.displays = -2
+                if !limits.contains(profile.limit), let first = limits.first { profile.limit = first }
                 draft.profiles.append(profile)
-            }
+            }.disabled(limits.isEmpty)
         }
         Section(strings.t("Calibration suggestions", "校准建议")) {
             Stepper(strings.t("Days since full charge · \(draft.days)", "距上次满充天数 · \(draft.days)"), value: $draft.days, in: 1...365)
             Stepper(strings.t("Drift for 30 min · \(draft.drift)%", "持续 30 分钟的偏差 · \(draft.drift)%"), value: $draft.drift, in: 1...30)
             Button(strings.t("Save profiles and reminders", "保存情景与提醒")) { submit(.init("settings", settings: draft)) }
-                .disabled(draft == smart.settings || draft.profiles.contains { $0.name.trimmingCharacters(in: .whitespaces).isEmpty })
+                .disabled(draft == smart.settings || draft.profiles.contains { !limits.contains($0.limit) || $0.name.trimmingCharacters(in: .whitespaces).isEmpty })
         }
         .onChange(of: smart.settings, initial: true) { _, settings in draft = settings }
     }
@@ -81,6 +88,7 @@ struct SmartSections: View {
 private struct ProfileFields: View {
     @Binding var profile: PowerProfile
     let strings: BrimL10n
+    let limits: [Int]
 
     var body: some View {
         TextField(strings.t("Name", "名称"), text: $profile.name)
@@ -97,7 +105,13 @@ private struct ProfileFields: View {
             TextField(strings.t("Min", "最低"), value: $profile.minWatts, format: .number)
             TextField(strings.t("Max", "最高"), value: $profile.maxWatts, format: .number)
         }
-        Stepper(strings.t("Limit · \(profile.limit)%", "充电上限 · \(profile.limit)%"), value: $profile.limit, in: 30...100)
+        if limits == Array(30...100) {
+            Stepper(strings.t("Limit · \(profile.limit)%", "充电上限 · \(profile.limit)%"), value: $profile.limit, in: 30...100)
+        } else {
+            Picker(strings.t("Limit", "充电上限"), selection: $profile.limit) {
+                ForEach(limits, id: \.self) { Text("\($0)%").tag($0) }
+            }
+        }
         Toggle(strings.t("Sailing", "巡航"), isOn: $profile.sailing)
         if profile.sailing {
             Stepper(strings.t("Hysteresis · \(profile.band)%", "回差 · \(profile.band)%"), value: $profile.band, in: 1...20)

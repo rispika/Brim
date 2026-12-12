@@ -115,13 +115,13 @@ type smartDisk struct {
 }
 type smartRuntime struct {
 	smartDisk
-	path                           string
-	context                        desktopContext
-	active                         *powerProfile
-	driftSince, deficitSince, last int64
-	remind, bottleneck, deficit    bool
-	input, load                    float64
-	archive                        healthArchive
+	path                                            string
+	context                                         desktopContext
+	active                                          *powerProfile
+	driftSince, deficitSince, bottleneckSince, last int64
+	remind, bottleneck, deficit                     bool
+	input, load                                     float64
+	archive                                         healthArchive
 }
 type smartStatus struct {
 	smartSettings
@@ -177,7 +177,7 @@ func saveAtomic(path string, v any) error {
 
 func (s *smartRuntime) observe(now int64, b BatterySnapshot, manual bool) {
 	if now-s.last > 90 || now < s.last {
-		s.driftSince, s.deficitSince = 0, 0
+		s.driftSince, s.deficitSince, s.bottleneckSince = 0, 0, 0
 	}
 	s.last = now
 	if b.SystemChargePercent >= 100 && b.FullyCharged && now-s.LastFull >= 60 {
@@ -191,18 +191,22 @@ func (s *smartRuntime) observe(now int64, b BatterySnapshot, manual bool) {
 	s.remind = now >= s.Snooze && (now-max(s.First, s.LastFull) >= int64(s.Days)*86400 || drift)
 	s.input, s.load = b.AdapterPower(), b.SystemPower()
 	s.deficit = sustained(&s.deficitSince, now, !manual && b.ExternalConnected && s.input > 0 && s.load > s.input+1, 60)
-	s.bottleneck = false
-	if b.ExternalConnected && b.AdapterRatedWatts >= 100 {
-		for _, pd := range b.AdapterPDProfiles {
-			watts := pd.Watts
-			if watts <= 0 {
-				watts = int(math.Round(pd.VoltageV * pd.MaxCurrentA))
-			}
-			if pd.Active && watts > 0 && watts*10 <= 7*b.AdapterRatedWatts {
-				s.bottleneck = true
-			}
+	activeWatts, maxOfferedWatts := 0, 0
+	for _, pd := range b.AdapterPDProfiles {
+		watts := pd.Watts
+		if watts <= 0 {
+			watts = int(math.Round(pd.VoltageV * pd.MaxCurrentA))
+		}
+		maxOfferedWatts = max(maxOfferedWatts, watts)
+		if pd.Active {
+			activeWatts = watts
 		}
 	}
+	capacity := max(b.AdapterRatedWatts, maxOfferedWatts)
+	slow := b.SlowChargingReason != 0
+	low := activeWatts > 0 && capacity >= 100 && activeWatts*10 <= 7*capacity
+	demand := b.Charging || s.deficit || (activeWatts > 0 && s.load >= float64(activeWatts)*0.85) || slow
+	s.bottleneck = sustained(&s.bottleneckSince, now, b.ExternalConnected && (low || slow) && demand, 60)
 }
 func sustained(since *int64, now int64, condition bool, seconds int64) bool {
 	if !condition {
@@ -310,13 +314,12 @@ func (d *Daemon) smartTick(now time.Time) {
 	s.selectProfile(ts, b, d.conf.ChargeOnceTarget() != 0 || d.calibrationOwnsChargeLimit())
 	plan := s.Plan
 	due := false
-	if plan != nil {
+	if plan != nil && (ts >= plan.Deadline || d.chargeOnceReachedTarget(plan.Target, b.SystemChargePercent)) {
+		s.clearPlan()
+	} else if plan != nil {
 		start := time.Unix(plan.Deadline, 0).Add(-estimateCharge(b, b.SystemChargePercent, plan.Target)).Unix()
 		s.Plan = &readyPlan{Deadline: plan.Deadline, Start: start, Target: plan.Target}
-		due = ts >= start && ts < plan.Deadline && b.ExternalConnected && b.SystemChargePercent < plan.Target
-		if ts >= plan.Deadline {
-			s.clearPlan()
-		}
+		due = ts >= start && b.ExternalConnected
 	}
 	d.loopMu.Unlock()
 	if old != s.active || oldReminder != s.remind || oldDeficit != s.deficit || oldPD != s.bottleneck || (pending != nil && (s.Plan == nil || pending.Start != s.Plan.Start)) {
@@ -403,13 +406,12 @@ func (d *Daemon) updateSmart(w http.ResponseWriter, r *http.Request) {
 		next.Snooze = now + 7*86400
 	case "cancel":
 		next.Plan = nil
-	case "departure":
-		if next.Plan != nil || d.conf.ChargeOnceTarget() != 0 || d.calibrationOwnsChargeLimit() {
-			d.fail(w, 409, errors.New("another charging plan is active"))
+	case "departure", "ready":
+		if (req.Action == "departure" && next.Plan != nil) || d.conf.ChargeOnceTarget() != 0 || d.calibrationOwnsChargeLimit() || !d.conf.DisableUntil().IsZero() {
+			d.fail(w, 409, errors.New("finish or cancel the active top-up, calibration, pause or charging plan first"))
 			return
 		}
-		fallthrough
-	case "ready":
+
 		limit, _ := d.limits()
 		if req.Target <= limit || req.Deadline <= now || req.Deadline > now+7*86400 || req.Target < 85 || req.Target > 100 || req.Target%5 != 0 || !d.getCapabilities().SupportsLimit(req.Target) || !d.getCapabilities().ChargingControl {
 			d.fail(w, 400, errors.New("choose a supported target and a time within seven days"))

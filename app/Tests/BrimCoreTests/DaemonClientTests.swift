@@ -4,6 +4,18 @@ import os
 import Testing
 
 struct DaemonClientTests {
+    @Test func forbiddenIsPermissionDenied() async throws {
+        let path = temporarySocketPath()
+        let server = try MockUnixServer(path: path) { connection in
+            _ = try connection.readRequest()
+            try connection.writeResponse("Forbidden", status: "403 Forbidden")
+        }
+        defer { server.stop() }
+        await #expect(throws: DaemonConnectionError.permissionDenied) {
+            try await DaemonClient(socketPath: path).fetchTelemetry()
+        }
+    }
+
     @Test(arguments: [false, true])
     func telemetryDecodesWithEitherHTTPFraming(chunked: Bool) async throws {
         let path = temporarySocketPath()
@@ -37,6 +49,9 @@ struct DaemonClientTests {
         #expect(state.chargeControlMode == .native)
         #expect(state.capabilities.nativeExactTargets == false)
         #expect(state.capabilities.supportedLimits == [60, 80, 100])
+        #expect(state.capabilities.profileLimits == [60, 80, 100])
+        #expect(state.capabilities.readyTargets(above: 80) == [100])
+        #expect(state.capabilities.readyTargets(above: 100).isEmpty)
         #expect(state.config?.limit == 80)
         #expect(state.config?.controlMagSafeLED == "disabled")
         #expect(state.config?.disableUntil == nil)

@@ -382,7 +382,7 @@ func (f *File) SetLowerLimit(i int) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	upper := f.upperLimitLocked()
-	if i < 0 || i >= upper {
+	if i < 0 || i > upper {
 		panic("lower limit must be between 0 and upper limit")
 	}
 	delta := upper - i

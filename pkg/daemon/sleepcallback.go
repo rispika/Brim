@@ -134,6 +134,9 @@ func (d *Daemon) systemHasPoweredOn() {
 		return
 	}
 	d.loopMu.Lock()
+	// Even a brief sleep breaks the continuous PD demand window.
+	d.smart.bottleneckSince, d.smart.deficitSince = 0, 0
+	d.smart.bottleneck, d.smart.deficit = false, false
 	autoDischarging := d.autoDischargeActive
 	restoreLED := d.magSafeSleepOff
 	d.magSafeSleepOff = false

@@ -521,3 +521,8 @@ func (t *AutoTracker) sync(status Status, discharging bool) (Action, error) {
 	t.owned = true
 	return ActionEnabled, nil
 }
+
+// BelowThreshold ignores invalid readings and uses a strict lower boundary.
+func BelowThreshold(charge, threshold int) bool {
+	return charge >= 0 && charge < threshold && threshold <= 100
+}

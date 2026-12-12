@@ -10,5 +10,29 @@ cask "brim" do
   depends_on arch: :arm64
   depends_on macos: :sonoma
 
+  livecheck do
+    url :url
+    strategy :github_latest
+  end
+
   app "Brim.app"
+  binary "#{appdir}/Brim.app/Contents/Helpers/brim-daemon", target: "brim"
+
+  uninstall quit: "dev.brim.app",
+            script: {
+              executable: "#{appdir}/Brim.app/Contents/Helpers/brim-daemon",
+              args:       ["uninstall"],
+              sudo:       true,
+            }
+
+  zap trash: [
+    "~/Library/Preferences/dev.brim.app.plist",
+    "/Library/Application Support/Brim",
+    "/etc/brim.json",
+    "/etc/batt.state.json",
+    "/etc/batt.sleep.json",
+    "/etc/schedules.json",
+    "/etc/history",
+    "/tmp/brim.log",
+  ]
 end

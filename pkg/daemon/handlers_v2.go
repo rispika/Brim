@@ -16,7 +16,7 @@ import (
 
 var (
 	errDaemonStopping      = errors.New("daemon is shutting down")
-	errLowPowerUnsupported = errors.New("Low Power Mode is not supported on this Mac")
+	errLowPowerUnsupported = errors.New("this Mac does not support Low Power Mode")
 )
 
 func (d *Daemon) registerAutomationRoutes(mux *http.ServeMux) {
@@ -270,8 +270,9 @@ func (d *Daemon) applyPowerMode(scope lowpower.Scope, mode lowpower.PowerMode) e
 
 func (d *Daemon) setAutomaticLowPowerMode(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		OnDischarge *bool `json:"onDischarge"`
-		OnBattery   *bool `json:"onBattery"`
+		OnDischarge  *bool `json:"onDischarge"`
+		OnBattery    *bool `json:"onBattery"`
+		BelowPercent *int  `json:"belowPercent"`
 	}
 	if err := decodeJSON(r, &req); err != nil {
 		d.fail(w, http.StatusBadRequest, err)
@@ -286,6 +287,14 @@ func (d *Daemon) setAutomaticLowPowerMode(w http.ResponseWriter, r *http.Request
 		return
 	}
 	conf := d.conf
+	previousThreshold := conf.LowPowerModeBelowPercent()
+	if req.BelowPercent != nil {
+		if *req.BelowPercent < 0 || *req.BelowPercent > 100 {
+			d.fail(w, http.StatusBadRequest, errors.New("belowPercent must be between 0 and 100"))
+			return
+		}
+		conf.SetLowPowerModeBelowPercent(*req.BelowPercent)
+	}
 	previousDischarge, previousBattery := conf.LowPowerModeOnDischarge(), conf.LowPowerModeOnBattery()
 	if req.OnDischarge != nil {
 		conf.SetLowPowerModeOnDischarge(*req.OnDischarge)
@@ -294,6 +303,7 @@ func (d *Daemon) setAutomaticLowPowerMode(w http.ResponseWriter, r *http.Request
 		conf.SetLowPowerModeOnBattery(*req.OnBattery)
 	}
 	if err := conf.Save(); err != nil {
+		conf.SetLowPowerModeBelowPercent(previousThreshold)
 		conf.SetLowPowerModeOnDischarge(previousDischarge)
 		conf.SetLowPowerModeOnBattery(previousBattery)
 		d.fail(w, http.StatusInternalServerError, err)

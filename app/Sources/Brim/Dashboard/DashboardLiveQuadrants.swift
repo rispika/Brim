@@ -1,13 +1,10 @@
 import BrimCore
 import SwiftUI
 
-/// Two live-only quadrants that were previously buried at the bottom of the dashboard: the cell
-/// voltage balance lab and the USB-C PD handshake. Moving them into the 2×2 live grid means no
-/// tab has an empty grey placeholder any more, and the data people open the dashboard for is the
-/// first thing they see.
 struct CellBalanceQuadrant: View {
     let battery: PowerTelemetry.Battery?
     let strings: BrimL10n
+    var fillsRow = false
     @Environment(\.colorScheme) private var colorScheme
 
     private var cells: [Int] { battery?.cellVoltagesMV ?? [] }
@@ -28,16 +25,6 @@ struct CellBalanceQuadrant: View {
     /// Healthy cells sit within a few millivolts of each other, so a 3.6–4.3 V axis would draw
     /// three identical bars. The axis is the pack mean ±40 mV instead: bar heights show the
     /// drift between cells, and the exact volts stay printed under each bar.
-    private var domain: ClosedRange<Double> {
-        let values = cells.map { Double($0) / 1000 }
-        guard let mean = values.isEmpty ? nil : values.reduce(0, +) / Double(values.count) else {
-            return 3.9...4.1
-        }
-        let low = min(mean - 0.04, values.min() ?? mean)
-        let high = max(mean + 0.04, values.max() ?? mean)
-        return low...high
-    }
-
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
@@ -57,12 +44,15 @@ struct CellBalanceQuadrant: View {
             if cells.isEmpty {
                 placeholder(strings.t("No per-cell readings from this Mac.", "此 Mac 未提供电芯读数。"))
             } else {
+                let readings = cells.map(Double.init)
+                let mean = readings.reduce(0, +) / Double(readings.count)
+                let domain = min(mean - 40, readings.min() ?? mean)...max(mean + 40, readings.max() ?? mean)
                 HStack(alignment: .bottom, spacing: 10) {
-                    ForEach(Array(cells.enumerated()), id: \.offset) { index, millivolts in
-                        cellBar(index: index, millivolts: millivolts)
+                    ForEach(Array(readings.enumerated()), id: \.offset) { index, millivolts in
+                        cellBar(index: index, millivolts: millivolts, mean: mean, domain: domain)
                     }
                 }
-                .frame(height: 92)
+                .frame(maxHeight: fillsRow ? .infinity : nil)
 
                 HStack(spacing: 8) {
                     if let resistance, resistance > 0 {
@@ -77,22 +67,33 @@ struct CellBalanceQuadrant: View {
                                 : strings.t("\(faults) faults", "\(faults) 故障"),
                             warn: faults > 0 || disconnects > 0)
                     Spacer(minLength: 0)
+                    HStack(spacing: 4) {
+                        DashedMeanLine().frame(width: 13)
+                        Text(strings.t("Avg", "均值"))
+                            .font(.system(size: 9.5, weight: .medium))
+                            .foregroundStyle(.secondary)
+                    }
+                    .help(strings.t("The dashed line marks the average cell voltage.", "虚线表示电芯的平均电压。"))
+                    .accessibilityLabel(strings.t("Average cell voltage", "电芯平均电压"))
                 }
             }
         }
+        .frame(maxWidth: .infinity, maxHeight: fillsRow ? .infinity : nil, alignment: .topLeading)
         .brimGlassCard(cornerRadius: BrimGlass.dashboardCardCornerRadius,
                        horizontalPadding: 16, verticalPadding: 14)
     }
 
-    private func cellBar(index: Int, millivolts: Int) -> some View {
-        let value = Double(millivolts) / 1000
+    private func cellBar(index: Int, millivolts: Double, mean: Double, domain: ClosedRange<Double>) -> some View {
+        let voltage = (millivolts / 1000).formatted(.number.precision(.fractionLength(3)).locale(strings.locale)) + " V"
+        let delta = Int((millivolts - mean).rounded())
+        let deviation = (delta < 0 ? "−" : delta > 0 ? "+" : "") + "\(abs(delta)) mV"
         let span = domain.upperBound - domain.lowerBound
-        let fraction = (value - domain.lowerBound) / span
-        let meanFraction = (meanVolts - domain.lowerBound) / span
-        return VStack(spacing: 5) {
+        let fraction = (millivolts - domain.lowerBound) / span
+        let meanFraction = (mean - domain.lowerBound) / span
+        return VStack(spacing: 3) {
             GeometryReader { geometry in
                 let height = geometry.size.height
-                let markerHeight: CGFloat = 9
+                let markerHeight: CGFloat = 6
                 // A relative scale, shown as a level marker rather than a fill: three near-equal
                 // cells must not look like three identical full bars.
                 ZStack(alignment: .bottomLeading) {
@@ -100,32 +101,32 @@ struct CellBalanceQuadrant: View {
                         .fill(BrimGlass.insetFill(for: colorScheme))
                     DashedMeanLine()
                         .offset(y: -max(0, min(height - 1, height * meanFraction)))
-                    RoundedRectangle(cornerRadius: 4, style: .continuous)
+                    RoundedRectangle(cornerRadius: 3, style: .continuous)
                         .fill(grade.color)
                         .frame(height: markerHeight)
                         .offset(y: -max(0, min(height - markerHeight, height * fraction - markerHeight / 2)))
                 }
             }
-            .frame(height: 62)
+            .frame(minHeight: 62, maxHeight: fillsRow ? .infinity : 62)
 
-            Text(value.formatted(.number.precision(.fractionLength(3))))
+            Text(voltage)
                 .font(.system(size: 11, weight: .semibold, design: .rounded))
                 .monospacedDigit()
                 .foregroundStyle(.primary)
+            Text(deviation)
+                .font(.system(size: 9.5))
+                .monospacedDigit()
+                .foregroundStyle(.secondary)
             Text(strings.t("Cell \(index + 1)", "电芯 \(index + 1)"))
                 .font(.system(size: 9.5, weight: .medium))
                 .foregroundStyle(.secondary)
         }
+        .lineLimit(1)
+        .minimumScaleFactor(0.8)
         .frame(maxWidth: .infinity)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(strings.t("Cell \(index + 1)", "电芯 \(index + 1)"))
-        .accessibilityValue("\(value.formatted(.number.precision(.fractionLength(3)))) V")
-    }
-
-    private var meanVolts: Double {
-        let values = cells.map { Double($0) / 1000 }
-        guard !values.isEmpty else { return 4.0 }
-        return values.reduce(0, +) / Double(values.count)
+        .accessibilityValue(strings.t("\(voltage), \(deviation) from average", "\(voltage)，偏离均值 \(deviation)"))
     }
 
     private func reading(_ label: String, _ value: String, warn: Bool) -> some View {
@@ -154,6 +155,7 @@ struct CellBalanceQuadrant: View {
 struct PDProfileQuadrant: View {
     let power: PowerTelemetry?
     let strings: BrimL10n
+    var fillsRow = false
     @Environment(\.colorScheme) private var colorScheme
 
     private var adapter: PowerTelemetry.Adapter? { power?.adapter }
@@ -182,7 +184,6 @@ struct PDProfileQuadrant: View {
                 Text(strings.t("No PD contract on this connection.", "当前连接没有 PD 协商档位。"))
                     .font(.system(size: 11))
                     .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
             } else {
                 HStack(spacing: 6) {
                     ForEach(profiles) { profile in
@@ -226,6 +227,7 @@ struct PDProfileQuadrant: View {
                 }
             }
         }
+        .frame(maxWidth: .infinity, maxHeight: fillsRow ? .infinity : nil, alignment: .topLeading)
         .brimGlassCard(cornerRadius: BrimGlass.dashboardCardCornerRadius,
                        horizontalPadding: 16, verticalPadding: 14)
     }
@@ -235,7 +237,7 @@ struct PDProfileQuadrant: View {
         let tint = BrimPalette.sailing(for: colorScheme)
         let watts = "\(profile.watts)W"
         let volts = "\(profile.voltageV.formatted(.number.precision(.fractionLength(0...1))))V"
-        let amps = "\(profile.maxCurrentA.formatted(.number.precision(.fractionLength(1))))A"
+        let amps = "\(profile.maxCurrentA.formatted(.number.precision(.fractionLength(0...2)).locale(strings.locale)))A"
         let primary: Color = isActive ? Color.white : .primary
         let secondaryColor: Color = isActive ? Color.white.opacity(0.92) : Color.secondary
         let tertiaryColor: Color = isActive ? Color.white.opacity(0.80) : Color.secondary.opacity(0.8)
@@ -266,7 +268,7 @@ struct PDProfileQuadrant: View {
             }
         }
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(profile.watts) W \(profile.voltageV) V")
+        .accessibilityLabel("\(profile.watts) W, \(volts), \(amps)")
         .accessibilityValue(isActive ? strings.t("Active", "当前档位") : strings.t("Available", "可用档位"))
     }
 }

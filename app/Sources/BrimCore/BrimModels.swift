@@ -47,6 +47,7 @@ public struct DaemonConfig: Codable, Sendable {
     public let turnOffMagSafeLEDOnSleep: Bool?
     public let lowPowerModeOnDischarge: Bool?
     public let lowPowerModeOnBattery: Bool?
+    public let lowPowerModeBelowPercent: Int?
 }
 
 public enum PowerMode: String, Codable, Sendable, CaseIterable {

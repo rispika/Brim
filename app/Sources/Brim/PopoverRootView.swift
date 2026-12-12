@@ -9,17 +9,20 @@ struct PopoverRootView: View {
     let togglePin: () -> Void
     let close: () -> Void
     let onOpenDashboard: () -> Void
-    let onOpenSettings: () -> Void
+    let onOpenSettings: (SettingsSection?) -> Void
     let onOpenOnboarding: () -> Void
     let contentHeightChanged: (CGFloat) -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var colorScheme
     @Namespace private var headerGlassNS
     @State private var isCalibrationExpanded = true
+    @State private var isLayoutMenuHovered = false
 
     private var store: BrimStore { actions.store }
     private var strings: BrimL10n { preferences.strings }
     private var lowPower: LowPowerStatus? { store.snapshot?.state?.lowPowerMode ?? store.lowPowerStatus }
     private let headerHeight: CGFloat = 38
+    private let headerControlSize: CGFloat = 26
 
     var body: some View {
         VStack(spacing: 0) {
@@ -29,13 +32,16 @@ struct PopoverRootView: View {
                 ScrollView(.vertical, showsIndicators: false) {
                     VStack(alignment: .leading, spacing: 7) {
                         if store.connection == .connected {
+                            DaemonVersionBanner(store: store, strings: strings)
                             connectedContent(focusCalibration: {
                                 isCalibrationExpanded = true
                                 withAnimation(reduceMotion ? nil : .easeOut(duration: 0.18)) {
                                     scroll.scrollTo("calibration")
                                 }
                             }, revealEnergy: {
-                                panelState.isEnergyExpanded = true
+                                withAnimation(reduceMotion ? nil : BrimMotion.disclosureExpand) {
+                                    panelState.isEnergyExpanded = true
+                                }
                                 if preferences.popoverLayoutPreset != .powerUser {
                                     preferences.popoverLayoutPreset = .powerUser
                                 }
@@ -99,42 +105,22 @@ struct PopoverRootView: View {
 
             BrimGlassGroup(spacing: 4) {
                 HStack(spacing: 4) {
-                    Menu {
-                        Picker(strings.t("Popover Layout", "面板布局"),
-                               selection: Binding(
-                                   get: { preferences.popoverLayoutPreset },
-                                   set: { preferences.popoverLayoutPreset = $0 }
-                               )) {
-                            ForEach(PopoverLayoutPreset.allCases) { preset in
-                                Label(preset.label(strings), systemImage: preset.symbol)
-                                    .tag(preset)
-                            }
-                        }
-                        .pickerStyle(.inline)
-                    } label: {
-                        Image(systemName: preferences.popoverLayoutPreset.symbol)
-                            .font(.system(size: 11.5, weight: .medium))
-                            .foregroundStyle(.secondary)
-                    }
-                    .menuStyle(.borderlessButton)
-                    .menuIndicator(.hidden)
-                    .fixedSize()
-                    .frame(width: 26, height: 26)
-                    .help(strings.t("Change Popover Layout", "切换面板布局"))
-                    .accessibilityLabel(strings.t("Popover Layout", "面板布局"))
-                    .accessibilityValue(preferences.popoverLayoutPreset.label(strings))
+                    layoutMenu
+                        .brimGlassID("layout", in: headerGlassNS)
 
                     BrimChromeIconButton(
                         symbol: "chart.xyaxis.line",
                         help: strings.t("Open Dashboard", "打开仪表盘"),
                         action: onOpenDashboard
                     )
+                    .frame(width: headerControlSize, height: headerControlSize)
                     .brimGlassID("dashboard", in: headerGlassNS)
                     BrimChromeIconButton(
                         symbol: "gearshape",
                         help: strings.t("Open Settings", "打开设置"),
-                        action: onOpenSettings
+                        action: { onOpenSettings(nil) }
                     )
+                    .frame(width: headerControlSize, height: headerControlSize)
                     .brimGlassID("settings", in: headerGlassNS)
                     BrimChromeIconButton(
                         symbol: panelState.isPinned ? "pin.fill" : "pin",
@@ -142,6 +128,7 @@ struct PopoverRootView: View {
                         active: panelState.isPinned,
                         action: togglePin
                     )
+                    .frame(width: headerControlSize, height: headerControlSize)
                     .brimGlassID("pin", in: headerGlassNS)
                 }
             }
@@ -153,6 +140,56 @@ struct PopoverRootView: View {
                 BrimHairline()
             }
         }
+    }
+
+    private var layoutMenu: some View {
+        let menu = Menu {
+            Picker(strings.t("Popover Layout", "面板布局"),
+                   selection: Binding(
+                       get: { preferences.popoverLayoutPreset },
+                       set: { preferences.popoverLayoutPreset = $0 }
+                   )) {
+                ForEach(PopoverLayoutPreset.allCases) { preset in
+                    Label(preset.label(strings), systemImage: preset.symbol)
+                        .tag(preset)
+                }
+            }
+            .pickerStyle(.inline)
+        } label: {
+            Image(systemName: preferences.popoverLayoutPreset.symbol)
+                .font(.system(size: 11.5, weight: .medium))
+                .foregroundStyle(isLayoutMenuHovered ? .primary : .secondary)
+                .frame(width: headerControlSize, height: headerControlSize)
+                .contentShape(Circle())
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .frame(width: headerControlSize, height: headerControlSize)
+        .help(strings.t("Change Popover Layout", "切换面板布局"))
+        .accessibilityLabel(strings.t("Popover Layout", "面板布局"))
+        .accessibilityValue(preferences.popoverLayoutPreset.label(strings))
+
+        return Group {
+            if #available(macOS 26.0, *) {
+                menu.glassEffect(.regular.interactive(), in: .circle)
+            } else {
+                menu
+                    .background {
+                        let tint: Color = colorScheme == .dark ? .white : .black
+                        Circle()
+                            .fill(tint.opacity(colorScheme == .dark ? 0.10 : 0.06))
+                            .overlay {
+                                Circle().strokeBorder(
+                                    tint.opacity(colorScheme == .dark ? 0.14 : 0.08), lineWidth: 0.5
+                                )
+                            }
+                            .opacity(isLayoutMenuHovered ? 1 : 0)
+                    }
+            }
+        }
+        .onHover { isLayoutMenuHovered = $0 }
+        .animation(reduceMotion ? nil : BrimMotion.hover, value: isLayoutMenuHovered)
     }
 
     private var headerAccent: Color {
@@ -209,26 +246,30 @@ struct PopoverRootView: View {
         }
 
         ForEach(widgets(for: preset)) { widget in
-            switch widget {
-            case .powerFlow:
-                if preferences.showPowerFlowInPopover {
-                    PowerFlowView(power: snapshot?.power, state: snapshot?.state, panelState: panelState, strings: strings)
-                }
-            case .powerMode:
-                if preferences.showPowerModeInPopover, let lowPower, lowPower.supported {
-                    PowerModeWidget(actions: actions, status: lowPower, strings: strings)
-                }
-            case .energyConsumers:
-                if preferences.showEnergySectionInPopover {
-                    EnergyConsumersSection(panelState: panelState, strings: strings)
-                        .id("energy-consumers")
-                }
-            case .specifications:
-                if preferences.showMetricsFooterInPopover {
-                    LiveMetricsFooter(actions: actions, preferences: preferences)
+            Group {
+                switch widget {
+                case .powerFlow:
+                    if preferences.showPowerFlowInPopover {
+                        PowerFlowView(power: snapshot?.power, state: snapshot?.state, panelState: panelState, strings: strings)
+                    }
+                case .powerMode:
+                    if preferences.showPowerModeInPopover, let lowPower, lowPower.supported {
+                        PowerModeWidget(actions: actions, status: lowPower, strings: strings)
+                    }
+                case .energyConsumers:
+                    if preferences.showEnergySectionInPopover {
+                        EnergyConsumersSection(panelState: panelState, strings: strings)
+                            .id("energy-consumers")
+                    }
+                case .specifications:
+                    if preferences.showMetricsFooterInPopover {
+                        LiveMetricsFooter(actions: actions, preferences: preferences)
+                    }
                 }
             }
+            .transition(reduceMotion ? .identity : .opacity)
         }
+        .animation(reduceMotion ? nil : BrimMotion.morph, value: preset)
     }
 
     /// Which modules a preset shows, in the user's saved order.
@@ -348,11 +389,7 @@ struct PopoverDisclosureButton<Trailing: View>: View {
                     .foregroundStyle(.primary)
                 Spacer(minLength: 4)
                 trailing()
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 9.5, weight: .semibold))
-                    .foregroundStyle(.secondary)
-                    .rotationEffect(.degrees(isExpanded ? 90 : 0))
-                    .animation(.easeOut(duration: 0.14), value: isExpanded)
+                PopoverDisclosureChevron(isExpanded: isExpanded)
             }
             .frame(minHeight: 20)
             .contentShape(Rectangle())
@@ -363,11 +400,30 @@ struct PopoverDisclosureButton<Trailing: View>: View {
     }
 }
 
+struct PopoverDisclosureChevron: View {
+    let isExpanded: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        Image(systemName: "chevron.right")
+            .font(.system(size: 9.5, weight: .semibold))
+            .foregroundStyle(.secondary)
+            .rotationEffect(.degrees(isExpanded ? 90 : 0))
+            .animation(reduceMotion ? nil : BrimMotion.disclosure(expanding: isExpanded), value: isExpanded)
+            .accessibilityHidden(true)
+    }
+}
+
 struct PopoverHairline: View {
     var body: some View { BrimHairline() }
 }
 
 extension View {
+    func popoverDisclosureTransition(reduceMotion: Bool) -> some View {
+        clipped()
+            .transition(reduceMotion ? .identity : .opacity.combined(with: .offset(y: -4)))
+    }
+
     func popoverSurface(verticalPadding: CGFloat = 10) -> some View {
         brimGlassCard(horizontalPadding: 13, verticalPadding: verticalPadding)
     }

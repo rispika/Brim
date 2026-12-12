@@ -5,6 +5,11 @@ struct CalibrationSettingsView: View {
     let store: BrimStore
     let preferences: AppPreferences
 
+    @State private var confirmation = CalibrationConfirmation()
+    @State private var cron = ""
+    @State private var weekday = 1
+    @State private var time = Date()
+    private var savedCron: String { state?.config?.cron ?? "" }
     private var strings: BrimL10n { preferences.strings }
     private var state: TelemetryState? { store.snapshot?.state }
     private var status: CalibrationStatus? { store.snapshot?.activeCalibration }
@@ -21,6 +26,7 @@ struct CalibrationSettingsView: View {
         Form {
             statusSection
             parameterSection
+            scheduleSection
             guideSection
 
             if let error = store.actionError {
@@ -28,6 +34,52 @@ struct CalibrationSettingsView: View {
             }
         }
         .formStyle(.grouped)
+        .onChange(of: savedCron, initial: true) { _, value in cron = value }
+        .calibrationAlert($confirmation, strings: strings, store: store)
+    }
+
+    private var scheduleSection: some View {
+        Section(strings.t("Recurring Calibration", "周期校准")) {
+            HStack {
+                Picker(strings.t("Weekly", "每周"), selection: $weekday) {
+                    ForEach(0..<7, id: \.self) { day in
+                        Text(Calendar.current.weekdaySymbols[day]).tag(day)
+                    }
+                }
+                DatePicker("", selection: $time, displayedComponents: .hourAndMinute)
+                    .labelsHidden()
+                Button(strings.t("Fill Cron", "填入 Cron")) {
+                    let parts = Calendar.current.dateComponents([.hour, .minute], from: time)
+                    cron = "\(parts.minute ?? 0) \(parts.hour ?? 0) * * \(weekday)"
+                }
+            }
+            HStack {
+                TextField("Cron", text: $cron, prompt: Text("0 9 1 * *"))
+                Button(strings.t("Save", "保存")) {
+                    let value = cron.trimmingCharacters(in: .whitespacesAndNewlines)
+                    Task { await store.changeCalibrationSchedule(.set(value)) }
+                }
+                .disabled(cron.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+            if !savedCron.isEmpty {
+                if let raw = store.snapshot?.calibration?.scheduledAt, !raw.hasPrefix("0001"),
+                   let date = settingsDaemonDate(raw) {
+                    LabeledContent(strings.t("Next calibration", "下次校准"), value: date.formatted())
+                }
+                HStack {
+                    Button(strings.t("Postpone 1 hour", "延期 1 小时")) {
+                        Task { await store.changeCalibrationSchedule(.postponeHour) }
+                    }
+                    Button(strings.t("Skip next", "跳过本次")) {
+                        Task { await store.changeCalibrationSchedule(.skip) }
+                    }
+                    Button(strings.t("Disable schedule", "关闭计划")) {
+                        Task { await store.changeCalibrationSchedule(.set("")) }
+                    }
+                }
+            }
+        }
+        .settingsGate(issue, busy: busy)
     }
 
     private var statusSection: some View {
@@ -85,14 +137,16 @@ struct CalibrationSettingsView: View {
             }
             .disabled(!status.canCancel)
         }
+        .controlSize(.regular)
         .disabled(store.connection != .connected || busy)
     }
 
     private var startButton: some View {
         Button(strings.t("Start Calibration Now", "立即开始校准")) {
-            Task { await store.startCalibration() }
+            confirmation.request()
         }
         .buttonStyle(.borderedProminent)
+        .controlSize(.regular)
         .settingsGate(issue, busy: busy)
     }
 
@@ -142,6 +196,35 @@ struct CalibrationSettingsView: View {
                 .accessibilityHint(step.help(targets, strings))
             }
             SettingsNote(text: CalibrationStep.safetyNote(strings), symbol: "info.circle")
+        }
+    }
+}
+
+struct CalibrationConfirmation {
+    private(set) var pending = false
+    mutating func request() { pending = true }
+    mutating func resolve(_ approved: Bool) -> Bool {
+        defer { pending = false }
+        return pending && approved
+    }
+}
+
+extension View {
+    func calibrationAlert(_ state: Binding<CalibrationConfirmation>, strings: BrimL10n, store: BrimStore) -> some View {
+        alert(strings.t("Start calibration?", "开始校准？"), isPresented: Binding(
+            get: { state.wrappedValue.pending },
+            set: { if !$0 { _ = state.wrappedValue.resolve(false) } }
+        )) {
+            Button(strings.t("Cancel", "取消"), role: .cancel) {}
+            Button(strings.t("Start calibration", "开始校准"), role: .destructive) {
+                guard state.wrappedValue.resolve(true) else { return }
+                Task { await store.startCalibration() }
+            }
+        } message: {
+            Text(strings.t(
+                "Keep your Mac plugged in for several hours. Brim will discharge to a low level, charge to 100%, hold at full charge, then return to your limit.",
+                "请保持连接电源数小时。Brim 会先放电至低电量，再充至 100%，满电保持后回落至设定上限。"
+            ))
         }
     }
 }

@@ -11,13 +11,18 @@ struct DashboardHealthHero: View {
     let snapshot: TelemetrySnapshot?
     let strings: BrimL10n
     let temperatureUnit: TemperatureUnit
-    let onGenerateShareCard: () -> Void
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    init(snapshot: TelemetrySnapshot?, strings: BrimL10n, temperatureUnit: TemperatureUnit,
+         onGenerateShareCard _: (() -> Void)? = nil) {
+        self.snapshot = snapshot
+        self.strings = strings
+        self.temperatureUnit = temperatureUnit
+    }
+
     private var battery: PowerTelemetry.Battery? { snapshot?.power?.battery }
     private var calculations: PowerTelemetry.Calculations? { snapshot?.power?.calculations }
-    private var adapter: PowerTelemetry.Adapter? { snapshot?.power?.adapter }
     private var state: TelemetryState? { snapshot?.state }
 
     private var health: Int? {
@@ -70,10 +75,8 @@ struct DashboardHealthHero: View {
 
     private var charge: Int? { state?.currentCharge ?? battery?.systemChargePercent }
     private var limit: Int? { state?.upperLimit }
-    private var lowerLimit: Int? { state?.lowerLimit }
-    private var showsSailing: Bool {
-        guard let limit, let lowerLimit, state?.chargeControlMode != .native else { return false }
-        return lowerLimit < limit
+    private var statusMode: BrimStatusMode? {
+        state?.displayStatusMode(battery: battery, hasCalibration: snapshot?.activeCalibration != nil)
     }
     private var temperature: Double? { state?.batteryTemperatureC ?? battery?.temperatureC }
 
@@ -96,34 +99,14 @@ struct DashboardHealthHero: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(alignment: .center, spacing: 10) {
-                Label(strings.t("Battery Checkup", "电池健康体检"), systemImage: "heart.text.square")
-                    .font(.system(size: 12.5, weight: .semibold))
-                    .foregroundStyle(.secondary)
-                Spacer(minLength: 8)
-                Button(action: onGenerateShareCard) {
-                    Label(strings.t("Create Report Card", "生成体检分享卡"),
-                          systemImage: "square.and.arrow.up")
-                        .font(.system(size: 11, weight: .semibold))
-                }
-                .controlSize(.small)
-                .brimAdaptiveGlassButton(active: false)
-                .focusEffectDisabled()
-                .disabled(snapshot?.power == nil)
-                .help(strings.t("Generate a battery health card to share or keep",
-                                "生成一张可保存或分享的电池体检图卡"))
-            }
-
-            HStack(alignment: .top, spacing: 18) {
-                healthColumn
-                Divider().overlay(Color.primary.opacity(0.10)).frame(height: 118)
-                chargeColumn
-                Divider().overlay(Color.primary.opacity(0.10)).frame(height: 118)
-                powerColumn
-            }
-            .fixedSize(horizontal: false, vertical: true)
+        HStack(alignment: .top, spacing: 12) {
+            healthColumn
+            Divider().overlay(Color.primary.opacity(0.10))
+            chargeColumn
+            Divider().overlay(Color.primary.opacity(0.10))
+            powerColumn
         }
+        .fixedSize(horizontal: false, vertical: true)
         .brimGlassCard(cornerRadius: BrimGlass.dashboardCardCornerRadius,
                        horizontalPadding: 18, verticalPadding: 14)
     }
@@ -131,7 +114,7 @@ struct DashboardHealthHero: View {
     // MARK: Health
 
     private var healthColumn: some View {
-        VStack(alignment: .leading, spacing: 9) {
+        VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .center, spacing: 12) {
                 healthRing
                 VStack(alignment: .leading, spacing: 3) {
@@ -141,14 +124,16 @@ struct DashboardHealthHero: View {
                     Text(verdict)
                         .font(.system(size: 15, weight: .semibold))
                         .foregroundStyle(healthColor)
-                    Text(verdictSentence)
-                        .font(.system(size: 10.5))
-                        .foregroundStyle(.secondary)
-                        .lineLimit(2)
-                        .fixedSize(horizontal: false, vertical: true)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
                 }
                 Spacer(minLength: 0)
             }
+
+            Text(verdictSentence)
+                .font(.system(size: 10.5))
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
 
             if let capacityPair, let capacityFraction {
                 meter(label: strings.t("Full / Design Capacity", "满充 / 设计容量"),
@@ -166,7 +151,7 @@ struct DashboardHealthHero: View {
                       tint: .secondary)
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(minWidth: 184, maxWidth: .infinity, alignment: .leading)
     }
 
     private var healthRing: some View {
@@ -178,14 +163,16 @@ struct DashboardHealthHero: View {
                 .stroke(healthColor, style: StrokeStyle(lineWidth: 6, lineCap: .round))
                 .rotationEffect(.degrees(-90))
                 .animation(reduceMotion ? nil : BrimMotion.morph, value: health)
-            VStack(spacing: -1) {
+            HStack(alignment: .firstTextBaseline, spacing: 1) {
                 Text(health.map { "\($0)" } ?? "—")
-                    .font(.system(size: 19, weight: .semibold, design: .rounded))
+                    .font(.system(size: 20, weight: .semibold, design: .rounded))
                     .monospacedDigit()
                     .foregroundStyle(.primary)
-                Text("%")
-                    .font(.system(size: 9, weight: .medium))
-                    .foregroundStyle(.secondary)
+                if health != nil {
+                    Text("%")
+                        .font(.system(size: 10, weight: .medium))
+                        .foregroundStyle(.secondary)
+                }
             }
         }
         .frame(width: 68, height: 68)
@@ -205,6 +192,7 @@ struct DashboardHealthHero: View {
                     .font(.system(size: 10.5, weight: .semibold))
                     .monospacedDigit()
                     .foregroundStyle(.primary.opacity(0.9))
+                    .fixedSize()
             }
             GeometryReader { geometry in
                 ZStack(alignment: .leading) {
@@ -225,16 +213,21 @@ struct DashboardHealthHero: View {
             Text(strings.t("Current Charge", "当前电量"))
                 .font(.system(size: 11, weight: .medium))
                 .foregroundStyle(.secondary)
-            HStack(alignment: .center, spacing: 6) {
+            VStack(alignment: .leading, spacing: 4) {
                 Text(charge.map { "\($0)%" } ?? "—")
                     .font(.system(size: 28, weight: .semibold, design: .rounded))
                     .monospacedDigit()
                     .lineLimit(1)
                     .minimumScaleFactor(0.75)
                     .fixedSize()
-                    .brimNumericDigits()
+                    .brimNumericTransition(charge, reduceMotion: reduceMotion)
                 if let limit, limit < 100 {
-                    Text(showsSailing ? (lowerLimit.map { "\($0)–\(limit)%" } ?? "\(limit)%") : "\(limit)%")
+                    let label = if statusMode == .sailing, let lowerLimit = state?.lowerLimit, lowerLimit < limit {
+                        strings.t("Sail \(lowerLimit)–\(limit)%", "巡航 \(lowerLimit)–\(limit)%")
+                    } else {
+                        strings.t("Limit \(limit)%", "上限 \(limit)%")
+                    }
+                    Text(label)
                         .font(.system(size: 10.5, weight: .semibold))
                         .monospacedDigit()
                         .foregroundStyle(BrimPalette.sailing(for: colorScheme))
@@ -244,7 +237,6 @@ struct DashboardHealthHero: View {
                         .padding(.vertical, 2)
                         .background(BrimPalette.sailing(for: colorScheme).opacity(0.14), in: Capsule())
                 }
-                Spacer(minLength: 0)
             }
             if let temperature, temperature > 0 {
                 let threshold = state?.config?.heatProtectionThresholdC ?? 35
@@ -266,7 +258,7 @@ struct DashboardHealthHero: View {
                     .minimumScaleFactor(0.85)
             }
         }
-        .frame(width: 104, alignment: .leading)
+        .frame(minWidth: 132, alignment: .leading)
         .fixedSize(horizontal: false, vertical: true)
     }
 
@@ -282,52 +274,7 @@ struct DashboardHealthHero: View {
     // MARK: Power split
 
     private var powerColumn: some View {
-        let rate = adapter?.ratedWatts
-        let system = calculations?.systemPower ?? 0
-        let charging = max(0, calculations?.batteryPower ?? 0)
-        let budget = rate.map(Double.init) ?? max(system + charging, 1)
-        return VStack(alignment: .leading, spacing: 7) {
-            HStack(spacing: 6) {
-                Text(strings.t("Power Split", "实时功率分配"))
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(.secondary)
-                Spacer(minLength: 0)
-                Text(rate.map { "\($0)W" } ?? strings.t("AC", "电源"))
-                    .font(.system(size: 10.5, weight: .semibold))
-                    .monospacedDigit()
-                    .foregroundStyle(.secondary)
-            }
-            splitRow(strings.t("System", "系统"), watts: system, budget: budget,
-                     tint: BrimPalette.sailing(for: colorScheme))
-            splitRow(strings.t("Charging", "充电"), watts: charging, budget: budget,
-                     tint: BrimPalette.charging(for: colorScheme))
-            splitRow(strings.t("Headroom", "余量"), watts: max(0, budget - system - charging),
-                     budget: budget, tint: .secondary)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    private func splitRow(_ label: String, watts: Double, budget: Double, tint: Color) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            HStack(spacing: 6) {
-                Text(label)
-                    .font(.system(size: 10, weight: .medium))
-                    .foregroundStyle(.secondary)
-                Spacer(minLength: 2)
-                Text("\(watts.formatted(.number.precision(.fractionLength(1)))) W")
-                    .font(.system(size: 10.5, weight: .semibold))
-                    .monospacedDigit()
-                    .foregroundStyle(.primary.opacity(0.9))
-            }
-            GeometryReader { geometry in
-                ZStack(alignment: .leading) {
-                    Capsule().fill(BrimGlass.insetFill(for: colorScheme))
-                    Capsule()
-                        .fill(tint.opacity(0.75))
-                        .frame(width: max(2, geometry.size.width * min(1, watts / max(budget, 1))))
-                }
-            }
-            .frame(height: 3.5)
-        }
+        DashboardPowerBudgetCard(power: snapshot?.power, state: state, strings: strings)
+            .frame(minWidth: 108)
     }
 }

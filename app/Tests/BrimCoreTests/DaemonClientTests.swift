@@ -105,6 +105,10 @@ struct DaemonClientTests {
         #expect(try await client.setAdapter(enabled: true) == "ok")
         #expect(try await client.chargeOnceToFull() == "ok")
         #expect(try await client.cancelChargeOnce() == "ok")
+        #expect(try await client.changeCalibrationSchedule(.set("0 9 * * 1")) == "ok")
+        #expect(try await client.changeCalibrationSchedule(.postponeHour) == "ok")
+        #expect(try await client.changeCalibrationSchedule(.skip) == "ok")
+        #expect(try await client.setLowPowerModeAuto(belowPercent: 30) == "ok")
         #expect(requests.withLock { $0 } == [
             "PUT /limit HTTP/1.1 | 80",
             "PUT /limit HTTP/1.1 | 5",
@@ -112,6 +116,10 @@ struct DaemonClientTests {
             "PUT /adapter HTTP/1.1 | true",
             "POST /charge-once/full HTTP/1.1 | ",
             "POST /charge-once/cancel HTTP/1.1 | ",
+            "PUT /schedule HTTP/1.1 | \"0 9 * * 1\"",
+            "PUT /schedule/postpone HTTP/1.1 | \"1h\"",
+            "PUT /schedule/skip HTTP/1.1 | ",
+            "PUT /low-power-mode/auto HTTP/1.1 | {\"belowPercent\":30}",
         ])
     }
 

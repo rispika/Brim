@@ -74,15 +74,15 @@ type PowerTelemetry struct {
 		RatedAmperage float64 `json:"RatedAmperage,omitempty"`
 		// Name is the adapter's name, or macOS's description of it, such as
 		// "pd charger".
-		Name              string      `json:"Name,omitempty"`
-		IsWireless        bool        `json:"IsWireless,omitempty"`
-		ExternalConnected bool        `json:"ExternalConnected,omitempty"`
-		PDProfiles        []PDProfile `json:"PDProfiles,omitempty"`
-		ActivePDIndex     int         `json:"ActivePDIndex,omitempty"`
-		PMUConfiguredMA   int         `json:"PMUConfiguredMA,omitempty"`
-		ChargerID         int         `json:"ChargerID,omitempty"`
-		SlowChargingReason int        `json:"SlowChargingReason,omitempty"`
-		NotChargingReason  int        `json:"NotChargingReason,omitempty"`
+		Name               string      `json:"Name,omitempty"`
+		IsWireless         bool        `json:"IsWireless,omitempty"`
+		ExternalConnected  bool        `json:"ExternalConnected,omitempty"`
+		PDProfiles         []PDProfile `json:"PDProfiles,omitempty"`
+		ActivePDIndex      int         `json:"ActivePDIndex,omitempty"`
+		PMUConfiguredMA    int         `json:"PMUConfiguredMA,omitempty"`
+		ChargerID          int         `json:"ChargerID,omitempty"`
+		SlowChargingReason int         `json:"SlowChargingReason,omitempty"`
+		NotChargingReason  int         `json:"NotChargingReason,omitempty"`
 	} `json:"Adapter"`
 	Battery struct {
 		CycleCount int `json:"CycleCount"`

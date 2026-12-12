@@ -338,8 +338,13 @@ public final class BrimStore {
     }
 
     @discardableResult
-    public func setLowPowerModeAuto(onDischarge: Bool? = nil, onBattery: Bool? = nil) async -> String? {
-        await perform { try await $0.setLowPowerModeAuto(onDischarge: onDischarge, onBattery: onBattery) }
+    public func setLowPowerModeAuto(onDischarge: Bool? = nil, onBattery: Bool? = nil, belowPercent: Int? = nil) async -> String? {
+        await perform { try await $0.setLowPowerModeAuto(onDischarge: onDischarge, onBattery: onBattery, belowPercent: belowPercent) }
+    }
+
+    @discardableResult
+    public func changeCalibrationSchedule(_ action: DaemonClient.CalibrationSchedule) async -> String? {
+        await perform { try await $0.changeCalibrationSchedule(action) }
     }
 
     @discardableResult

@@ -229,6 +229,7 @@ struct OnboardingView: View {
                     .controlSize(.small)
                     .focusEffectDisabled()
                 }
+                ChargingConflictView(store: store, strings: strings, includeOptimized: false)
             }
             .brimGlassCard(horizontalPadding: 14, verticalPadding: 12)
         }

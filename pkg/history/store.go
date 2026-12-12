@@ -133,7 +133,7 @@ func (s *Store) Append(sample Sample) error {
 	defer s.mu.Unlock()
 
 	// Best effort: a failed prune must never lose the sample being appended.
-	s.pruneLocked(false)
+	_ = s.pruneLocked(false)
 
 	f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
 	if err != nil {
@@ -251,7 +251,7 @@ func (s *Store) readSegment(path string, from, to int64) ([]Sample, error) {
 		}
 		return nil, fmt.Errorf("history: open segment %q: %w", path, err)
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 
 	var samples []Sample
 	err = readLines(f, func(line []byte) {

@@ -1085,3 +1085,9 @@ func jsonValue(v any) (map[string]any, error) {
 	}
 	return decoded, nil
 }
+
+func TestBelowThreshold(t *testing.T) {
+	if !BelowThreshold(19, 20) || BelowThreshold(20, 20) || BelowThreshold(-1, 20) || BelowThreshold(0, 0) || BelowThreshold(99, 101) {
+		t.Fatal("invalid battery threshold boundary")
+	}
+}

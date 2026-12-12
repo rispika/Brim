@@ -53,6 +53,9 @@ cscope.*
 # Output of the go coverage tool, specifically when used with LiteIDE
 *.out
 
+# Local machine-specific Make overrides (e.g. SIGN_IDENTITY)
+makefiles/local.mk
+
 # Build output
 bin
 .go

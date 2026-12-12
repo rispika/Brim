@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
-	"path/filepath"
 
 	pkgerrors "github.com/pkg/errors"
 	"github.com/spf13/cobra"
@@ -143,12 +142,7 @@ You must run this command as root.`,
 			}
 			defer func() { _ = smcC.Close() }()
 
-			// The daemon owns this file name (pkg/daemon writes batt.sleep.json
-			// next to the config file), so it must not be rebranded here.
-			sleepStatePath := filepath.Join("/etc", "batt.sleep.json")
-			if configPath != "" {
-				sleepStatePath = filepath.Join(filepath.Dir(configPath), "batt.sleep.json")
-			}
+			sleepStatePath := daemon.SleepStatePath(configPath)
 			err = restoreUninstallState(smcC, !noResetCharging, func() error {
 				return daemon.RecoverSleepDisabled(sleepStatePath)
 			})

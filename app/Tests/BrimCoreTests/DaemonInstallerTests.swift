@@ -13,7 +13,7 @@ struct DaemonInstallerTests {
         #expect(DaemonInstaller.installCommand(helperPath: path, allowNonRootAccess: false) == expected + " install")
         #expect(DaemonInstaller.uninstallCommand(helperPath: path) == expected + " uninstall")
         #expect(DaemonInstaller.uninstallCommand(helperPath: path, removeConfig: true) ==
-                expected + " uninstall && /bin/rm -f '/etc/brim.json' '/tmp/brim.log'")
+                expected + " uninstall && /bin/rm -f '/etc/brim.json' '/tmp/brim.log' '/etc/batt.state.json' '/etc/batt.sleep.json' '/etc/schedules.json' '/var/run/brim.sock' && /bin/rm -rf '/etc/history' '/Library/Application Support/Brim'")
     }
 
     @Test

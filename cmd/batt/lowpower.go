@@ -5,6 +5,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/charlie0129/batt/pkg/client"
 	"github.com/charlie0129/batt/pkg/lowpower"
 )
 
@@ -65,6 +66,9 @@ func newLowPowerStatusCommand() *cobra.Command {
 				onDischarge, onBattery := false, false
 				if cfg.LowPowerModeOnDischarge != nil {
 					onDischarge = *cfg.LowPowerModeOnDischarge
+				}
+				if cfg.LowPowerModeBelowPercent != nil && *cfg.LowPowerModeBelowPercent > 0 {
+					cmd.Printf("Battery threshold: %d%%\n", *cfg.LowPowerModeBelowPercent)
 				}
 				if cfg.LowPowerModeOnBattery != nil {
 					onBattery = *cfg.LowPowerModeOnBattery
@@ -131,6 +135,7 @@ func newPowerModeCommand() *cobra.Command {
 }
 
 func newLowPowerAutoCommand() *cobra.Command {
+	var threshold int
 	var onDischarge, onBattery string
 
 	cmd := &cobra.Command{
@@ -149,7 +154,14 @@ on battery. Only the flags you pass are changed.`,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			onDischargeSet := cmd.Flags().Changed("on-discharge")
 			onBatterySet := cmd.Flags().Changed("on-battery")
-			if !onDischargeSet && !onBatterySet {
+			var below *int
+			if cmd.Flags().Changed("below-percent") {
+				if threshold < 0 || threshold > 100 {
+					return fmt.Errorf("--below-percent must be 0–100")
+				}
+				below = &threshold
+			}
+			if !onDischargeSet && !onBatterySet && below == nil {
 				return fmt.Errorf("%s", cliText("nothing to change: pass --on-discharge and/or --on-battery"))
 			}
 			var dischargePtr, batteryPtr *bool
@@ -167,8 +179,11 @@ on battery. Only the flags you pass are changed.`,
 				}
 				batteryPtr = &value
 			}
-			if _, err := apiClient.SetLowPowerModeAuto(dischargePtr, batteryPtr); err != nil {
+			if _, err := apiClient.ConfigureLowPowerMode(client.LowPowerModeAutoRequest{OnDischarge: dischargePtr, OnBattery: batteryPtr, BelowPercent: below}); err != nil {
 				return explainUnsupported(fmt.Errorf(cliText("failed to configure automatic Low Power Mode: %w"), err), cliText("Low Power Mode control"))
+			}
+			if below != nil {
+				cmd.Printf("Battery threshold: %d%% (0 = unrestricted)\n", *below)
 			}
 			// Report what the daemon now enforces, not just the flags.
 			onOff := func(v bool) string {
@@ -198,6 +213,7 @@ on battery. Only the flags you pass are changed.`,
 		},
 	}
 	cmd.Flags().StringVar(&onDischarge, "on-discharge", "", "turn Low Power Mode on while discharging, true or false")
+	cmd.Flags().IntVar(&threshold, "below-percent", 0, "restrict --on-battery to below this percent (0 for any charge)")
 	cmd.Flags().StringVar(&onBattery, "on-battery", "", "turn Low Power Mode on for battery power, true or false")
 	return cmd
 }

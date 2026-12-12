@@ -674,10 +674,11 @@ func (d *Daemon) schedule(cronExpr string) ([]time.Time, error) {
 
 		conf.SetCron("")
 		if err := conf.Save(); err != nil {
+			conf.SetCron(prevCron)
 			slog.Error("failed to save config", "error", err)
 			return nil, fmt.Errorf("failed to save config: %w", err)
 		}
-		d.scheduler.Stop()
+		d.scheduler.Disable()
 		d.hub.Publish(events.CalibrationAction, events.CalibrationActionEvent{
 			Action:  string(calibration.ActionScheduleDisable),
 			Message: "Calibration schedule disabled",
@@ -693,8 +694,13 @@ func (d *Daemon) schedule(cronExpr string) ([]time.Time, error) {
 		return nil, fmt.Errorf("invalid cron expression: %w", err)
 	}
 
+	if sched.Next(time.Now()).IsZero() {
+		return nil, fmt.Errorf("schedule has no upcoming occurrence")
+	}
+	prevCron := conf.Cron()
 	conf.SetCron(cronExpr)
 	if err := conf.Save(); err != nil {
+		conf.SetCron(prevCron)
 		slog.Error("failed to save config", "error", err)
 		return nil, fmt.Errorf("failed to save config: %w", err)
 	}

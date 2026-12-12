@@ -103,7 +103,7 @@ func withStagedExecutable(exe string, run func(string) error) error {
 	if err != nil {
 		return fmt.Errorf("failed to create a staging directory: %w", err)
 	}
-	defer os.RemoveAll(stageDir)
+	defer func() { _ = os.RemoveAll(stageDir) }()
 
 	staged := filepath.Join(stageDir, "batt")
 	if err := stageExecutable(exe, staged); err != nil {
@@ -117,13 +117,13 @@ func stageExecutable(exe, staged string) error {
 	if err != nil {
 		return err
 	}
-	defer source.Close()
+	defer func() { _ = source.Close() }()
 
 	file, err := os.OpenFile(staged, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
 	if err != nil {
 		return err
 	}
-	defer file.Close()
+	defer func() { _ = file.Close() }()
 
 	if _, err := io.Copy(file, source); err != nil {
 		return err

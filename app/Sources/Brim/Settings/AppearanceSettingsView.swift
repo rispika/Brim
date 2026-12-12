@@ -25,13 +25,15 @@ struct AppearanceSettingsView: View {
                 .disabled(preferences.hideMenuBarIcon)
 
             Section(strings.t("Popover", "弹出面板")) {
-                Picker(strings.t("Layout Preset", "面板布局"),
-                       selection: $preferences.popoverLayoutPreset) {
-                    ForEach(PopoverLayoutPreset.allCases) { preset in
-                        Text(preset.label(strings)).tag(preset)
+                let title = strings.t("Layout Preset", "面板布局")
+                LabeledContent(title) {
+                    Picker(title, selection: $preferences.popoverLayoutPreset) {
+                        ForEach(PopoverLayoutPreset.allCases) { preset in
+                            Text(preset.label(strings)).tag(preset)
+                        }
                     }
+                    .settingsSegmentedPicker()
                 }
-                .pickerStyle(.segmented)
 
                 SettingsNote(text: layoutNote)
             }
@@ -49,21 +51,60 @@ struct AppearanceSettingsView: View {
     }
 
     private var widgetSection: some View {
-        let widgets = preferences.orderedPopoverWidgets
+        let preset = preferences.popoverLayoutPreset
+        let canReorder = preset.showsExtendedWidgets
+        let widgets = canReorder ? preferences.orderedPopoverWidgets
+            : [.powerFlow, .specifications, .powerMode, .energyConsumers]
+        let switchToPowerUser = strings.t(
+            "Switch to Power User to enable this widget.", "切换到「全能监控」即可启用此组件。"
+        )
+        let reorderHelp = strings.t(
+            "Switch to Power User to reorder widgets.", "切换到「全能监控」即可调整组件顺序。"
+        )
+
         return Section(strings.t("Popover Widgets", "弹出面板组件")) {
+            switch preset {
+            case .minimalist:
+                SettingsNote(text: strings.t(
+                    "Minimalist hides all widgets below the main controls. Choose Standard or Power User under Layout Preset to show widgets.",
+                    "「极简模式」会隐藏主控区下方的所有组件。请在「面板布局」中选择「护机标准」或「全能监控」来显示组件。"
+                ), symbol: "info.circle")
+            case .standard:
+                SettingsNote(text: strings.t(
+                    "Standard shows Power Flow and \(strings.sections.specifications) in a fixed order. Switch to Power User for all widgets and custom ordering.",
+                    "「护机标准」按固定顺序显示功率流向和\(strings.sections.specifications)。切换到「全能监控」可使用所有组件并调整顺序。"
+                ), symbol: "info.circle")
+            case .powerUser:
+                EmptyView()
+            }
+
             ForEach(widgets) { widget in
                 let (title, visible) = widgetControl(widget)
+                let isStandardWidget = widget == .powerFlow || widget == .specifications
                 HStack(spacing: 6) {
                     Toggle(title, isOn: visible)
-                    BrimChromeIconButton(symbol: "arrow.up", help: strings.t("Move \(title) Up", "上移\(title)"), size: 24) {
+                        .disabled(!canReorder && !isStandardWidget)
+                        .help(canReorder || isStandardWidget ? "" : switchToPowerUser)
+                    BrimChromeIconButton(
+                        symbol: "arrow.up",
+                        help: canReorder ? strings.t("Move \(title) Up", "上移\(title)") : reorderHelp,
+                        size: 24
+                    ) {
                         moveWidget(widget, by: -1)
                     }
-                    .disabled(widget == widgets.first)
-                    BrimChromeIconButton(symbol: "arrow.down", help: strings.t("Move \(title) Down", "下移\(title)"), size: 24) {
+                    .disabled(!canReorder || widget == widgets.first)
+                    .opacity(canReorder ? 1 : 0.45)
+                    BrimChromeIconButton(
+                        symbol: "arrow.down",
+                        help: canReorder ? strings.t("Move \(title) Down", "下移\(title)") : reorderHelp,
+                        size: 24
+                    ) {
                         moveWidget(widget, by: 1)
                     }
-                    .disabled(widget == widgets.last)
+                    .disabled(!canReorder || widget == widgets.last)
+                    .opacity(canReorder ? 1 : 0.45)
                 }
+                .disabled(!preset.showsPowerFlow)
             }
         }
     }
@@ -181,6 +222,7 @@ struct AppearanceSettingsView: View {
                             await notificationService.requestAuthorizationIfNeeded()
                         }
                     }
+                    .controlSize(.regular)
                     .settingsGate(permissionIssue, busy: isRequestingPermission)
                 }
             }

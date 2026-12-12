@@ -38,12 +38,15 @@ final class WindowCoordinator: NSObject, NSWindowDelegate {
         show(window)
     }
 
-    func showSettings() {
+    private let settingsRoute = SettingsRoute()
+
+    func showSettings(_ section: SettingsSection? = nil) {
+        if let section { settingsRoute.section = section }
         if let settingsWindow {
             show(settingsWindow)
             return
         }
-        let root = SettingsView(
+        var root = SettingsView(
             store: store, preferences: preferences, loginItemService: loginItemService,
             notificationService: notificationService, globalHotkeyService: hotkeyService
         ) { [store, preferences, weak self] in
@@ -51,6 +54,7 @@ final class WindowCoordinator: NSObject, NSWindowDelegate {
                 self?.showOnboarding()
             }
         }
+        root.route = settingsRoute
         let window = makeGlassWindow(
             title: preferences.strings.settingsTitle,
             size: NSSize(width: 840, height: 590),

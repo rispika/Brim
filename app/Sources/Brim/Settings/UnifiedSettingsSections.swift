@@ -9,27 +9,93 @@ struct SettingsSubTabs<Selection: Hashable, Content: View>: View {
     @Binding var selection: Selection
     @ViewBuilder let content: () -> Content
 
+    @Namespace private var pill
+    @State private var hoveredOption: Selection?
+    @FocusState private var focusedOption: Selection?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var colorScheme
+
     var body: some View {
         VStack(spacing: 0) {
-            Picker("", selection: $selection) {
-                ForEach(Array(options.enumerated()), id: \.offset) { _, option in
-                    Text(option.title).tag(option.value)
-                }
-            }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .controlSize(.small)
-            .padding(.horizontal, 12)
-            .padding(.top, 4)
-            .padding(.bottom, 6)
+            tabStrip
+                .padding(.horizontal, 18)
+                .padding(.top, 10)
+                .padding(.bottom, 6)
 
             content()
         }
     }
+
+    private var tabStrip: some View {
+        HStack(spacing: 0) {
+            ForEach(options, id: \.value) { option in
+                let isSelected = selection == option.value
+                let isHovered = hoveredOption == option.value
+                Button {
+                    selection = option.value
+                } label: {
+                    Text(option.title)
+                        .font(.system(size: 12, weight: isSelected ? .semibold : .medium))
+                        .foregroundStyle(isSelected ? .primary : .secondary)
+                        .lineLimit(1)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .focused($focusedOption, equals: option.value)
+                .onKeyPress(.leftArrow) { move(from: option.value, by: -1) }
+                .onKeyPress(.rightArrow) { move(from: option.value, by: 1) }
+                .background {
+                    Capsule()
+                        .fill(Color.primary.opacity(0.06))
+                        .opacity(isHovered && !isSelected ? 1 : 0)
+                        .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: isHovered)
+                }
+                .background {
+                    if isSelected {
+                        Color.clear.matchedGeometryEffect(id: "selection", in: pill)
+                    }
+                }
+                .onHover { hovering in
+                    if hovering {
+                        hoveredOption = option.value
+                    } else if hoveredOption == option.value {
+                        hoveredOption = nil
+                    }
+                }
+                .accessibilityAddTraits(isSelected ? .isSelected : [])
+            }
+        }
+        .frame(height: 24)
+        .background {
+            if options.contains(where: { $0.value == selection }) {
+                Capsule()
+                    .fill(colorScheme == .dark ? Color.white.opacity(0.15) : Color.white.opacity(0.88))
+                    .overlay {
+                        Capsule().strokeBorder(BrimGlass.specularRim(for: colorScheme, emphasis: 0.72), lineWidth: 0.5)
+                    }
+                    .matchedGeometryEffect(id: "selection", in: pill, isSource: false)
+                    .allowsHitTesting(false)
+            }
+        }
+        .padding(3)
+        .background(Color.primary.opacity(colorScheme == .dark ? 0.08 : 0.07), in: Capsule())
+        .animation(reduceMotion ? nil : .spring(duration: 0.20, bounce: 0), value: selection)
+        .accessibilityElement(children: .contain)
+    }
+
+    private func move(from value: Selection, by offset: Int) -> KeyPress.Result {
+        guard let index = options.firstIndex(where: { $0.value == value }),
+              options.indices.contains(index + offset) else { return .ignored }
+        let next = options[index + offset].value
+        selection = next
+        focusedOption = next
+        return .handled
+    }
 }
 
 /// The restrained “open source & support Brim” page: no upsell, no locks, no banner — just the
-/// facts, a star link, the notarized build link, and a way to buy the author a coffee.
+/// facts, a star link, the releases link, and a way to buy the author a coffee.
 struct OpenSourceSettingsView: View {
     @Bindable var preferences: AppPreferences
     @Environment(\.openURL) private var openURL
@@ -75,29 +141,8 @@ struct OpenSourceSettingsView: View {
                         Spacer(minLength: 0)
                     }
 
-                    HStack(spacing: 10) {
-                        Button {
-                            openURLIfPossible("https://github.com/rispika/Brim")
-                        } label: {
-                            Label(strings.t("Star on GitHub", "在 GitHub 点亮 Star"),
-                                  systemImage: "star")
-                        }
-                        Button {
-                            openURLIfPossible("https://github.com/rispika/Brim/releases/latest")
-                        } label: {
-                            Label(strings.t("Notarized Download", "下载签名公证版"),
-                                  systemImage: "arrow.down.circle")
-                        }
-                        Button {
-                            openURLIfPossible("https://github.com/sponsors/rispika")
-                        } label: {
-                            Label(strings.t("Buy the author a coffee", "请作者喝杯咖啡"),
-                                  systemImage: "cup.and.saucer")
-                        }
-                        Spacer(minLength: 0)
-                    }
-                    .controlSize(.small)
-                    .focusEffectDisabled()
+                    actionRow
+                    ReleaseCheck(strings: strings)
                 }
                 .padding(.vertical, 4)
             } header: {
@@ -115,8 +160,8 @@ struct OpenSourceSettingsView: View {
 
             Section(strings.t("Ways to help", "支持 Brim 的方式")) {
                 SettingsNote(text: strings.t(
-                    "Starring the repository helps other people find Brim, and a packaged release is what keeps the signed, notarized build available.",
-                    "点亮 Star 能让更多人发现 Brim；使用打包发行版则能让签名公证版持续可用。"
+                    "Starring the repository helps other people find Brim.",
+                    "点亮 Star 能让更多人发现 Brim。"
                 ), symbol: "hand.thumbsup")
                 SettingsNote(text: strings.t(
                     "Brim builds on batt by Charlie Chiang. Thanks to everyone who reports hardware behavior.",
@@ -126,6 +171,54 @@ struct OpenSourceSettingsView: View {
         }
         .formStyle(.grouped)
         .focusEffectDisabled()
+    }
+
+    var actionRow: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 8) {
+                starButton
+                downloadButton
+                sponsorButton
+            }
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 8) {
+                    starButton
+                    downloadButton
+                }
+                sponsorButton
+            }
+            VStack(alignment: .leading, spacing: 8) {
+                starButton
+                downloadButton
+                sponsorButton
+            }
+        }
+        .buttonStyle(.bordered)
+        .controlSize(.regular)
+    }
+
+    private var starButton: some View {
+        Button {
+            openURLIfPossible("https://github.com/rispika/Brim")
+        } label: {
+            Label(strings.t("Star on GitHub", "在 GitHub 点亮 Star"), systemImage: "star")
+        }
+    }
+
+    private var downloadButton: some View {
+        Button {
+            openURLIfPossible("https://github.com/rispika/Brim/releases/latest")
+        } label: {
+            Label(strings.t("GitHub Releases", "下载发布版"), systemImage: "arrow.down.circle")
+        }
+    }
+
+    private var sponsorButton: some View {
+        Button {
+            openURLIfPossible("https://github.com/sponsors/rispika")
+        } label: {
+            Label(strings.t("Buy the author a coffee", "请作者喝杯咖啡"), systemImage: "cup.and.saucer")
+        }
     }
 
     private var freeFeatures: [String] {

@@ -434,8 +434,9 @@ type LowPowerModeRequest struct {
 
 // LowPowerModeAutoRequest is the body of PUT /low-power-mode/auto.
 type LowPowerModeAutoRequest struct {
-	OnDischarge *bool `json:"onDischarge,omitempty"`
-	OnBattery   *bool `json:"onBattery,omitempty"`
+	BelowPercent *int  `json:"belowPercent,omitempty"`
+	OnDischarge  *bool `json:"onDischarge,omitempty"`
+	OnBattery    *bool `json:"onBattery,omitempty"`
 }
 
 // SetHeatProtection enables or disables heat protection. A nil threshold or
@@ -515,7 +516,11 @@ func (c *Client) SetPowerMode(scope lowpower.Scope, mode lowpower.PowerMode) (st
 // SetLowPowerModeAuto configures automatic Low Power Mode. Nil optionals keep
 // the configured rule.
 func (c *Client) SetLowPowerModeAuto(onDischarge, onBattery *bool) (string, error) {
-	payload, err := json.Marshal(LowPowerModeAutoRequest{OnDischarge: onDischarge, OnBattery: onBattery})
+	return c.ConfigureLowPowerMode(LowPowerModeAutoRequest{OnDischarge: onDischarge, OnBattery: onBattery})
+}
+
+func (c *Client) ConfigureLowPowerMode(req LowPowerModeAutoRequest) (string, error) {
+	payload, err := json.Marshal(req)
 	if err != nil {
 		return "", pkgerrors.Wrap(err, "failed to encode automatic Low Power Mode request")
 	}

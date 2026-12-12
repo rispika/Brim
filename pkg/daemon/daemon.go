@@ -184,6 +184,7 @@ func (d *Daemon) routes() http.Handler {
 	mux.HandleFunc("GET /charging-control-capable", d.getChargingControlCapable)
 	mux.HandleFunc("GET /compatibility", d.getCompatibility)
 	mux.HandleFunc("GET /version", d.getVersion)
+	mux.HandleFunc("GET /system-charge-limit", d.systemChargeLimit)
 	// Deprecated
 	mux.HandleFunc("GET /power-telemetry", d.getPowerTelemetry)
 	mux.HandleFunc("GET /telemetry", d.getUnifiedTelemetry)
@@ -232,11 +233,12 @@ func removeStaleSocket(path string) error {
 	return nil
 }
 
-// stateDir is where the daemon keeps its runtime state files, next to the
-// config file.
+const SupportDir = "/Library/Application Support/Brim"
+
+// Custom configs remain self-contained, including development and test instances.
 func stateDir(configPath string) string {
-	if configPath == "" {
-		return "/etc"
+	if configPath == "" || filepath.Clean(configPath) == "/etc/brim.json" {
+		return SupportDir
 	}
 	return filepath.Dir(configPath)
 }
@@ -273,8 +275,14 @@ func (d *Daemon) start(stateDir string) error {
 	slog.Info("detected hardware capabilities", capabilityLogAttrs(caps)...)
 	d.disableUnsupportedConfiguredFeatures()
 
-	d.loadCalibrationState(filepath.Join(stateDir, "batt.state.json"))
-	if err := d.holds.init(filepath.Join(stateDir, "batt.sleep.json")); err != nil {
+	statePath := func(name string) string {
+		if stateDir == SupportDir {
+			return migratePath("/etc", stateDir, name)
+		}
+		return filepath.Join(stateDir, name)
+	}
+	d.loadCalibrationState(statePath("batt.state.json"))
+	if err := d.holds.init(statePath("batt.sleep.json")); err != nil {
 		slog.Warn("failed to initialize sleep disabled state", "error", err)
 	}
 	d.disableUnsupportedCalibrationState()
@@ -285,11 +293,11 @@ func (d *Daemon) start(stateDir string) error {
 	}
 
 	var err error
-	d.historyStore, err = history.NewStore(filepath.Join(stateDir, "history"))
+	d.historyStore, err = history.NewStore(statePath("history"))
 	if err != nil {
 		slog.Warn("battery history unavailable", "error", err)
 	}
-	d.ruleScheduler, err = schedule.NewEngine(filepath.Join(stateDir, "schedules.json"), d.executeScheduleRule,
+	d.ruleScheduler, err = schedule.NewEngine(statePath("schedules.json"), d.executeScheduleRule,
 		schedule.WithOnEvent(d.handleScheduleEngineEvent))
 	if err != nil {
 		slog.Warn("automation schedules unavailable", "error", err)
@@ -313,6 +321,12 @@ func (d *Daemon) start(stateDir string) error {
 // Run starts the daemon and blocks until SIGINT or SIGTERM, then hands the
 // hardware back to macOS.
 func (d *Daemon) Run(stateDir string, unixSocketPath string, allowNonRoot bool) error {
+	if stateDir == SupportDir {
+		if err := prepareSupportDir(stateDir); err != nil {
+			_ = d.smc.Close()
+			return err
+		}
+	}
 	if err := d.start(stateDir); err != nil {
 		_ = d.smc.Close()
 		return err
@@ -341,14 +355,14 @@ func (d *Daemon) Run(stateDir string, unixSocketPath string, allowNonRoot bool) 
 		return fmt.Errorf("listen on %s: %w", unixSocketPath, err)
 	}
 
-	if d.conf.AllowNonRootAccess() || allowNonRoot {
-		slog.Info(fmt.Sprintf("non-root access is allowed, chaning permissions of %s to 0777", unixSocketPath))
-		if err := os.Chmod(unixSocketPath, 0777); err != nil {
-			_ = l.Close()
-			_ = d.smc.Close()
-			return fmt.Errorf("chmod %s: %w", unixSocketPath, err)
-		}
+	allowConsole := d.conf.AllowNonRootAccess() || allowNonRoot
+	if err := secureSocket(unixSocketPath, allowConsole); err != nil {
+		_ = l.Close()
+		_ = d.smc.Close()
+		return err
 	}
+	srv.ConnContext = peerContext
+	srv.Handler = authorizeRequests(srv.Handler, allowConsole)
 
 	// Register signals before starting goroutines that can take hardware ownership.
 	sigc := make(chan os.Signal, 1)

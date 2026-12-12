@@ -1378,3 +1378,20 @@ func (d *Daemon) setCalibrationHoldDurationMinutes(w http.ResponseWriter, r *htt
 
 	writeJSON(w, http.StatusCreated, msg)
 }
+
+// Query PowerUI only while the conflict checker is open, never on the control loop.
+func (d *Daemon) systemChargeLimit(w http.ResponseWriter, _ *http.Request) {
+	if d.native == nil || !d.native.Supported() {
+		http.Error(w, "system charge limit unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	limit, enabled, err := d.native.Limit()
+	if err != nil || (enabled && limit == 0) {
+		http.Error(w, "system charge limit unknown", http.StatusServiceUnavailable)
+		return
+	}
+	if !enabled {
+		limit = 100
+	}
+	writeJSON(w, http.StatusOK, limit)
+}

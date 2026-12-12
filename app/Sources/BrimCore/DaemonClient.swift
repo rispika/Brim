@@ -12,6 +12,11 @@ public struct DaemonClient: Sendable {
         socket = UnixSocketClient(path: resolvedPath)
     }
 
+    public func systemChargeLimit() async throws -> Int {
+        let data = try await socket.request(method: "GET", resource: "/system-charge-limit", body: nil)
+        return try decode(Int.self, from: data)
+    }
+
     public func fetchTelemetry() async throws -> TelemetrySnapshot {
         let data = try await socket.request(method: "GET", resource: "/telemetry", body: nil)
         return try decode(TelemetrySnapshot.self, from: data)
@@ -115,9 +120,21 @@ public struct DaemonClient: Sendable {
         return try await mutate(method: "PUT", resource: "/low-power-mode", body: encode(body))
     }
 
-    public func setLowPowerModeAuto(onDischarge: Bool? = nil, onBattery: Bool? = nil) async throws -> String {
-        let body = LowPowerAutoRequest(onDischarge: onDischarge, onBattery: onBattery)
+    public func setLowPowerModeAuto(onDischarge: Bool? = nil, onBattery: Bool? = nil, belowPercent: Int? = nil) async throws -> String {
+        let body = LowPowerAutoRequest(onDischarge: onDischarge, onBattery: onBattery, belowPercent: belowPercent)
         return try await mutate(method: "PUT", resource: "/low-power-mode/auto", body: encode(body))
+    }
+
+    public enum CalibrationSchedule: Sendable {
+        case set(String), postponeHour, skip
+    }
+
+    public func changeCalibrationSchedule(_ action: CalibrationSchedule) async throws -> String {
+        switch action {
+        case .set(let cron): try await mutate(method: "PUT", resource: "/schedule", body: encode(cron))
+        case .postponeHour: try await mutate(method: "PUT", resource: "/schedule/postpone", body: encode("1h"))
+        case .skip: try await mutate(method: "PUT", resource: "/schedule/skip")
+        }
     }
 
     public func startCalibration() async throws -> String {
@@ -254,6 +271,7 @@ private struct PowerModeRequest: Encodable {
 private struct LowPowerAutoRequest: Encodable {
     let onDischarge: Bool?
     let onBattery: Bool?
+    let belowPercent: Int?
 }
 
 enum EventUpdate: Sendable {

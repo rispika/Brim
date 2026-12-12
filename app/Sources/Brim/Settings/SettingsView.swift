@@ -1,6 +1,18 @@
 import BrimCore
 import SwiftUI
 
+enum SettingsMetrics {
+    static let sidebarWidth: CGFloat = 222
+    static let sidebarListInset: CGFloat = 7
+    static let sidebarRowInset: CGFloat = 5
+    static let sidebarIconWidth: CGFloat = 16
+    static let sidebarIconSpacing: CGFloat = 7
+    static let sidebarTitleSize: CGFloat = 12.5
+    static let cardInset: CGFloat = 10
+    static let cardCornerRadius: CGFloat = 20
+    static let segmentedControlWidth: CGFloat = 264
+}
+
 enum SettingsSection: String, CaseIterable, Identifiable {
     case charging, protection, automation, appearance, shortcuts, support
 
@@ -24,7 +36,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         case .automation: strings.sections.automation
         case .appearance: strings.sections.appearanceAndPopover
         case .shortcuts: strings.sections.shortcuts
-        case .support: strings.sections.support
+        case .support: strings.t("General & Support", "通用与支持")
         }
     }
 }
@@ -35,6 +47,10 @@ enum SettingsSubPage: String, Identifiable {
     var id: String { rawValue }
 }
 
+@Observable final class SettingsRoute {
+    var section: SettingsSection = .charging
+}
+
 struct SettingsView<DiagnosticsContent: View>: View {
     let store: BrimStore
     let preferences: AppPreferences
@@ -43,32 +59,39 @@ struct SettingsView<DiagnosticsContent: View>: View {
     let globalHotkeyService: GlobalHotkeyService
     @ViewBuilder let diagnosticsContent: () -> DiagnosticsContent
 
-    @State private var selection: SettingsSection? = .charging
-    @State private var subPage: SettingsSubPage = .primary
+    var route = SettingsRoute()
+    @State private var hoveredSection: SettingsSection?
+    @State private var automationSubPage: SettingsSubPage = .primary
+    @State private var supportSubPage: SettingsSubPage = .primary
     @Namespace private var sidebarNS
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         let strings = preferences.strings
-        let section = selection ?? .charging
+        let section = route.section
 
         HStack(spacing: 0) {
             sidebarContainer(strings: strings)
-                .frame(width: 222)
+                .frame(width: SettingsMetrics.sidebarWidth)
 
             detailContainer(section: section, strings: strings)
                 .frame(minWidth: 538, maxWidth: .infinity, maxHeight: .infinity)
         }
         .frame(minWidth: 760, idealWidth: 840, minHeight: 520, idealHeight: 590)
+        .overlay(alignment: .top) {
+            if #available(macOS 26.0, *) {
+                WindowTitleDragArea().frame(height: SettingsMetrics.cardInset)
+            }
+        }
     }
 
     @ViewBuilder
     private func sidebarContainer(strings: BrimL10n) -> some View {
         if #available(macOS 26.0, *) {
             sidebar(strings: strings, topClearance: 34)
-                .glassEffect(.regular, in: .rect(cornerRadius: 20))
-                .padding(10)
+                .glassEffect(.regular, in: .rect(cornerRadius: SettingsMetrics.cardCornerRadius))
+                .padding(SettingsMetrics.cardInset)
         } else {
             sidebar(strings: strings, topClearance: 44)
                 .background(Color.primary.opacity(0.03))
@@ -105,37 +128,50 @@ struct SettingsView<DiagnosticsContent: View>: View {
             ScrollView {
                 VStack(spacing: 3) {
                     ForEach(SettingsSection.allCases) { item in
-                        let isSelected = (selection ?? .charging) == item
+                        let isSelected = route.section == item
+                        let isHovered = hoveredSection == item
                         Button {
                             selectSection(item)
                         } label: {
-                            HStack(spacing: 9) {
+                            HStack(spacing: SettingsMetrics.sidebarIconSpacing) {
                                 Image(systemName: item.symbol)
                                     .font(.system(size: 12.5, weight: .medium))
                                     .foregroundStyle(isSelected ? Color.accentColor : .secondary)
-                                    .frame(width: 18)
+                                    .frame(width: SettingsMetrics.sidebarIconWidth)
+                                    .accessibilityHidden(true)
                                 Text(item.title(strings))
-                                    .font(.system(size: 12.5, weight: isSelected ? .semibold : .regular))
+                                    .font(.system(size: SettingsMetrics.sidebarTitleSize,
+                                                  weight: isSelected ? .semibold : .regular))
                                     .foregroundStyle(isSelected ? .primary : .secondary)
                                     .lineLimit(1)
-                                Spacer(minLength: 0)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
                             }
-                            .padding(.horizontal, 10)
+                            .padding(.horizontal, SettingsMetrics.sidebarRowInset)
                             .padding(.vertical, 7)
                             .background {
                                 if isSelected {
                                     sidebarSelectionHighlight
                                         .matchedGeometryEffect(id: "settings-selection", in: sidebarNS)
                                 }
+                                RoundedRectangle(cornerRadius: 11, style: .continuous)
+                                    .fill(Color.primary.opacity(0.06))
+                                    .opacity(isHovered && !isSelected ? 1 : 0)
+                                    .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: isHovered)
                             }
                             .contentShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
                         }
                         .buttonStyle(.plain)
-                        .focusEffectDisabled()
+                        .onHover { hovering in
+                            if hovering {
+                                hoveredSection = item
+                            } else if hoveredSection == item {
+                                hoveredSection = nil
+                            }
+                        }
                         .accessibilityAddTraits(isSelected ? .isSelected : [])
                     }
                 }
-                .padding(.horizontal, 10)
+                .padding(.horizontal, SettingsMetrics.sidebarListInset)
                 .padding(.top, 2)
                 .padding(.bottom, 10)
             }
@@ -169,57 +205,80 @@ struct SettingsView<DiagnosticsContent: View>: View {
 
     private func selectSection(_ item: SettingsSection) {
         if reduceMotion {
-            selection = item
+            route.section = item
         } else {
-            withAnimation(.spring(response: 0.30, dampingFraction: 0.80)) {
-                selection = item
+            withAnimation(.spring(duration: 0.20, bounce: 0)) {
+                route.section = item
             }
         }
     }
 
     private func moveSelection(by offset: Int) {
         let all = SettingsSection.allCases
-        let current = selection ?? .charging
+        let current = route.section
         guard let index = all.firstIndex(of: current) else { return }
         let nextIndex = min(max(index + offset, 0), all.count - 1)
         guard nextIndex != index else { return }
         selectSection(all[nextIndex])
     }
 
+    @ViewBuilder
     private func detailContainer(section: SettingsSection, strings: BrimL10n) -> some View {
-        ZStack(alignment: .topLeading) {
-            detail(section)
-                .scrollContentBackground(.hidden)
-                .contentMargins(.top, 46, for: .scrollContent)
-                .brimSoftTopScrollEdge()
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-
-            HStack(spacing: 8) {
-                HStack(spacing: 7) {
-                    Image(systemName: section.symbol)
-                        .font(.system(size: 11.5, weight: .semibold))
-                        .foregroundStyle(Color.accentColor)
-                    Text(section.title(strings))
-                        .font(.system(size: 12.5, weight: .semibold))
-                        .foregroundStyle(.primary)
-                        .lineLimit(1)
+        if #available(macOS 26.0, *) {
+            let shape = RoundedRectangle(cornerRadius: SettingsMetrics.cardCornerRadius, style: .continuous)
+            detailPanel(section: section, strings: strings)
+                .background(detailSurface(darkOpacity: 0.54, lightOpacity: 0.68))
+                .clipShape(shape)
+                .overlay {
+                    shape.strokeBorder(BrimGlass.specularRim(for: colorScheme, emphasis: 0.72), lineWidth: 0.5)
+                        .allowsHitTesting(false)
                 }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 6)
-                .brimFloatingGlassCapsule()
-                .accessibilityAddTraits(.isHeader)
+                .padding([.top, .trailing, .bottom], SettingsMetrics.cardInset)
+        } else {
+            detailPanel(section: section, strings: strings)
+                .background(detailSurface(darkOpacity: 0.50, lightOpacity: 0.60))
+        }
+    }
 
-                Spacer(minLength: 0)
+    private func detailSurface(darkOpacity: Double, lightOpacity: Double) -> Color {
+        colorScheme == .dark
+            ? Color(red: 0.09, green: 0.10, blue: 0.12).opacity(darkOpacity)
+            : Color(red: 0.96, green: 0.97, blue: 0.98).opacity(lightOpacity)
+    }
+
+    private func detailPanel(section: SettingsSection, strings: BrimL10n) -> some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 7) {
+                Image(systemName: section.symbol)
+                    .font(.system(size: 11.5, weight: .semibold))
+                    .foregroundStyle(Color.accentColor)
+                    .accessibilityHidden(true)
+                Text(section.title(strings))
+                    .font(.system(size: 13.5, weight: .semibold))
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+                    .accessibilityAddTraits(.isHeader)
             }
-            .padding(.leading, 18)
-            .padding(.trailing, 16)
-            .padding(.top, 10)
-            .frame(height: 46, alignment: .top)
+            .padding(.leading, 20)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(height: 46)
             .background {
                 Color.clear.overlay {
                     WindowTitleDragArea().allowsHitTesting(true)
                 }
             }
+
+            BrimHairline()
+
+            ZStack {
+                detail(section)
+                    .scrollContentBackground(.hidden)
+                    .id(section)
+                    .transition(reduceMotion ? .identity : .opacity)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .clipped()
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: section)
         }
     }
 
@@ -236,9 +295,9 @@ struct SettingsView<DiagnosticsContent: View>: View {
                     (.primary, strings_t("Schedule", "定时任务")),
                     (.secondary, strings_t("Calibration", "电池校准")),
                 ],
-                selection: $subPage
+                selection: $automationSubPage
             ) {
-                switch subPage {
+                switch automationSubPage {
                 case .secondary:
                     CalibrationSettingsView(store: store, preferences: preferences)
                 default:
@@ -256,9 +315,9 @@ struct SettingsView<DiagnosticsContent: View>: View {
                     (.secondary, strings_t("Diagnostics", "诊断")),
                     (.tertiary, strings_t("Open Source", "开源与支持")),
                 ],
-                selection: $subPage
+                selection: $supportSubPage
             ) {
-                switch subPage {
+                switch supportSubPage {
                 case .primary:
                     GeneralSettingsView(store: store, preferences: preferences,
                                         loginItemService: loginItemService)
@@ -331,6 +390,13 @@ struct SettingsBadge: View {
 }
 
 extension View {
+    func settingsSegmentedPicker() -> some View {
+        pickerStyle(.segmented)
+            .labelsHidden()
+            .controlSize(.regular)
+            .frame(width: SettingsMetrics.segmentedControlWidth)
+    }
+
     func settingsGate(_ reason: String?, busy: Bool = false) -> some View {
         disabled(reason != nil || busy)
             .help(reason ?? "")
@@ -377,10 +443,10 @@ struct SettingsSlider: View {
                 .labelsHidden()
                 .accessibilityLabel(title)
                 .accessibilityValue(display(currentDraft ?? value))
-                .frame(minWidth: 105, idealWidth: 150, maxWidth: 190)
+                .frame(width: 168)
                 Text(display(currentDraft ?? value))
                     .monospacedDigit()
-                    .frame(minWidth: 52, alignment: .trailing)
+                    .frame(minWidth: 56, alignment: .trailing)
                     .accessibilityHidden(true)
             }
         } label: {

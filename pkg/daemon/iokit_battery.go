@@ -525,15 +525,15 @@ type smartBattery struct {
 	HasEfficiencyLoss       bool
 	// Adapter* come from the AdapterDetails dictionary: what the attached
 	// power adapter is rated for, in W, mV and mA.
-	AdapterWatts      int
-	AdapterVoltage    int
-	AdapterCurrent    int
-	AdapterName       string
-	AdapterIsWireless bool
-	PDProfiles        []powerinfo.PDProfile
-	ActivePDIndex     int
-	PMUConfiguredMA   int
-	ChargerID         int
+	AdapterWatts       int
+	AdapterVoltage     int
+	AdapterCurrent     int
+	AdapterName        string
+	AdapterIsWireless  bool
+	PDProfiles         []powerinfo.PDProfile
+	ActivePDIndex      int
+	PMUConfiguredMA    int
+	ChargerID          int
 	SlowChargingReason int
 	NotChargingReason  int
 	// Extended battery hardware & cell forensics.

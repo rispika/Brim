@@ -142,16 +142,6 @@ func (d *fakeDaemon) onlyCall() recordedCall {
 	return calls[0]
 }
 
-// lastCall returns the most recent request the fake received.
-func (d *fakeDaemon) lastCall() recordedCall {
-	d.t.Helper()
-	calls := d.businessCalls()
-	if len(calls) == 0 {
-		d.t.Fatal("daemon received no command requests")
-	}
-	return calls[len(calls)-1]
-}
-
 // mutations returns the requests that change daemon state.
 func (d *fakeDaemon) mutations() []recordedCall {
 	out := make([]recordedCall, 0, len(d.calls))
@@ -171,16 +161,6 @@ func (d *fakeDaemon) onlyMutation() recordedCall {
 		d.t.Fatalf("daemon received %d state-changing requests, want 1: %+v", len(calls), calls)
 	}
 	return calls[0]
-}
-
-// lastMutation returns the most recent state-changing request.
-func (d *fakeDaemon) lastMutation() recordedCall {
-	d.t.Helper()
-	calls := d.mutations()
-	if len(calls) == 0 {
-		d.t.Fatal("daemon received no state-changing requests")
-	}
-	return calls[len(calls)-1]
 }
 
 // noBusinessCalls asserts that an invalid command never reached the daemon.
@@ -510,6 +490,19 @@ func TestLowPowerCommands(t *testing.T) {
 		}
 		if !strings.Contains(out, "on discharge on, on battery power off") {
 			t.Fatalf("output = %q", out)
+		}
+	})
+
+	t.Run("battery threshold is a partial update", func(t *testing.T) {
+		daemon := newFakeDaemon(t)
+		daemon.handle(http.MethodPut, "/low-power-mode/auto", http.StatusCreated, "ok")
+		daemon.handle(http.MethodGet, "/config", http.StatusOK, map[string]any{"lowPowerModeBelowPercent": 30})
+		if _, err := runCommand(t, daemon, "low-power", "auto", "--below-percent", "30"); err != nil {
+			t.Fatal(err)
+		}
+		body := decodeJSONBody[client.LowPowerModeAutoRequest](t, daemon.onlyMutation().Body)
+		if body.BelowPercent == nil || *body.BelowPercent != 30 || body.OnBattery != nil || body.OnDischarge != nil {
+			t.Fatalf("bad partial update %+v", body)
 		}
 	})
 

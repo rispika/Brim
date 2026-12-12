@@ -26,6 +26,22 @@ struct ChargingSettingsView: View {
             sailingSection
             dischargeSection
             pauseSection
+            if capabilities?.chargeControlMode == .native {
+                let noDrainIssue = store.settingsConnectionIssue(strings) ?? (capabilities?.nativeExactTargets == true
+                    ? nil : strings.t("No-Drain requires Native charge control with exact targets.",
+                                      "防放电策略需要支持精确目标电量的原生充电控制。"))
+
+                Toggle(strings.t("No-Drain Policy", "防放电策略"), isOn: Binding(
+                    get: { config?.noDrain == true },
+                    set: { enabled in Task { await store.setNoDrain(enabled) } }
+                ))
+                .settingsGate(noDrainIssue, busy: busy)
+
+                SettingsNote(text: noDrainIssue ?? strings.t(
+                    "Hold the native charge ceiling without draining the battery above the limit.",
+                    "保持原生充电上限，同时避免在电量高于上限时主动放电。"
+                ), symbol: noDrainIssue == nil ? nil : "info.circle")
+            }
 
             if let error = store.actionError {
                 SettingsActionError(summary: strings.errors.actionFailed, detail: error)
@@ -181,6 +197,7 @@ struct ChargingSettingsView: View {
                     }
                 }
             }
+            .controlSize(.regular)
             .settingsGate(pauseIssue, busy: busy || store.pendingLimit != nil)
 
             if let until, until > .now, pauseIssue == nil {

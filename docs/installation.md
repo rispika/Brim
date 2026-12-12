@@ -19,7 +19,7 @@ brew install --cask rispika/brim/brim
 
 **Option B — Prebuilt DMG from GitHub Releases:**
 
-Download `Brim-v1.0.0.dmg` from [GitHub Releases](https://github.com/rispika/Brim/releases), open it, and drag `Brim.app` into `/Applications`.
+Download `Brim-v<version>.dmg` from [GitHub Releases](https://github.com/rispika/Brim/releases), open it, and drag `Brim.app` into `/Applications`.
 
 **Option C — Build from Source** (see [Building & Testing](building.md) for full details):
 
@@ -28,20 +28,13 @@ TMPDIR=/tmp make app
 cp -R bin/Brim.app /Applications/
 ```
 
-If macOS Gatekeeper warns on a downloaded unsigned build, clear the quarantine attribute before opening:
+Check the release notes for signing and notarization status. If Gatekeeper cannot verify a download, use a verified release or build from source.
 
-```bash
-sudo xattr -r -d com.apple.quarantine /Applications/Brim.app
-```
+### 2. Complete the 3-Step Onboarding Wizard
 
-### 2. Complete the 4-Step Onboarding Wizard
-
-Open `/Applications/Brim.app`. On first launch, Brim walks you through:
-
-1. **Welcome & Requirements** — Verifies Apple Silicon hardware and macOS compatibility.
-2. **Install Privileged Daemon** — Installs `dev.brim.daemon` to `/Library/PrivilegedHelperTools/dev.brim.daemon` and registers `/Library/LaunchDaemons/dev.brim.daemon.plist` via macOS administrator authorization.
-3. **Recommended macOS Settings** — Reminds you to turn off **System Settings → Battery → Battery Health (`i`) → Optimized Battery Charging** so macOS does not fight your configured charge limit.
-4. **Ready** — Connects to `/var/run/brim.sock` and opens the menu bar popover.
+1. Open Brim and authorize installation of the bundled helper. The app connects to the daemon on the local socket.
+2. Check for other charge limiters and review Optimized Battery Charging. In Legacy or Firmware mode, set the macOS charge limit to 100%.
+3. Choose a starting charge limit and finish setup.
 
 > **Important (Migrating from `batt` or Other Limiters)**:
 > Do **not** run another charge-limiting daemon (such as legacy `cc.chlc.batt`, `homebrew.mxcl.batt`, or AlDente) alongside `dev.brim.daemon`. Two daemons will overwrite each other's charge limit every few seconds.
@@ -81,7 +74,7 @@ sudo brim install --allow-non-root-access
 brim status
 ```
 
-Omitting `--allow-non-root-access` restricts `/var/run/brim.sock` to root, requiring `sudo brim ...` for CLI calls.
+The app installs with console access enabled. The socket uses mode 0660 for root and staff. Each request requires root or the current console user, including requests from Shortcuts and the CLI. Omitting `--allow-non-root-access` restricts `/var/run/brim.sock` to root, requiring `sudo brim ...` for CLI calls.
 
 ---
 
@@ -94,7 +87,7 @@ Omitting `--allow-non-root-access` restricts `/var/run/brim.sock` to root, requi
 | `/Library/LaunchDaemons/dev.brim.daemon.plist` | LaunchDaemon registration (`dev.brim.daemon`) |
 | `/var/run/brim.sock` | Local Unix domain socket for HTTP JSON & SSE |
 | `/etc/brim.json` | Persisted daemon configuration |
-| `/etc/batt.sleep.json` | Durable sleep-hold snapshot (used during clamshell discharge) |
+| `/Library/Application Support/Brim/` | Calibration and sleep state, schedules and history, migrated from /etc |
 | `/tmp/brim.log` | Daemon stdout/stderr log (cleared automatically on reboot) |
 
 ---
@@ -103,12 +96,14 @@ Omitting `--allow-non-root-access` restricts `/var/run/brim.sock` to root, requi
 
 ### From `Brim.app` (Recommended)
 
-Open **Settings → Diagnostics → Uninstall Daemon**. Brim cleanly stops `dev.brim.daemon` and restores macOS defaults for charging, wall adapter power, sleep settings, and MagSafe LED control. Optionally check the toggle to also remove `/etc/brim.json` and `/tmp/brim.log`, then move `Brim.app` to the Trash.
+Open **Settings → Diagnostics → Uninstall Daemon**. Brim cleanly stops `dev.brim.daemon` and restores macOS defaults for charging, wall adapter power, sleep settings, and MagSafe LED control. Select the cleanup option to delete daemon configuration, logs, current and legacy history, schedules, runtime state and your app preferences, then move `Brim.app` to the Trash.
 
 ### From Terminal
 
 ```bash
 sudo brim uninstall
-sudo rm -f /etc/brim.json /etc/batt.sleep.json /tmp/brim.log
+sudo rm -f /etc/brim.json /etc/batt.sleep.json /etc/batt.state.json /etc/schedules.json /tmp/brim.log
+sudo rm -rf "/Library/Application Support/Brim" /etc/history
+defaults delete dev.brim.app
 sudo rm -rf /Applications/Brim.app /usr/local/bin/brim
 ```

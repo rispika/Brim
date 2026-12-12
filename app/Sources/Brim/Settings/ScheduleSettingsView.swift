@@ -28,6 +28,7 @@ struct ScheduleSettingsView: View {
                         Label(strings.t("Refresh", "刷新"), systemImage: "arrow.clockwise")
                     }
                 }
+                .controlSize(.regular)
                 .settingsGate(connectionIssue, busy: store.isPerformingAction)
 
                 if let connectionIssue {
@@ -371,7 +372,7 @@ private struct ScheduleRuleEditor: View {
                     Button(strings.t("Weekdays", "工作日")) { schedule.days = FriendlySchedule.weekdays }
                     Button(strings.t("Weekends", "周末")) { schedule.days = FriendlySchedule.weekends }
                 }
-                .controlSize(.small)
+                .controlSize(.regular)
 
                 LabeledContent(strings.t("Time", "时间")) {
                     HStack(spacing: 6) {

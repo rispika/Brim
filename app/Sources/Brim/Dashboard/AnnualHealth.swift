@@ -13,6 +13,7 @@ extension SmartStatus {
 struct AnnualHealth: View {
     let smart: SmartStatus
     let strings: BrimL10n
+    let unit: TemperatureUnit
     let socketPath: String
     @State private var expanded = false
     @State private var days: [HealthDay]?
@@ -54,13 +55,22 @@ struct AnnualHealth: View {
                 LineMark(x: .value("UTC", day.date), y: .value("Value", capacity ? day.capacity : day.health))
                     .symbol(.circle)
             }.chartYScale(domain: .automatic(includesZero: false)).frame(height: 155)
-            let temp = latest.mean.formatted(.number.precision(.fractionLength(1)))
-            let peak = latest.peak.formatted(.number.precision(.fractionLength(1)))
-            Text(strings.t("Latest day · \(latest.cycles) cycles · mean / peak \(temp) / \(peak) °C · >90% for \(latest.highSeconds / 60) min",
-                           "最近一天 · \(latest.cycles) 次循环 · 均温 / 峰值 \(temp) / \(peak) °C · >90% 停留 \(latest.highSeconds / 60) 分钟"))
+            Text(strings.t("Latest day · \(latest.cycles) cycles · >90% for \(latest.highSeconds / 60) min",
+                           "最近一天 · \(latest.cycles) 次循环 · >90% 停留 \(latest.highSeconds / 60) 分钟"))
                 .font(.caption)
+            if let temperatures = latest.temperatures(unit: unit, strings: strings) {
+                Text(temperatures).font(.caption)
+            }
         } else if days != nil {
             Text(strings.t("Waiting for the first sample", "等待首次采样"))
         } else { ProgressView().controlSize(.small) }
+    }
+}
+
+extension HealthDay {
+    func temperatures(unit: TemperatureUnit, strings: BrimL10n) -> String? {
+        guard peak > 0 else { return nil }
+        let values = "\(unit.format(mean)) / \(unit.format(peak))"
+        return strings.t("Mean / peak \(values)", "均温 / 峰值 \(values)")
     }
 }

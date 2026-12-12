@@ -78,13 +78,14 @@ struct QuickActionsBar: View {
             .monospacedDigit()
             .disabled(!actions.canStartTopUp)
 
-            if let smart = state.smart {
+            let readyTargets = state.capabilities.readyTargets(above: state.upperLimit)
+            if let smart = state.smart, smart.plan != nil || !readyTargets.isEmpty {
                 Divider()
                 if smart.plan != nil {
                     Button(strings.t("Cancel Ready By", "取消出发前充电")) { Task { await store.smart(.init("cancel")) } }
                 } else {
                     Menu(strings.t("Ready by next 08:30", "下个 08:30 前充至")) {
-                        ForEach([85, 90, 95, 100].filter { $0 > state.upperLimit }, id: \.self) { target in
+                        ForEach(readyTargets, id: \.self) { target in
                             Button("\(target)%") {
                                 guard let date = Calendar.current.nextDate(after: .now, matching: DateComponents(hour: 8, minute: 30),
                                                                            matchingPolicy: .nextTime) else { return }

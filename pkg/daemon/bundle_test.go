@@ -54,6 +54,12 @@ func TestPortableSettings(t *testing.T) {
 	if f.d.conf.UpperLimit() != 80 {
 		t.Fatal("invalid import mutated settings")
 	}
+	conf.SetChargeOnceTarget(100)
+	if result := f.mustServe("PUT", preview, body, 200); !strings.Contains(result.Body.String(), `"temporaryActionConflict": true`) {
+		t.Fatal(result.Body)
+	}
+	f.mustServe("PUT", apply, body, 409)
+	conf.SetChargeOnceTarget(0)
 	conf.failSave(errors.New("disk unavailable"))
 	f.mustServe("PUT", apply, body, 500)
 	if conf.UpperLimit() != 80 || f.d.smart.Profiles[0].SSID != "private-network" || len(f.d.ruleScheduler.List()) != 0 {
@@ -66,5 +72,49 @@ func TestPortableSettings(t *testing.T) {
 	}
 	if again := f.mustServe("PUT", preview, body, 200); !strings.Contains(again.Body.String(), `"changed": []`) {
 		t.Fatal(again.Body)
+	}
+}
+
+func TestSailingOffFileBundle(t *testing.T) {
+	for _, fw := range []firmware{firmwareLegacy, firmwareManaged} {
+		t.Run(fw.name, func(t *testing.T) {
+			f := newFixture(t, fw, withFileConfig())
+			f.file.SetUpperLimit(80)
+			dir := t.TempDir()
+			f.d.smart.init(filepath.Join(dir, "smart.json"))
+			var err error
+			f.d.ruleScheduler, err = schedule.NewEngine(filepath.Join(dir, "rules.json"), f.d.executeScheduleRule)
+			if err != nil {
+				t.Fatal(err)
+			}
+			f.mustServe("PUT", "/lower-limit-delta", "0", 201)
+			if c := f.reloadFile(); c.LowerLimit() != 80 {
+				t.Fatal(c.LowerLimit())
+			}
+			if fw.name == firmwareManaged.name {
+				if hw := f.smc.firmwareLimit(t); hw.Lower != 79 || hw.Upper != 80 {
+					t.Fatalf("firmware thresholds: %+v", hw)
+				}
+			}
+			data := f.mustServe("GET", "/config/bundle", "", 200).Body.String()
+			f.mustServe("PUT", "/lower-limit-delta", "5", 201)
+			f.mustServe("PUT", "/config/bundle?dryRun=false", data, 200)
+			if c := f.reloadFile(); c.LowerLimit() != 80 {
+				t.Fatal(c.LowerLimit())
+			}
+			old := f.d.portable()
+			bad := old
+			bad.Cron = "!invalid"
+			bad.Lower = 75
+			if err := f.d.commitBundle(old, bad); err == nil || f.reloadFile().LowerLimit() != 80 {
+				t.Fatal("cron failure did not roll back")
+			}
+			next := old
+			next.Below = 33
+			f.d.lowPowerManualOverride = true
+			if err := f.d.commitBundle(old, next); err != nil || f.d.lowPowerManualOverride {
+				t.Fatal("low power override not reset", err)
+			}
+		})
 	}
 }

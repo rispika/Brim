@@ -229,11 +229,15 @@ func TestSystemHasPoweredOnDelaysTheLoopAndDimsLED(t *testing.T) {
 	f.mem.SetDisableChargingPreSleep(true)
 	f.mem.SetControlMagSafeLED(config.ControlMagSafeModeEnabled)
 	f.d.postSleepLoopDelay = 60 * time.Millisecond
+	f.d.smart.bottleneckSince, f.d.smart.bottleneck = 100, true
 	f.settleLoop()
 	before := time.Now()
 
 	f.d.systemHasPoweredOn()
 
+	if f.d.smart.bottleneckSince != 0 || f.d.smart.bottleneck {
+		t.Fatal("wake retained stale PD demand")
+	}
 	if f.d.lastWakeTime.Before(before) {
 		t.Fatal("the wake time must be recorded")
 	}

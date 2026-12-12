@@ -41,6 +41,19 @@ public struct SmartRequest: Encodable, Sendable {
     }
 }
 
+extension Capabilities {
+    public var profileLimits: [Int] {
+        guard chargingControl else { return [] }
+        guard let supportedLimits, !supportedLimits.isEmpty else { return Array(30...100) }
+        return supportedLimits.filter { (11...100).contains($0) }
+    }
+
+    public func readyTargets(above limit: Int) -> [Int] {
+        let limits = profileLimits
+        return [85, 90, 95, 100].filter { $0 > limit && limits.contains($0) }
+    }
+}
+
 public struct ReadyPlan: Codable, Sendable {
     public let deadline, start, target: Int
     public var startDate: Date { Date(timeIntervalSince1970: Double(start)) }

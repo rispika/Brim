@@ -4,6 +4,33 @@ import Testing
 @testable import Brim
 
 struct TrustTests {
+    @MainActor @Test func localizedReadyAndHealth() throws {
+        let en = BrimL10n(isChinese: false), zh = BrimL10n(isChinese: true)
+        let plan = try JSONDecoder().decode(ReadyPlan.self, from: Data(#"{"start":100,"deadline":200,"target":95}"#.utf8))
+        #expect(ReadyCountdown(plan: plan, pluggedIn: false, strings: en).startStatus(at: plan.startDate) == "Plug in to start")
+        #expect(ReadyCountdown(plan: plan, pluggedIn: true, strings: zh).startStatus(at: plan.dueDate) == "即将启动")
+        #expect(en.weekdayNames.first == "Sunday")
+        #expect(zh.weekdayNames.first == "星期日")
+        func day(_ peak: Int) throws -> HealthDay {
+            let data = Data("""
+            {"day":1,"cycles":2,"capacity":3,"health":90,"highSeconds":0,"savedSeconds":0,"heatEvents":0,"mean":20,"peak":\(peak)}
+            """.utf8)
+            return try JSONDecoder().decode(HealthDay.self, from: data)
+        }
+        #expect(try day(0).temperatures(unit: .celsius, strings: en) == nil)
+        #expect(try day(30).temperatures(unit: .fahrenheit, strings: zh) == "均温 / 峰值 68.0 °F / 86.0 °F")
+    }
+
+    @Test func localizedDiff() throws {
+        let old = Data(#"{"heatProtectionThresholdC":35,"notifications":{"enabled":true}}"#.utf8)
+        let new = Data(#"{"heatProtectionThresholdC":39,"notifications":{"enabled":false}}"#.utf8)
+        let keys = ["heatProtectionThresholdC", "notifications"]
+        let rows = try SettingsDiff(strings: .init(isChinese: true)).rows(keys, from: old, to: new)
+        #expect(rows == ["高温保护阈值  35 °C → 39 °C", "通知 · 启用  开 → 关"])
+        let english = try SettingsDiff(strings: .init(isChinese: false)).rows(keys, from: old, to: new)
+        #expect(english.first == "Heat threshold  35 °C → 39 °C")
+    }
+
     @Test func expectedDaemonVersionMatchesSource() throws {
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
@@ -13,11 +40,11 @@ struct TrustTests {
     }
 
     @Test func versionComparison() {
-        #expect(!BrimVersion.mismatch("1.1.0", "v1.1.0"))
+        #expect(!BrimVersion.mismatch("1.1.1", "v1.1.1"))
         #expect(!BrimVersion.mismatch(nil, "dev"))
-        #expect(BrimVersion.mismatch("1.1.0", "1.0.0"))
+        #expect(BrimVersion.mismatch("1.1.1", "1.0.0"))
         #expect(BrimVersion.isNewer("v1.10.0", than: "1.9.1"))
-        #expect(!BrimVersion.isNewer("v1.0.0", than: "1.1.0"))
+        #expect(!BrimVersion.isNewer("v1.0.0", than: "1.1.1"))
     }
 
     @Test func conflicts() {

@@ -605,7 +605,7 @@ func (d *Daemon) setLowerLimitDelta(w http.ResponseWriter, r *http.Request) {
 
 	conf := d.conf
 	if delta < 0 {
-		err := fmt.Errorf("lower limit delta must be positive, got %d", delta)
+		err := fmt.Errorf("lower limit delta must be non-negative, got %d", delta)
 		d.fail(w, http.StatusBadRequest, err)
 		return
 	}

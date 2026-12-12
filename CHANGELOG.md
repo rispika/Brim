@@ -5,6 +5,17 @@ Brim follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 
 ## [Unreleased]
 
+## [1.1.1] - 2026-12-13
+
+### Fixed
+
+- Turning off Sailing Mode now persists and round-trips through settings bundles.
+- PD Doctor checks offered power and sustained demand before warning about a low contract.
+- Ready By finishes at the target, respects active overrides and offers supported limits.
+- All-day trips use a local morning departure. Hidden suggestions and collapsed accessories no longer consume space or trigger battery scans.
+- Imports preview localized values and conflicts, roll back scheduling failures and refresh Low Power Mode.
+- Daemon feedback, permission errors, health card layout, temperature units and localized dates now follow app settings.
+
 ## [1.1.0] - 2026-12-13
 
 ### Added
@@ -27,5 +38,6 @@ Brim follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 - Wave 1 tightened permissions for privileged operations and improved clean
   uninstall to remove Brim’s local data and background service.
 
-[Unreleased]: https://github.com/rispika/Brim/compare/v1.1.0...HEAD
+[Unreleased]: https://github.com/rispika/Brim/compare/v1.1.1...HEAD
+[1.1.1]: https://github.com/rispika/Brim/compare/v1.1.0...v1.1.1
 [1.1.0]: https://github.com/rispika/Brim/compare/v1.0.0...v1.1.0

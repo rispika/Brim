@@ -113,7 +113,7 @@ func (d *Daemon) validateBundle(data []byte, b *portableSettings) error {
 		return errors.New("invalid or incomplete Brim v1 JSON")
 	}
 	caps := d.getCapabilities()
-	if b.Lower < 10 || b.Lower >= b.Upper || b.Upper > 100 || !caps.ChargingControl || !caps.SupportsLimit(b.Upper) || b.NoDrain && !caps.NativeExactTargets || b.Auto && !caps.AdapterControl {
+	if b.Lower < 10 || b.Lower > b.Upper || b.Upper > 100 || !caps.ChargingControl || !caps.SupportsLimit(b.Upper) || b.NoDrain && !caps.NativeExactTargets || b.Auto && !caps.AdapterControl {
 		return errors.New("invalid or unsupported charge policy")
 	}
 	if b.Threshold < config.MinHeatProtectionThresholdC || b.Threshold > config.MaxHeatProtectionThresholdC || b.Hysteresis < config.MinHeatProtectionHysteresisC || b.Hysteresis > config.MaxHeatProtectionHysteresisC || b.Floor < config.MinAutoDischargeMinBattery || b.Floor > config.MaxAutoDischargeMinBattery || b.Below < 0 || b.Below > 100 {
@@ -171,8 +171,19 @@ func (d *Daemon) commitBundle(old, next portableSettings) error {
 	}
 	next.set(d.conf)
 	err := d.conf.Save()
+	scheduled := err == nil && old.Cron != next.Cron && next.Cron != ""
+	if scheduled {
+		err = d.scheduler.Schedule(next.Cron)
+	}
 	if err == nil && !reflect.DeepEqual(old.Rules, next.Rules) {
 		err = d.ruleScheduler.Replace(next.Rules)
+		if err != nil && scheduled {
+			if old.Cron == "" {
+				d.scheduler.Disable()
+			} else {
+				err = errors.Join(err, d.scheduler.Schedule(old.Cron))
+			}
+		}
 	}
 	if err != nil {
 		old.set(d.conf)
@@ -186,9 +197,13 @@ func (d *Daemon) commitBundle(old, next portableSettings) error {
 	if old.Cron != next.Cron {
 		if next.Cron == "" {
 			d.scheduler.Disable()
-		} else if err := d.scheduler.Schedule(next.Cron); err == nil {
+		} else {
 			d.scheduler.Start()
 		}
+	}
+	if old.Battery != next.Battery || old.Discharge != next.Discharge || old.Below != next.Below {
+		d.lowPowerManualOverride = false
+		return d.syncLowPowerMode()
 	}
 	return nil
 }
@@ -239,8 +254,9 @@ func (d *Daemon) bundle(w http.ResponseWriter, r *http.Request) {
 		d.fail(w, 400, errors.New("dryRun must be specified"))
 		return
 	}
+	conflict := len(changed) > 0 && (d.calibrationOwnsChargeLimit() || !d.conf.DisableUntil().IsZero() || d.conf.ChargeOnceTarget() != 0 || d.smart.Plan != nil)
 	if !dry && len(changed) > 0 {
-		if d.calibrationOwnsChargeLimit() || !d.conf.DisableUntil().IsZero() || d.conf.ChargeOnceTarget() != 0 {
+		if conflict {
 			d.fail(w, 409, errors.New("finish temporary charging actions first"))
 			return
 		}
@@ -254,5 +270,5 @@ func (d *Daemon) bundle(w http.ResponseWriter, r *http.Request) {
 		d.maintainLoopForced()
 		d.publishStateChanged(stateChangedTelemetryUpdated)
 	}
-	writeJSON(w, 200, map[string]any{"valid": true, "dryRun": dry, "changed": changed, "notifications": next.Notifications})
+	writeJSON(w, 200, map[string]any{"valid": !conflict, "temporaryActionConflict": conflict, "dryRun": dry, "changed": changed, "notifications": next.Notifications})
 }

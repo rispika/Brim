@@ -7,10 +7,10 @@ public struct Departure: Sendable, Equatable {
     public let title: String
     public let start: Date
 
-    public init(identifier: String, title: String, start: Date) {
+    public init(identifier: String, title: String, start: Date, isAllDay: Bool = false, calendar: Calendar = .current) {
         id = identifier + "-" + String(Int(start.timeIntervalSince1970))
         self.title = title
-        self.start = start
+        self.start = isAllDay ? (calendar.date(bySettingHour: 8, minute: 30, second: 0, of: start) ?? start) : start
     }
 
     public func readyBy(now: Date) -> Date {

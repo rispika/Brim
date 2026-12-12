@@ -85,6 +85,7 @@ struct UnixSocketClient: Sendable {
         try socket.write(request)
 
         let response = try HTTPResponse(socket: socket)
+        if response.statusCode == 403 { throw DaemonConnectionError.permissionDenied }
         guard (200..<300).contains(response.statusCode) else {
             let data = try response.readAll()
             let message = (try? JSONDecoder().decode(String.self, from: data))

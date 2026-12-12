@@ -43,10 +43,11 @@ struct CalibrationSettingsView: View {
             HStack {
                 Picker(strings.t("Weekly", "每周"), selection: $weekday) {
                     ForEach(0..<7, id: \.self) { day in
-                        Text(Calendar.current.weekdaySymbols[day]).tag(day)
+                        Text(strings.weekdayNames[day]).tag(day)
                     }
                 }
                 DatePicker("", selection: $time, displayedComponents: .hourAndMinute)
+                    .environment(\.locale, strings.locale)
                     .labelsHidden()
                 Button(strings.t("Fill Cron", "填入 Cron")) {
                     let parts = Calendar.current.dateComponents([.hour, .minute], from: time)
@@ -64,7 +65,7 @@ struct CalibrationSettingsView: View {
             if !savedCron.isEmpty {
                 if let raw = store.snapshot?.calibration?.scheduledAt, !raw.hasPrefix("0001"),
                    let date = settingsDaemonDate(raw) {
-                    LabeledContent(strings.t("Next calibration", "下次校准"), value: date.formatted())
+                    LabeledContent(strings.t("Next calibration", "下次校准"), value: date.formatted(.dateTime.month().day().hour().minute().locale(strings.locale)))
                 }
                 HStack {
                     Button(strings.t("Postpone 1 hour", "延期 1 小时")) {
@@ -226,5 +227,13 @@ extension View {
                 "请保持连接电源数小时。Brim 会先放电至低电量，再充至 100%，满电保持后回落至设定上限。"
             ))
         }
+    }
+}
+
+extension BrimL10n {
+    var weekdayNames: [String] {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.locale = locale
+        return calendar.weekdaySymbols
     }
 }

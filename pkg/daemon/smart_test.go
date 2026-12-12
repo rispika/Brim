@@ -117,13 +117,13 @@ func TestDriftAndPowerDoctor(t *testing.T) {
 	now := s.First
 	b := BatterySnapshot{ExternalConnected: true, InputVoltage: 20, InputAmperage: 1, Voltage: 12, Amperage: -1.5, AdapterRatedWatts: 140, AdapterPDProfiles: []powerinfo.PDProfile{{Active: true, Watts: 60}}, SystemChargePercent: 80, MaxCapacity: 5000, RawCurrentCapacity: 3500}
 	s.observe(now, b, false)
-	if s.deficit || !s.bottleneck || s.remind {
+	if s.deficit || s.bottleneck || s.remind {
 		t.Fatal("transient")
 	}
 	for i := int64(60); i <= 1800; i += 60 {
 		s.observe(now+i, b, false)
 	}
-	if !s.deficit || !s.remind || s.load != 38 || s.input != 20 {
+	if !s.deficit || !s.bottleneck || !s.remind || s.load != 38 || s.input != 20 {
 		t.Fatal("sustained deficit/drift")
 	}
 	s.Snooze = now + 7*86400
@@ -186,5 +186,59 @@ func TestDepartureCannotOverwritePlan(t *testing.T) {
 	f.mustServe("PUT", "/smart", body, 409)
 	if f.d.smart.Plan.Deadline != deadline || f.d.conf.UpperLimit() != 80 {
 		t.Fatal("departure changed the configured limit or replaced a plan")
+	}
+}
+
+func TestPDDoctorDemand(t *testing.T) {
+	var s smartRuntime
+	b := BatterySnapshot{ExternalConnected: true, AdapterRatedWatts: 140, AdapterPDProfiles: []powerinfo.PDProfile{{Active: true, VoltageV: 20, MaxCurrentA: 3}, {Watts: 140}}}
+	for _, ts := range []int64{100, 160, 220} {
+		s.observe(ts, b, false)
+		if s.bottleneck {
+			t.Fatal("idle adapter")
+		}
+	}
+	b.AdapterRatedWatts = 60
+	b.Charging = true
+	for _, ts := range []int64{230, 289, 400, 390, 449} {
+		s.observe(ts, b, false)
+		if s.bottleneck {
+			t.Fatal("transient demand", ts)
+		}
+	}
+	s.observe(450, b, false)
+	if !s.bottleneck {
+		t.Fatal("missed sustained 3A contract")
+	}
+	b.Charging = false
+	s.observe(451, b, false)
+	if s.bottleneck {
+		t.Fatal("demand ended")
+	}
+	b.SlowChargingReason = 1
+	b.AdapterPDProfiles = nil
+	s.observe(452, b, false)
+	s.observe(512, b, false)
+	if !s.bottleneck {
+		t.Fatal("slow charging reason")
+	}
+}
+
+func TestReadyByReachedAndConflict(t *testing.T) {
+	f := newFixture(t, firmwareManaged, withConfig(chargeOnceConf(80, 75)), withCharge(94), withPluggedIn(true))
+	f.battery.snapshot = BatterySnapshot{ExternalConnected: true, SystemChargePercent: 94}
+	f.d.smart.init(filepath.Join(t.TempDir(), "smart.json"))
+	now := time.Now()
+	body := fmt.Sprintf(`{"action":"ready","deadline":%d,"target":95}`, now.Unix()+60)
+	f.conf.SetChargeOnceTarget(100)
+	f.mustServe("PUT", "/smart", body, 409)
+	f.conf.SetChargeOnceTarget(0)
+	f.conf.SetDisableTimer(now.Add(time.Hour), 80)
+	f.mustServe("PUT", "/smart", body, 409)
+	f.conf.ClearDisableTimer()
+	f.mustServe("PUT", "/smart", body, 200)
+	f.d.smartTick(now)
+	if f.d.smart.Plan != nil || f.conf.ChargeOnceTarget() != 0 {
+		t.Fatal("firmware target already reached")
 	}
 }

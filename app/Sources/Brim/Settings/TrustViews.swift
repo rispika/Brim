@@ -57,7 +57,7 @@ struct ChargingConflictView: View {
             optimized = installer.detectOptimizedBatteryChargingConflict()
             conflicts = await installer.chargingConflicts()
             if #available(macOS 26.4, *) {
-                systemLimit = try? await DaemonClient().systemChargeLimit()
+                systemLimit = try? await DaemonClient(socketPath: store.socketPath).systemChargeLimit()
             }
         }
     }
@@ -102,13 +102,14 @@ struct DaemonVersionBanner: View {
                         do {
                             try await DaemonInstaller().installDaemon()
                             store.retry()
-                        } catch { failure = error.localizedDescription }
+                        } catch { failure = strings.daemonFeedback(for: error).message }
                     }
                 }.disabled(busy)
                 if let failure { Text(failure).foregroundStyle(.red) }
             }
             .font(.callout)
             .fixedSize(horizontal: false, vertical: true)
+            .brimGlassCard(horizontalPadding: 12, verticalPadding: 10)
         }
     }
 }

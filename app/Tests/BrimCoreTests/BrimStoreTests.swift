@@ -17,10 +17,10 @@ struct BrimStoreTests {
             case "GET /event HTTP/1.1":
                 try connection.write(eventHeaders)
                 try connection.writeChunk("retry: 50\n:ok\n\n")
-                if trigger.wait(timeout: .now() + 3) == .success {
-                    try connection.writeChunk("event: future.event\ndata: {}\n\n")
-                    try connection.writeChunk("event: state.changed\ndata: {\"reason\":\"battery\",\"ts\":1000}\n\n")
-                }
+                // The test signals after initial telemetry or during deferred cleanup.
+                trigger.wait()
+                try connection.writeChunk("event: future.event\ndata: {}\n\n")
+                try connection.writeChunk("event: state.changed\ndata: {\"reason\":\"battery\",\"ts\":1000}\n\n")
                 _ = connection.waitForPeerClose()
             case "GET /telemetry HTTP/1.1":
                 try connection.writeResponse(telemetryJSON(charge: charge.withLock { $0 }))

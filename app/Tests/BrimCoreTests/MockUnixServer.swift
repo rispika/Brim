@@ -173,9 +173,11 @@ func temporarySocketPath() -> String {
 }
 
 func waitUntil(isolation: isolated (any Actor)? = #isolation, _ condition: () -> Bool) async throws {
-    let timeout = ContinuousClock.now + .seconds(3)
-    while !condition() {
-        guard ContinuousClock.now < timeout else { throw MockError.conditionTimedOut }
+    // SwiftUI layout tests can monopolize MainActor for several seconds. Count
+    // chances to observe progress so a delayed resumption cannot exhaust the wait.
+    for _ in 0..<300 {
+        if condition() { return }
         try await Task.sleep(for: .milliseconds(10))
     }
+    guard condition() else { throw MockError.conditionTimedOut }
 }

@@ -1,8 +1,17 @@
+import Foundation
 import BrimCore
 import Testing
 @testable import Brim
 
 struct TrustTests {
+    @Test func expectedDaemonVersionMatchesSource() throws {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let version = try String(contentsOf: root.appendingPathComponent("VERSION"), encoding: .utf8)
+            .trimmingCharacters(in: .newlines)
+        #expect(BrimRelease.expectedDaemonVersion == version)
+    }
+
     @Test func versionComparison() {
         #expect(!BrimVersion.mismatch("1.1.0", "v1.1.0"))
         #expect(!BrimVersion.mismatch(nil, "dev"))

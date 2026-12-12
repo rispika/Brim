@@ -1,7 +1,7 @@
 <p align="center"><img src="docs/assets/icon.png" width="96" height="96" alt="Brim 应用图标"></p>
 <h1 align="center">Brim</h1>
 <p align="center">为搭载 Apple 芯片的 MacBook 提供充电控制和电池监测。</p>
-<p align="center"><a href="README.md">English</a> · 简体中文 · <a href="https://github.com/rispika/Brim/releases">下载</a> · <a href="docs/usage.md">使用指南（英文）</a></p>
+<p align="center"><a href="README.md">English</a> · 简体中文 · <a href="https://github.com/rispika/Brim/releases">下载</a> · <a href="docs/usage.md">使用指南（英文）</a> · <a href="VERSIONING.md">版本规范</a></p>
 
 在 macOS 菜单栏设置充电上限，出门前临时补电，随时查看适配器、电池和 Mac 之间的功率流向。Brim 提供原生菜单栏应用、电池仪表盘、可分享的电池体检图卡，以及可用于脚本的命令行工具。
 

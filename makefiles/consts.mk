@@ -24,7 +24,7 @@ LOCAL_GO_VERSION := $(shell go env GOVERSION 2>/dev/null | grep -oE "go[[:digit:
 DEBUG ?=
 
 # Source version used for the CLI, daemon, app bundle, and package names.
-VERSION     ?= v1.1.0
+VERSION     ?= v$(shell cat VERSION)
 GIT_COMMIT  ?= $(shell git rev-parse HEAD 2>/dev/null || echo "UNKNOWN")
 
 GOOS        ?=

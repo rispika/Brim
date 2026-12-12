@@ -1,4 +1,6 @@
 cask "brim" do
+  # Keep the published DMG pinned until release. Update version and sha256 together
+  # using the final GitHub release asset (see VERSIONING.md).
   version "1.0.0"
   sha256 "6431d6f7409e4f75babada1eb150d875487bf7be054ca321676a3e3c3b0ffd66"
 

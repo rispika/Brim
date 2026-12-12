@@ -1,7 +1,7 @@
 <p align="center"><img src="docs/assets/icon.png" width="96" height="96" alt="Brim app icon"></p>
 <h1 align="center">Brim</h1>
 <p align="center">Charge control and battery monitoring for Apple Silicon MacBooks.</p>
-<p align="center">English · <a href="README.zh-CN.md">简体中文</a> · <a href="https://github.com/rispika/Brim/releases">Download</a> · <a href="docs/usage.md">User guide</a></p>
+<p align="center">English · <a href="README.zh-CN.md">简体中文</a> · <a href="https://github.com/rispika/Brim/releases">Download</a> · <a href="docs/usage.md">User guide</a> · <a href="VERSIONING.md">Versioning</a></p>
 
 Set a charge limit from the macOS menu bar, top up before you unplug, and see how power moves between the adapter, battery, and Mac. Brim includes a native menu bar app, a battery dashboard, report cards you can share, and a CLI for scripting.
 

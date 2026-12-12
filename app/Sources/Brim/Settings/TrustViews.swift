@@ -88,7 +88,8 @@ struct DaemonVersionBanner: View {
     @State private var failure: String?
 
     var body: some View {
-        if let expected = BrimVersion.bundled, let running = store.snapshot?.state?.version,
+        let expected = BrimVersion.bundled ?? BrimRelease.expectedDaemonVersion
+        if let running = store.snapshot?.state?.version,
            BrimVersion.mismatch(expected, running) {
             VStack(alignment: .leading, spacing: 6) {
                 Label(strings.t("Daemon \(running) differs from Brim \(expected).",

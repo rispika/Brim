@@ -23,8 +23,11 @@ jobs:
       - run: swift test --package-path app
       - name: Build app and bundled helper
         run: |
-          version="$(awk '/^VERSION +[?]=/ {print $3}' makefiles/consts.mk)"
-          if [[ "$GITHUB_REF" == refs/tags/* ]]; then version="$GITHUB_REF_NAME"; fi
+          version="v$(cat VERSION)"
+          if [[ "$GITHUB_REF" == refs/tags/* && "$GITHUB_REF_NAME" != "$version" ]]; then
+            echo "Tag $GITHUB_REF_NAME does not match $version from VERSION" >&2
+            exit 1
+          fi
           [[ "$version" =~ ^v[0-9]+[.][0-9]+[.][0-9]+$ ]]
           echo "VERSION=$version" >> "$GITHUB_ENV"
           make app VERSION="$version"

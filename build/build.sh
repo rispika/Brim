@@ -28,7 +28,7 @@ if [ -z "${ARCH:-}" ]; then
 fi
 
 if [ -z "${VERSION:-}" ]; then
-  echo "VERSION is not set, defaulting to 'UNKNOWN'"
+  echo "VERSION is not set, using embedded release"
 fi
 
 if [ -z "${GIT_COMMIT:-}" ]; then

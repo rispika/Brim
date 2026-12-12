@@ -64,7 +64,7 @@ app: # @HELP build the Brim.app bundle (Go daemon + Swift app)
 app: build swift-app
 	rm -rf "$(APP_BUNDLE)"
 	cp -r "$(APP_BUNDLE_TEMPLATE)" "$(APP_BUNDLE)"
-	export version=$$(echo "$(VERSION)" | sed 's/v//g') && sed -i '' "s|BRIM_VERSION|$$version|g" "$(APP_BUNDLE)/Contents/Info.plist"
+	sed -i '' "s|BRIM_VERSION|$(patsubst v%,%,$(VERSION))|g" "$(APP_BUNDLE)/Contents/Info.plist"
 	mkdir -p "$(APP_BUNDLE)/Contents/MacOS"
 	mkdir -p "$(APP_BUNDLE)/Contents/Helpers"
 	cp "$(DIST)/$(BIN_BASENAME)" "$(APP_BUNDLE)/Contents/Helpers/brim-daemon"

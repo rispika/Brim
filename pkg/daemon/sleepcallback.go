@@ -97,7 +97,7 @@ func (d *Daemon) systemWillSleep() {
 	// charging will not cause any problem.
 	// By always disabling charging before sleep (if charge limit is enabled), we can prevent
 	// some rare cases.
-	if d.conf.UpperLimit() >= 100 {
+	if upper, _ := d.limits(); upper >= 100 {
 		slog.Debug("no maintained charging is in progress, allow sleep")
 		return
 	}
@@ -154,7 +154,7 @@ func (d *Daemon) systemHasPoweredOn() {
 		return
 	}
 
-	if d.conf.UpperLimit() >= 100 {
+	if upper, _ := d.limits(); upper >= 100 {
 		return
 	}
 	if d.conf.PreventSystemSleep() {

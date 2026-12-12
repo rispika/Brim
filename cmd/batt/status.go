@@ -15,6 +15,7 @@ import (
 )
 
 type statusData struct {
+	smart         *client.SmartSummary
 	charging      bool
 	pluggedIn     bool
 	adapter       bool
@@ -194,6 +195,13 @@ func fetchStatusData() (*statusData, error) {
 			data.power = tr.Power
 		}
 		data.calibration = tr.Calibration
+		if tr.State != nil && tr.State.Smart != nil {
+			data.smart = tr.State.Smart
+			if data.smart.Active != "" {
+				upper, delta := tr.State.UpperLimit, tr.State.UpperLimit-tr.State.LowerLimit
+				data.config.Limit, data.config.LowerLimitDelta = &upper, &delta
+			}
+		}
 	}
 	return data, nil
 }
@@ -221,6 +229,9 @@ func NewStatusCommand() *cobra.Command {
 				return printStatusJSON(cmd, data, cfg)
 			}
 
+			if data.smart != nil {
+				printSmartStatus(cmd, data.smart)
+			}
 			// Charging status.
 			cmd.Println(bold("%s", cliText("Charging status:")))
 

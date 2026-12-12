@@ -513,10 +513,43 @@ struct GetBatteryStatusIntent: AppIntent {
 // MARK: - Shortcuts
 
 /// Registers Brim's headline actions with the Shortcuts app, Siri and Spotlight.
+struct ReadyByIntent: AppIntent {
+    static let title: LocalizedStringResource = "Ready By"
+    @Parameter(title: "Departure") var deadline: Date
+    @Parameter(title: "Target (85, 90, 95, 100)", default: 100) var target: Int
+
+    func perform() async throws -> some IntentResult & ProvidesDialog {
+        let strings = BrimIntentSupport.strings
+        guard [85, 90, 95, 100].contains(target) else {
+            throw BrimIntentError(strings.t("Choose 85, 90, 95 or 100.", "请选择 85、90、95 或 100。"))
+        }
+        let client = BrimIntentSupport.client
+        _ = try await client.smart(.init("ready", date: deadline, target: target))
+        let plan = try await client.fetchTelemetry().state?.smart?.plan
+        let minutes = max(0, Int(ceil((plan?.startDate.timeIntervalSinceNow ?? 0) / 60)))
+        return .result(dialog: BrimIntentSupport.dialog(strings.t(
+            "Scheduled for \(target)%. Estimated start in \(minutes) minutes.",
+            "已预约充至 \(target)%，预计 \(minutes) 分钟后启动。")))
+    }
+}
+
+struct CancelReadyByIntent: AppIntent {
+    static let title: LocalizedStringResource = "Cancel Ready By"
+    func perform() async throws -> some IntentResult & ProvidesDialog {
+        _ = try await BrimIntentSupport.client.smart(.init("cancel"))
+        return .result(dialog: BrimIntentSupport.dialog(BrimIntentSupport.strings.t(
+            "No pending Ready By plan.", "已清除待启动的充电预约。")))
+    }
+}
+
 struct BrimShortcutsProvider: AppShortcutsProvider {
     static var shortcutTileColor: ShortcutTileColor { .teal }
 
     static var appShortcuts: [AppShortcut] {
+        AppShortcut(intent: ReadyByIntent(), phrases: ["Schedule a top-up with \(.applicationName)"],
+                    shortTitle: "Ready By", systemImageName: "clock")
+        AppShortcut(intent: CancelReadyByIntent(), phrases: ["Cancel departure charging with \(.applicationName)"],
+                    shortTitle: "Cancel Ready By", systemImageName: "clock.badge.xmark")
         AppShortcut(
             intent: SetChargeLimitIntent(),
             phrases: [

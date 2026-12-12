@@ -15,9 +15,10 @@ import (
 )
 
 type statusJSON struct {
-	Charging      statusChargingJSON `json:"charging"`
-	Battery       statusBatteryJSON  `json:"battery"`
-	Configuration statusConfigJSON   `json:"configuration"`
+	Smart         *client.SmartSummary `json:"smart,omitempty"`
+	Charging      statusChargingJSON   `json:"charging"`
+	Battery       statusBatteryJSON    `json:"battery"`
+	Configuration statusConfigJSON     `json:"configuration"`
 	// Calibration is omitted when telemetry data is unavailable (e.g. API error).
 	Calibration   *statusCalibrationJSON     `json:"calibration,omitempty"`
 	Compatibility compatibility.Capabilities `json:"compatibility"`
@@ -172,7 +173,7 @@ func printStatusJSON(cmd *cobra.Command, data *statusData, cfg *config.File) err
 		preventSleepOnAdapterDisable = &val
 	}
 
-	out := statusJSON{
+	out := statusJSON{Smart: data.smart,
 		Charging: statusChargingJSON{
 			AllowCharging:          allowCharging,
 			UseAdapter:             useAdapter,

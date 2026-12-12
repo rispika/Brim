@@ -10,6 +10,7 @@ struct PopoverRootView: View {
     let close: () -> Void
     let onOpenDashboard: () -> Void
     let onOpenSettings: (SettingsSection?) -> Void
+    let onScheduleCalibration: () -> Void
     let onOpenOnboarding: () -> Void
     let contentHeightChanged: (CGFloat) -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -216,6 +217,9 @@ struct PopoverRootView: View {
                 preferences: preferences,
                 isPopoverOpen: panelState.isOpen
             )
+            if let smart = state.smart {
+                SmartStatusView(store: store, state: state, smart: smart, strings: strings, scheduleCalibration: onScheduleCalibration)
+            }
             QuickActionsBar(
                 actions: actions,
                 state: state,

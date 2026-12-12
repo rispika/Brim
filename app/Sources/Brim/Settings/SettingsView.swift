@@ -49,6 +49,7 @@ enum SettingsSubPage: String, Identifiable {
 
 @Observable final class SettingsRoute {
     var section: SettingsSection = .charging
+    var automationSubPage: SettingsSubPage = .primary
 }
 
 struct SettingsView<DiagnosticsContent: View>: View {
@@ -61,7 +62,6 @@ struct SettingsView<DiagnosticsContent: View>: View {
 
     var route = SettingsRoute()
     @State private var hoveredSection: SettingsSection?
-    @State private var automationSubPage: SettingsSubPage = .primary
     @State private var supportSubPage: SettingsSubPage = .primary
     @Namespace private var sidebarNS
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -295,9 +295,9 @@ struct SettingsView<DiagnosticsContent: View>: View {
                     (.primary, strings_t("Schedule", "定时任务")),
                     (.secondary, strings_t("Calibration", "电池校准")),
                 ],
-                selection: $automationSubPage
+                selection: Bindable(route).automationSubPage
             ) {
-                switch automationSubPage {
+                switch route.automationSubPage {
                 case .secondary:
                     CalibrationSettingsView(store: store, preferences: preferences)
                 default:

@@ -308,6 +308,7 @@ public struct CalibrationStatus: Codable, Sendable {
 }
 
 public struct TelemetryState: Codable, Sendable {
+    public var smart: SmartStatus? = nil
     public let currentCharge: Int?
     public let pluggedIn: Bool?
     public let charging: Bool?

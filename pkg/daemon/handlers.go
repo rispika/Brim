@@ -29,7 +29,10 @@ func (d *Daemon) getConfig(w http.ResponseWriter, r *http.Request) {
 }
 
 func (d *Daemon) getLimit(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, d.conf.UpperLimit())
+	d.loopMu.Lock()
+	upper, _ := d.limits()
+	d.loopMu.Unlock()
+	writeJSON(w, http.StatusOK, upper)
 }
 
 func (d *Daemon) setLimit(w http.ResponseWriter, r *http.Request) {
@@ -107,6 +110,7 @@ func (d *Daemon) applyLimit(l int) (string, int, error) {
 		slog.Error("saveConfig failed", "error", err)
 		return "", http.StatusInternalServerError, err
 	}
+	d.pauseProfileForLimit()
 	d.reportSupersededChargeOnce(superseded, fmt.Sprintf("charge limit set to %d%%", l))
 	if l != previousLimit {
 		d.activity.record("limit", "Charge limit changed", fmt.Sprintf("%d%% to %d%%", previousLimit, l))
@@ -754,12 +758,13 @@ func (d *Daemon) getVersion(w http.ResponseWriter, _ *http.Request) {
 // omitted rather than failing the whole response, so one unreadable SMC key
 // never blanks the GUI.
 type TelemetryState struct {
-	CurrentCharge  *int  `json:"currentCharge,omitempty"`
-	PluggedIn      *bool `json:"pluggedIn,omitempty"`
-	Charging       *bool `json:"charging,omitempty"`
-	AdapterEnabled *bool `json:"adapterEnabled,omitempty"`
-	UpperLimit     int   `json:"upperLimit"`
-	LowerLimit     int   `json:"lowerLimit"`
+	Smart          *smartStatus `json:"smart,omitempty"`
+	CurrentCharge  *int         `json:"currentCharge,omitempty"`
+	PluggedIn      *bool        `json:"pluggedIn,omitempty"`
+	Charging       *bool        `json:"charging,omitempty"`
+	AdapterEnabled *bool        `json:"adapterEnabled,omitempty"`
+	UpperLimit     int          `json:"upperLimit"`
+	LowerLimit     int          `json:"lowerLimit"`
 	// ChargeControlMode is how batt enforces the limit on this Mac.
 	ChargeControlMode    compatibility.ChargeControlMode `json:"chargeControlMode"`
 	Capabilities         compatibility.Capabilities      `json:"capabilities"`
@@ -798,9 +803,11 @@ func (d *Daemon) telemetryState() TelemetryState {
 // readTelemetryState reads the state shared by live telemetry and history.
 func (d *Daemon) readTelemetryState(b BatterySnapshot, hasSnapshot bool) TelemetryState {
 	caps := d.getCapabilities()
+	upper, lower := d.limits()
 	state := TelemetryState{
-		UpperLimit:           d.conf.UpperLimit(),
-		LowerLimit:           d.conf.LowerLimit(),
+		Smart:                d.smartStatus(time.Now().Unix()),
+		UpperLimit:           upper,
+		LowerLimit:           lower,
 		ChargeControlMode:    caps.ChargeControlMode,
 		Capabilities:         caps,
 		Version:              version.Version,
@@ -1057,6 +1064,9 @@ func (d *Daemon) startChargeOnceRequest(w http.ResponseWriter, full bool, custom
 func (d *Daemon) applyChargeOnce(full bool, customTarget *int) (string, int, error) {
 	d.transitionMu.Lock()
 	defer d.transitionMu.Unlock()
+	return d.applyChargeOnceLocked(full, customTarget, false)
+}
+func (d *Daemon) applyChargeOnceLocked(full bool, customTarget *int, ready bool) (string, int, error) {
 
 	if d.chargeControlStopped {
 		return "", http.StatusServiceUnavailable, errDaemonStopping
@@ -1078,12 +1088,16 @@ func (d *Daemon) applyChargeOnce(full bool, customTarget *int) (string, int, err
 	}
 
 	conf := d.conf
+	limit, _ := d.limits()
 	target, err := resolveChargeOnceTarget(conf, full)
+	if d.profile() != nil {
+		target, err = resolveTargetForLimit(limit, full)
+	}
 	if err != nil {
 		return "", http.StatusBadRequest, err
 	}
 	if customTarget != nil {
-		minimum := max(conf.UpperLimit()+1, 11)
+		minimum := max(limit+1, 11)
 		if *customTarget < minimum || *customTarget > 100 {
 			err := fmt.Errorf("target must be between %d and 100", minimum)
 			return "", http.StatusBadRequest, err
@@ -1092,7 +1106,7 @@ func (d *Daemon) applyChargeOnce(full bool, customTarget *int) (string, int, err
 	}
 	mode := d.getCapabilities().ChargeControlMode
 	if mode == compatibility.ChargeControlNative {
-		if customTarget != nil && target < 100 {
+		if customTarget != nil && target < 100 && !ready {
 			err := errors.New("a one-time charge below 100% is not available in native charge control mode")
 			return "", http.StatusConflict, err
 		}
@@ -1139,7 +1153,7 @@ func (d *Daemon) applyChargeOnce(full bool, customTarget *int) (string, int, err
 		return nil
 	}
 
-	message := chargeOnceStartedMessage(target, charge, conf.UpperLimit())
+	message := chargeOnceStartedMessage(target, charge, limit)
 	if err := d.startChargeOnce(target); err != nil {
 		if restoreErr := restoreNativeLimit(); restoreErr != nil {
 			err = fmt.Errorf("%w; failed to restore native limit: %v", err, restoreErr)

@@ -451,6 +451,10 @@ public final class BrimStore {
         }
     }
 
+    public func smart(_ request: SmartRequest) async {
+        await perform { try await $0.smart(request) }
+    }
+
     private func startFallback() {
         guard popoverOpen, connectionTask != nil else { return }
         fallbackTask = Task { [weak self, refreshInterval] in
@@ -479,6 +483,7 @@ public final class BrimStore {
         guard currentGeneration == generation, sequence > lastAppliedRefresh else { return }
         lastAppliedRefresh = sequence
         snapshot = telemetry
+        if let state = telemetry.state { WidgetSnapshot.publish(state) }
         if let mode = telemetry.state?.lowPowerMode {
             lowPowerStatus = mode
         }

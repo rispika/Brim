@@ -200,7 +200,7 @@ func (d *Daemon) disableUnsupportedConfiguredFeatures() {
 		changed = true
 	}
 	if target := conf.ChargeOnceTarget(); target != 0 && (!caps.ChargingControl ||
-		(caps.ChargeControlMode == compatibility.ChargeControlNative && target < 100)) {
+		(caps.ChargeControlMode == compatibility.ChargeControlNative && target < 100 && (target <= conf.UpperLimit() || !caps.SupportsLimit(target)))) {
 		conf.ClearChargeOnceTarget()
 		changed = true
 	}

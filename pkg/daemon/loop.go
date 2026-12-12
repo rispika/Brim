@@ -39,6 +39,7 @@ func (d *Daemon) runLoop(ctx context.Context) {
 // one-time charges, keeps a temporary adapter disable enforced, then runs a
 // maintenance pass.
 func (d *Daemon) loopOnce(now time.Time) {
+	d.smartTick(now)
 	if d.restoreDisabledLimit(now) {
 		d.maintainLoopInTransition(true)
 	}
@@ -534,7 +535,7 @@ func (d *Daemon) maintainManagedChargeLimit() bool {
 	}
 
 	mode := d.getCapabilities().ChargeControlMode
-	upper := d.conf.UpperLimit()
+	upper, lower := d.limits()
 	if upper >= 100 {
 		changed, err := d.ensureManagedChargeLimitDisabled()
 		if handled, ok := d.noDrainMaintenanceResult(err, upper, previousNoDrain); handled {
@@ -552,7 +553,6 @@ func (d *Daemon) maintainManagedChargeLimit() bool {
 		return true
 	}
 
-	lower := d.conf.LowerLimit()
 	changed, err := d.ensureManagedChargeLimit(lower, upper)
 	if handled, ok := d.noDrainMaintenanceResult(err, upper, previousNoDrain); handled {
 		d.maintainedChargingInProgress = false
@@ -584,13 +584,13 @@ func (d *Daemon) maintainManagedChargeLimit() bool {
 }
 
 // maintainManagedChargeOnce temporarily overrides the Apple-managed charge
-// limit. Firmware supports a narrow band below the target; native macOS only
-// supports charging to full once by temporarily disabling its limit.
+// limit. Firmware uses a narrow band. Ready By can raise a supported native
+// ceiling temporarily, but macOS still decides when charging actually resumes.
 func (d *Daemon) maintainManagedChargeOnce(target int) bool {
 	d.maintainedChargingInProgress = false
 	mode := d.getCapabilities().ChargeControlMode
 
-	if target < 100 && mode != compatibility.ChargeControlFirmware {
+	if target < 100 && mode != compatibility.ChargeControlFirmware && (d.conf.ChargeOnceTarget() != target || !d.getCapabilities().SupportsLimit(target)) {
 		slog.Error("the native macOS backend cannot force a one-time charge below 100%")
 		return false
 	}
@@ -602,6 +602,10 @@ func (d *Daemon) maintainManagedChargeOnce(target int) bool {
 		changed, err = d.ensureManagedChargeLimitDisabled()
 	} else {
 		changed, err = d.ensureManagedChargeLimit(target-1, target)
+	}
+	if errors.Is(err, powerui.ErrRegistrationPending) {
+		d.pendingNativeLimit.Store(int32(target))
+		return true
 	}
 	if handled, ok := d.noDrainMaintenanceResult(err, target, previousNoDrain); handled {
 		return ok
@@ -621,8 +625,7 @@ func (d *Daemon) maintainManagedChargeOnce(target int) bool {
 // between them is the charge switch it toggles.
 func (d *Daemon) maintainActiveCharging(ignoreMissedLoops bool) bool {
 	conf := d.conf
-	upper := conf.UpperLimit()
-	lower := conf.LowerLimit()
+	upper, lower := d.limits()
 	mode := d.getCapabilities().ChargeControlMode
 	// Adapter mode holds the ceiling by discharging on battery and recharging,
 	// so keep a gentle minimum band to avoid frequent cycling and SMC writes.

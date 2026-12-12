@@ -451,6 +451,10 @@ public final class BrimStore {
         }
     }
 
+    public func scheduleDeparture(_ date: Date) async -> Bool {
+        await perform { try await $0.smart(.init("departure", date: date, target: 100)) } != nil
+    }
+
     public func smart(_ request: SmartRequest) async {
         await perform { try await $0.smart(request) }
     }

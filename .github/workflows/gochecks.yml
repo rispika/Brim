@@ -11,7 +11,13 @@ on:
     branches:
       - master
       - release-*
-  workflow_dispatch: {}
+  workflow_dispatch:
+    inputs:
+      runner:
+        description: macOS runner for manual verification
+        type: choice
+        default: macos-15
+        options: [macos-15, macos-26]
 
 env:
   GOLANGCI_VERSION: "v2.1.6"
@@ -34,7 +40,7 @@ jobs:
 
   checks:
     name: Check Go Code
-    runs-on: macos-15
+    runs-on: ${{ inputs.runner == 'macos-26' && 'macos-26' || 'macos-15' }}
     needs: detect-noop
     if: needs.detect-noop.outputs.noop != 'true'
     steps:

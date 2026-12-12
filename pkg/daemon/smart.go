@@ -352,6 +352,18 @@ func (d *Daemon) validProfile(p powerProfile) bool {
 		p.Band >= 1 && p.Band <= p.Limit-10
 }
 
+func (d *Daemon) validateSmartSettings(cfg smartSettings) error {
+	if cfg.Days < 1 || cfg.Days > 365 || cfg.Drift < 1 || cfg.Drift > 30 || len(cfg.Profiles) > 64 {
+		return errors.New("invalid reminder settings or profile count")
+	}
+	for _, p := range cfg.Profiles {
+		if !d.validProfile(p) {
+			return errors.New("invalid profile or unsupported limit")
+		}
+	}
+	return nil
+}
+
 func (d *Daemon) updateSmart(w http.ResponseWriter, r *http.Request) {
 	var req smartRequest
 	r.Body = http.MaxBytesReader(w, r.Body, 65536)
@@ -378,15 +390,9 @@ func (d *Daemon) updateSmart(w http.ResponseWriter, r *http.Request) {
 		return
 	case "settings":
 		cfg := req.Settings
-		if cfg.Days < 1 || cfg.Days > 365 || cfg.Drift < 1 || cfg.Drift > 30 || len(cfg.Profiles) > 64 {
-			d.fail(w, 400, errors.New("invalid reminder settings or profile count"))
+		if err := d.validateSmartSettings(cfg); err != nil {
+			d.fail(w, 400, err)
 			return
-		}
-		for _, p := range cfg.Profiles {
-			if !d.validProfile(p) {
-				d.fail(w, 400, errors.New("invalid profile or unsupported limit"))
-				return
-			}
 		}
 		next.smartSettings = cfg
 	case "pause":
@@ -397,6 +403,12 @@ func (d *Daemon) updateSmart(w http.ResponseWriter, r *http.Request) {
 		next.Snooze = now + 7*86400
 	case "cancel":
 		next.Plan = nil
+	case "departure":
+		if next.Plan != nil || d.conf.ChargeOnceTarget() != 0 || d.calibrationOwnsChargeLimit() {
+			d.fail(w, 409, errors.New("another charging plan is active"))
+			return
+		}
+		fallthrough
 	case "ready":
 		limit, _ := d.limits()
 		if req.Target <= limit || req.Deadline <= now || req.Deadline > now+7*86400 || req.Target < 85 || req.Target > 100 || req.Target%5 != 0 || !d.getCapabilities().SupportsLimit(req.Target) || !d.getCapabilities().ChargingControl {

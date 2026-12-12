@@ -56,6 +56,8 @@ struct GeneralSettingsView: View {
                 )
             }
 
+            AwarenessSettings(strings: strings)
+            PortableSettings(store: store, preferences: preferences)
             backendSection
         }
         .formStyle(.grouped)

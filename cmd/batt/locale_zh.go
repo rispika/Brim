@@ -3,10 +3,17 @@ package main
 // cliChinese maps Brim and Cobra display text to Simplified Chinese.
 // Command names, flags, enum values on the wire, and JSON remain stable.
 var cliChinese = map[string]string{
-	"Power profile: %s\n": "电源情景：%s\n",
+	"Manage portable settings":                                "管理可移植配置",
+	"Export settings as JSON":                                 "导出 JSON 配置",
+	"Validate and import settings":                            "校验并导入配置",
+	"Write JSON to this file":                                 "将 JSON 写入此文件",
+	"Preview changes without applying":                        "仅预览差异，不应用更改",
+	"Configuration exceeds 1 MiB":                             "配置超过 1 MiB",
+	"Settings applied but notifications could not be saved":   "已应用配置，但无法保存通知偏好",
+	"Power profile: %s\n":                                     "电源情景：%s\n",
 	"Adapter %.1f W < load %.1f W. Battery is discharging.\n": "适配器 %.1f W < 负载 %.1f W，电池正在放电。\n",
 	"Check the 5 A e-marked cable or dock port.":              "请检查 5A e-Marker 线材或扩展坞端口。",
-	"Profiles paused": "情景已暂停",
+	"Profiles paused":                                         "情景已暂停",
 
 	"Schedule a top-up by local time or show the countdown":                 "按本地时间预约充电或查看倒计时",
 	"Use HH:MM in local time":                                               "请使用本地时间 HH:MM",

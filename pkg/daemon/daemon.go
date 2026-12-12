@@ -198,6 +198,8 @@ func (d *Daemon) routes() http.Handler {
 	mux.HandleFunc("POST /calibration/resume", d.postResumeCalibration)
 	mux.HandleFunc("POST /calibration/cancel", d.postCancelCalibration)
 	mux.HandleFunc("PUT /smart", d.updateSmart)
+	mux.HandleFunc("GET /config/bundle", d.bundle)
+	mux.HandleFunc("PUT /config/bundle", d.bundle)
 	mux.HandleFunc("GET /archive", d.getArchive)
 	mux.HandleFunc("PUT /schedule", d.setSchedule)
 	mux.HandleFunc("PUT /schedule/postpone", d.postponeSchedule)

@@ -242,3 +242,17 @@ func TestAutomationSettingsValidateBounds(t *testing.T) {
 		t.Fatal("valid endpoints were rejected")
 	}
 }
+
+func TestLegacySettingsWithoutBundleVersion(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "brim.json")
+	if err := os.WriteFile(path, []byte(`{"limit":77,"lowerLimitDelta":6,"allowNonRootAccess":true}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := NewFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.UpperLimit() != 77 || cfg.LowerLimit() != 71 || !cfg.AllowNonRootAccess() || cfg.HeatProtectionThresholdC() != 35 || cfg.AutoDischargeMinBattery() != 15 {
+		t.Fatal("legacy config defaults changed")
+	}
+}

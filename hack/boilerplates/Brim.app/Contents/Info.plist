@@ -2,6 +2,8 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
     <dict>
+        <key>NSCalendarsFullAccessUsageDescription</key>
+        <string>Brim reads upcoming event titles and times locally to suggest charging before travel. It never edits your calendar. Brim 仅在本机读取日程标题和时间以建议出行前充满，不修改日历。</string>
         <key>CFBundlePackageType</key>
         <string>APPL</string>
         <key>LSApplicationCategoryType</key>

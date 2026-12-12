@@ -25,6 +25,24 @@ The popover flags sustained battery drain on AC and unexpectedly low PD contract
 
 See the [Raycast extension](integrations/raycast/) and [WidgetKit signing guide](integrations/widget/).
 
+## Travel, accessories and portable settings
+
+In **General**, enable Calendar suggestions to check upcoming titles locally when the popover opens. macOS requires full Calendar access for reading. Brim never writes events or sends them to a server. Adjust the keywords and window (24 hours by default). The proposed deadline is 30 minutes before departure, or the event time for short notice. Confirm to schedule a single top-up, or ignore that occurrence. Existing plans take priority.
+
+Bluetooth batteries are also off by default. Enable them for the popover and live dashboard. Only readings exposed by macOS appear, including individual earbuds and case when available. The default low threshold is 20%.
+
+Export from General or use the CLI with the local daemon running under your usual login session.
+
+```sh
+brim config export --output brim.json
+brim config import brim.json --dry-run
+brim config import brim.json
+```
+
+Omit `--output` for stdout. The version 1 JSON file replaces the listed policies, ordered profiles, cron rules and reminders, including the current user’s notification preferences. Review the changed fields and incoming rules before applying. Wi-Fi profiles export disabled with blank SSIDs. Re-enter the network names locally before enabling them. Check your custom names before publishing dotfiles. Hardware identity, temporary charging state, history, permissions and calendar data stay on the Mac.
+
+In **Diagnostics**, copy the community report into a GitHub issue or save both Markdown and JSON. It includes the Mac model, macOS and Darwin versions, selected backend, capability probes and USB-C PD readings. Logs and serial numbers are excluded.
+
 ## Install
 
 ```bash

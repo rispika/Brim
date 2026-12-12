@@ -40,6 +40,7 @@ const (
 
 // Capabilities reports the hardware-dependent features supported by the daemon.
 type Capabilities struct {
+	SMCKeys           map[string]bool   `json:"smcKeys,omitempty"`
 	ChargingControl   bool              `json:"chargingControl"`
 	ChargeControlMode ChargeControlMode `json:"chargeControlMode"`
 	// NativeExactTargets means the native backend accepts exact percentage

@@ -44,6 +44,7 @@ struct DiagnosticsSettingsView: View {
                 ChargingConflictView(store: store, strings: strings)
             }
             exportCard
+            CommunitySection(store: store, strings: strings)
             uninstallCard
         }
         .formStyle(.grouped)

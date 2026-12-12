@@ -90,7 +90,7 @@ struct PopoverPolishTests {
         }
 
         let allProtections = ProtectionStatusStrip(actions: actions, state: try state(delta: 5, paused: true),
-                                                   strings: strings, onOpenSettings: {})
+                                                   strings: strings, onOpenSettings: { _ in })
         let protectionSize = fittingSize(allProtections)
         #expect(abs(protectionSize.width - contentWidth) < 0.5)
         #expect(protectionSize.height == 24)

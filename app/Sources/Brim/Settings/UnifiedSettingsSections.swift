@@ -95,7 +95,7 @@ struct SettingsSubTabs<Selection: Hashable, Content: View>: View {
 }
 
 /// The restrained “open source & support Brim” page: no upsell, no locks, no banner — just the
-/// facts, a star link, the notarized build link, and a way to buy the author a coffee.
+/// facts, a star link, the releases link, and a way to buy the author a coffee.
 struct OpenSourceSettingsView: View {
     @Bindable var preferences: AppPreferences
     @Environment(\.openURL) private var openURL
@@ -142,6 +142,7 @@ struct OpenSourceSettingsView: View {
                     }
 
                     actionRow
+                    ReleaseCheck(strings: strings)
                 }
                 .padding(.vertical, 4)
             } header: {
@@ -159,8 +160,8 @@ struct OpenSourceSettingsView: View {
 
             Section(strings.t("Ways to help", "支持 Brim 的方式")) {
                 SettingsNote(text: strings.t(
-                    "Starring the repository helps other people find Brim, and a packaged release is what keeps the signed, notarized build available.",
-                    "点亮 Star 能让更多人发现 Brim；使用打包发行版则能让签名公证版持续可用。"
+                    "Starring the repository helps other people find Brim.",
+                    "点亮 Star 能让更多人发现 Brim。"
                 ), symbol: "hand.thumbsup")
                 SettingsNote(text: strings.t(
                     "Brim builds on batt by Charlie Chiang. Thanks to everyone who reports hardware behavior.",
@@ -208,7 +209,7 @@ struct OpenSourceSettingsView: View {
         Button {
             openURLIfPossible("https://github.com/rispika/Brim/releases/latest")
         } label: {
-            Label(strings.t("Notarized Download", "下载签名公证版"), systemImage: "arrow.down.circle")
+            Label(strings.t("GitHub Releases", "下载发布版"), systemImage: "arrow.down.circle")
         }
     }
 

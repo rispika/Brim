@@ -97,16 +97,23 @@ func (s *Scheduler) Schedule(cronExpr string) error {
 
 	s.mu.Lock()
 	running := s.running
-	if !running {
-		s.schedule = sh
-		s.nextRun = sh.Next(time.Now())
-	}
+	s.schedule = sh
+	s.nextRun = sh.Next(time.Now())
 	s.mu.Unlock()
 
 	if running {
-		s.trySendControl(ctrlRecalculate, sh)
+		s.trySendControl(ctrlRecalculate, nil)
 	}
 	return nil
+}
+
+// Disable keeps the timer loop reusable when the user enables a new schedule.
+func (s *Scheduler) Disable() {
+	s.mu.Lock()
+	s.schedule = nil
+	s.nextRun = time.Time{}
+	s.mu.Unlock()
+	s.trySendControl(ctrlRecalculate, nil)
 }
 
 // HandleWakeUp notifies the scheduler that the system has woken up.
@@ -126,12 +133,10 @@ func (s *Scheduler) Postpone(d time.Duration) error {
 		s.mu.Unlock()
 		return fmt.Errorf("no active schedule to postpone")
 	}
+	defer s.mu.Unlock()
 	orig := s.nextRun
 	next := s.schedule.Next(orig).Truncate(time.Second)
-	running := s.running
-	s.mu.Unlock()
-
-	if !running {
+	if !s.running {
 		return fmt.Errorf("no active schedule to postpone")
 	}
 
@@ -140,7 +145,8 @@ func (s *Scheduler) Postpone(d time.Duration) error {
 		return fmt.Errorf("postpone duration too long")
 	}
 
-	s.trySendControl(ctrlPostpone, pp)
+	s.nextRun = pp
+	s.trySendControl(ctrlPostpone, nil)
 	return nil
 }
 
@@ -203,6 +209,10 @@ func (s *Scheduler) runScheduled() {
 		for {
 			select {
 			case <-timer.C:
+				// A changed schedule may race the timer while its reset is queued.
+				if _, current := s.snapshot(); !current.Equal(nextRun) {
+					break
+				}
 				if schedule == nil || nextRun.IsZero() {
 					break
 				}
@@ -263,18 +273,7 @@ func (s *Scheduler) runScheduled() {
 				)
 
 				switch msg.kind {
-				case ctrlRecalculate:
-					timer.Stop()
-					sh := msg.data.(cron.Schedule)
-					s.mu.Lock()
-					s.schedule = sh
-					s.nextRun = sh.Next(time.Now())
-					s.mu.Unlock()
-				case ctrlPostpone: // only postpone current run
-					pp := msg.data.(time.Time)
-					timer.Reset(time.Until(pp))
-					continue
-				case ctrlSkip:
+				case ctrlRecalculate, ctrlPostpone, ctrlSkip:
 					timer.Stop()
 				case ctrlWake:
 					if !timer.Stop() {

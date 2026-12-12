@@ -484,3 +484,20 @@ func TestAutomationEndpointsRejectInvalidSettings(t *testing.T) {
 		t.Fatalf("nil controller reported Low Power Mode support: %+v", status)
 	}
 }
+
+func TestBatteryThresholdRestoresOnChargeAndAC(t *testing.T) {
+	f := startAutomationFixture(t, withCharge(20), withPluggedIn(false))
+	f.mustServe(http.MethodPut, "/low-power-mode/auto", "{\"belowPercent\":101}", http.StatusBadRequest)
+	f.mustServe(http.MethodPut, "/low-power-mode/auto", "{\"onBattery\":true,\"belowPercent\":20}", http.StatusCreated)
+	for _, step := range []struct {
+		percent    int
+		ac, active bool
+	}{{20, false, false}, {19, false, true}, {21, false, false}, {15, false, true}, {15, true, false}} {
+		f.smc.setCharge(t, step.percent)
+		f.smc.setPluggedIn(t, step.ac)
+		f.d.loopOnce(time.Now())
+		if got := getLowPowerForTest(t, f).BatteryActive; got != step.active {
+			t.Fatalf("step %+v active=%v", step, got)
+		}
+	}
+}

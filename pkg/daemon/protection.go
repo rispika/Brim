@@ -149,9 +149,7 @@ func (d *Daemon) maintainProtections(caps compatibility.Capabilities, startAutoD
 
 	d.updateHeatProtection()
 	upper := d.conf.UpperLimit()
-	autoEligible := d.conf.AutoDischarge() && caps.Supports(compatibility.FeatureAdapterControl) &&
-		upper < 100 && d.conf.ChargeOnceTarget() == 0 && d.conf.DisableUntil().IsZero() &&
-		d.conf.AdapterDisableUntil().IsZero() && d.conf.AdapterDisableTarget() == nil && !d.heatProtectionActive
+	autoEligible := d.canAutoDischarge(caps, upper)
 	limitRaised := d.autoDischargeActive && upper > d.autoDischargeLimit
 	if d.autoDischargeActive {
 		if !autoEligible || limitRaised || charge <= upper {
@@ -164,6 +162,40 @@ func (d *Daemon) maintainProtections(caps compatibility.Capabilities, startAutoD
 		}
 	}
 
+	if handled, err := d.maintainHeatPause(caps, upper); handled || err != nil || d.heatProtectionActive {
+		return handled, err
+	}
+
+	if startAutoDischarge && !emergency && !limitRaised && autoEligible && chargeErr == nil && charge > upper && charge > d.conf.AutoDischargeMinBattery() {
+		return d.startAutoDischarge(upper)
+	}
+	return false, nil
+}
+
+func (d *Daemon) canAutoDischarge(caps compatibility.Capabilities, upper int) bool {
+	return d.conf.AutoDischarge() && caps.Supports(compatibility.FeatureAdapterControl) &&
+		upper < 100 && d.conf.ChargeOnceTarget() == 0 && d.conf.DisableUntil().IsZero() &&
+		d.conf.AdapterDisableUntil().IsZero() && d.conf.AdapterDisableTarget() == nil && !d.heatProtectionActive
+}
+
+func (d *Daemon) startAutoDischarge(upper int) (bool, error) {
+	pluggedIn, plugErr := d.smc.IsPluggedIn()
+	adapterEnabled, adapterErr := d.smc.IsAdapterEnabled()
+	// A disabled adapter we do not own is a manual or pre-existing cut.
+	if plugErr == nil && pluggedIn && adapterErr == nil && adapterEnabled {
+		if err := d.disableAdapter(); err != nil {
+			return true, err
+		}
+		d.autoDischargeActive = true
+		d.autoDischargeLimit = upper
+		d.activity.record("discharge", "Automatic discharge started", fmt.Sprintf("Target %d%%", upper))
+		d.publishStateChanged("auto_discharge.updated")
+		return true, nil
+	}
+	return false, nil
+}
+
+func (d *Daemon) maintainHeatPause(caps compatibility.Capabilities, upper int) (bool, error) {
 	if d.heatProtectionActive {
 		paused, err := d.pauseForHeat(caps.ChargeControlMode)
 		if err != nil || paused {
@@ -191,21 +223,6 @@ func (d *Daemon) maintainProtections(caps compatibility.Capabilities, startAutoD
 		}
 	}
 
-	if startAutoDischarge && !emergency && !limitRaised && autoEligible && chargeErr == nil && charge > upper && charge > d.conf.AutoDischargeMinBattery() {
-		pluggedIn, plugErr := d.smc.IsPluggedIn()
-		adapterEnabled, adapterErr := d.smc.IsAdapterEnabled()
-		// A disabled adapter we do not own is a manual or pre-existing cut.
-		if plugErr == nil && pluggedIn && adapterErr == nil && adapterEnabled {
-			if err := d.disableAdapter(); err != nil {
-				return true, err
-			}
-			d.autoDischargeActive = true
-			d.autoDischargeLimit = upper
-			d.activity.record("discharge", "Automatic discharge started", fmt.Sprintf("Target %d%%", upper))
-			d.publishStateChanged("auto_discharge.updated")
-			return true, nil
-		}
-	}
 	return false, nil
 }
 
@@ -228,7 +245,15 @@ func (d *Daemon) automaticLowPowerDesired() (bool, error) {
 			return false, err
 		}
 		if !pluggedIn {
-			return true, nil
+			threshold := d.conf.LowPowerModeBelowPercent()
+			if threshold == 0 {
+				return true, nil
+			}
+			charge, err := d.smc.GetBatteryCharge()
+			if err != nil {
+				return false, err
+			}
+			return lowpower.BelowThreshold(charge, threshold), nil
 		}
 	}
 	return false, adapterErr

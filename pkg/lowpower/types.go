@@ -56,7 +56,7 @@ const (
 
 var (
 	ErrInvalidPowerMode     = errors.New("invalid power mode")
-	ErrHighPowerUnsupported = errors.New("High Power Mode is not supported on this Mac")
+	ErrHighPowerUnsupported = errors.New("this Mac does not support High Power Mode")
 )
 
 // ParsePowerMode parses a power profile name, ignoring case and whitespace.
@@ -108,6 +108,8 @@ func (s Status) activeFor(scope Scope) bool {
 }
 
 // LowPowerController reads and changes macOS Low Power Mode.
+//
+//nolint:revive // Public interface retained for clients. Controller is the concrete implementation.
 type LowPowerController interface {
 	// Status reports the Low Power Mode state. A Mac without Low Power Mode
 	// reports Supported false and no error.

@@ -390,6 +390,7 @@ func TestScheduleEndpoints(t *testing.T) {
 		t.Fatalf("disabling an absent schedule = %d, want 201", response.Code)
 	}
 
+	f.mustServe(http.MethodPut, "/schedule", `"0 9 31 2 *"`, http.StatusBadRequest)
 	response := f.mustServe(http.MethodPut, "/schedule", `"@every 1h"`, http.StatusCreated)
 	var resp struct {
 		OK       bool        `json:"ok"`
@@ -411,6 +412,9 @@ func TestScheduleEndpoints(t *testing.T) {
 		t.Fatalf("skip did not move the next run: %s -> %s", next, skipped)
 	}
 	f.mustServe(http.MethodPut, "/schedule/postpone", `"10m"`, http.StatusOK)
+	if got := f.d.getCalibrationStatus().ScheduledAt; !got.Equal(next.Add(70 * time.Minute)) {
+		t.Fatalf("postponed run in telemetry = %s", got)
+	}
 	if response := f.put("/schedule/postpone", `"2h"`); response.Code != http.StatusBadRequest {
 		t.Fatalf("postponing past the next run = %d, want 400", response.Code)
 	}
@@ -418,5 +422,9 @@ func TestScheduleEndpoints(t *testing.T) {
 	f.mustServe(http.MethodPut, "/schedule", `""`, http.StatusCreated)
 	if f.mem.Cron() != "" {
 		t.Fatal("disabling the schedule must clear the cron expression")
+	}
+	f.mustServe(http.MethodPut, "/schedule", "\"0 9 * * 1\"", http.StatusCreated)
+	if got := f.d.getCalibrationStatus().ScheduledAt; got.IsZero() || got.Weekday() != time.Monday {
+		t.Fatalf("re-enabled calibration preview = %v", got)
 	}
 }

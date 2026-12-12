@@ -43,7 +43,7 @@ Brim automatically switches to macOS's native `PowerUIAgent` backend:
 - Retains the limit across sleep without sleep hooks.
 - Uses a single upper target (`lower-limit-delta` is ignored in Native mode).
 - `brim limit` waits briefly for macOS to register the target (`pmset -g battlimit`). While actively charging, registration may take 1–2 minutes; Brim reports any pending limit in the UI and `brim status`.
-- If the battery is above the limit, macOS may drain toward the target while plugged in. To hold the current charge on wall power instead, enable the experimental **`no-drain`** policy (`brim no-drain enable` or **Settings → Charging**).
+- If the battery is above the limit, macOS may drain toward the target while plugged in. To hold the current charge on wall power instead, enable the experimental **`no-drain`** policy (`brim no-drain enable` or **Settings → Charge Control → No-Drain Policy**).
 - macOS may occasionally issue a temporary full-charge override for battery health maintenance; Brim detects and surfaces this state.
 
 ### 4. Opt-In Adapter Mode

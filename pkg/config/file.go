@@ -50,6 +50,7 @@ var (
 		TurnOffMagSafeLEDOnSleep:  ptr.To(false),
 		LowPowerModeOnDischarge:   ptr.To(false),
 		LowPowerModeOnBattery:     ptr.To(false),
+		LowPowerModeBelowPercent:  ptr.To(0),
 
 		CalibrationDischargeThreshold:  ptr.To(15),
 		CalibrationHoldDurationMinutes: ptr.To(120),
@@ -158,6 +159,7 @@ type RawFileConfig struct {
 	TurnOffMagSafeLEDOnSleep  *bool    `json:"turnOffMagSafeLEDOnSleep,omitempty"`
 	LowPowerModeOnDischarge   *bool    `json:"lowPowerModeOnDischarge,omitempty"`
 	LowPowerModeOnBattery     *bool    `json:"lowPowerModeOnBattery,omitempty"`
+	LowPowerModeBelowPercent  *int     `json:"lowPowerModeBelowPercent,omitempty"`
 }
 
 func NewRawFileConfigFromConfig(c Config) (*RawFileConfig, error) {
@@ -187,6 +189,7 @@ func NewRawFileConfigFromConfig(c Config) (*RawFileConfig, error) {
 		TurnOffMagSafeLEDOnSleep:     ptr.To(c.TurnOffMagSafeLEDOnSleep()),
 		LowPowerModeOnDischarge:      ptr.To(c.LowPowerModeOnDischarge()),
 		LowPowerModeOnBattery:        ptr.To(c.LowPowerModeOnBattery()),
+		LowPowerModeBelowPercent:     ptr.To(c.LowPowerModeBelowPercent()),
 	}
 
 	if until := c.DisableUntil(); !until.IsZero() {
@@ -723,7 +726,7 @@ func (f *File) AutoDischargeMinBattery() int {
 }
 
 func (f *File) SetAutoDischargeMinBattery(value int) {
-	if !(value >= MinAutoDischargeMinBattery && value <= MaxAutoDischargeMinBattery) {
+	if value < MinAutoDischargeMinBattery || value > MaxAutoDischargeMinBattery {
 		panic("AutoDischargeMinBattery is out of range")
 	}
 	f.mu.Lock()
@@ -769,11 +772,24 @@ func (f *File) LowPowerModeOnBattery() bool {
 	}
 	return *defaultFileConfig.LowPowerModeOnBattery
 }
+func (f *File) LowPowerModeBelowPercent() int {
+	f.mu.RLock()
+	defer f.mu.RUnlock()
+	if f.c.LowPowerModeBelowPercent != nil {
+		return *f.c.LowPowerModeBelowPercent
+	}
+	return *defaultFileConfig.LowPowerModeBelowPercent
+}
 
 func (f *File) SetLowPowerModeOnBattery(value bool) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.c.LowPowerModeOnBattery = &value
+}
+func (f *File) SetLowPowerModeBelowPercent(value int) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.c.LowPowerModeBelowPercent = &value
 }
 
 func (f *File) Load() error {

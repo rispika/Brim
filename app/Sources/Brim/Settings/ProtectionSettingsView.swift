@@ -116,23 +116,6 @@ struct ProtectionSettingsView: View {
             .settingsGate(issue, busy: busy)
 
             if let issue { SettingsNote(text: issue, symbol: "info.circle") }
-
-            if capabilities?.chargeControlMode == .native {
-                let noDrainIssue = connectionIssue ?? (capabilities?.nativeExactTargets == true
-                    ? nil : strings.t("No-Drain requires Native charge control with exact targets.",
-                                      "防放电策略需要支持精确目标电量的原生充电控制。"))
-
-                Toggle(strings.t("No-Drain Policy", "防放电策略"), isOn: Binding(
-                    get: { config?.noDrain == true },
-                    set: { enabled in Task { await store.setNoDrain(enabled) } }
-                ))
-                .settingsGate(noDrainIssue, busy: busy)
-
-                SettingsNote(text: noDrainIssue ?? strings.t(
-                    "Hold the native charge ceiling without draining the battery above the limit.",
-                    "保持原生充电上限，同时避免在电量高于上限时主动放电。"
-                ), symbol: noDrainIssue == nil ? nil : "info.circle")
-            }
         }
     }
 
@@ -176,6 +159,21 @@ struct ProtectionSettingsView: View {
                     get: { config?.lowPowerModeOnBattery == true },
                     set: { enabled in Task { await store.setLowPowerModeAuto(onBattery: enabled) } }
                 ))
+                if config?.lowPowerModeOnBattery == true {
+                    let threshold = config?.lowPowerModeBelowPercent ?? 0
+                    Toggle(strings.t("Only below a battery level", "仅在电量低于阈值时启用"), isOn: Binding(
+                        get: { threshold > 0 },
+                        set: { enabled in Task { await store.setLowPowerModeAuto(belowPercent: enabled ? 20 : 0) } }
+                    ))
+                    if threshold > 0 {
+                        SettingsSlider(title: strings.t("Below", "低于"), value: Double(threshold),
+                                       bounds: 1...100, display: { "\(Int($0))%" }) { value in
+                            Task { await store.setLowPowerModeAuto(belowPercent: Int(value)) }
+                        }
+                        SettingsNote(text: strings.t("Restores Brim’s change on AC power or at the threshold.",
+                                                     "接入电源或回充至阈值后，恢复 Brim 更改的设置。"))
+                    }
+                }
             }
             .settingsGate(issue, busy: busy)
 

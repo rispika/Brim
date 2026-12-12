@@ -26,6 +26,11 @@ struct HealthShareCardTests {
         (["Mac16,5", "Mac16,7"], "MacBook Pro 16\" (M4 Pro/Max)"),
         (["Mac16,12"], "MacBook Air 13\" (M4)"),
         (["Mac16,13"], "MacBook Air 15\" (M4)"),
+        (["Mac17,2"], "MacBook Pro 14\" (M5)"),
+        (["Mac17,3"], "MacBook Air 13\" (M5)"),
+        (["Mac17,4"], "MacBook Air 15\" (M5)"),
+        (["Mac17,6", "Mac17,8", "Mac17,10", "Mac17,12"], "MacBook Pro 16\" (M5 Pro/Max)"),
+        (["Mac17,7", "Mac17,9", "Mac17,11", "Mac17,13"], "MacBook Pro 14\" (M5 Pro/Max)"),
     ])
     func knownMacModelNames(models: [String], expectedName: String) {
         for model in models {
@@ -38,7 +43,7 @@ struct HealthShareCardTests {
         #expect(MacModelDisplayName.resolve(model: "Mac16,7", chip: "Apple M4 Pro") ==
                 "MacBook Pro 16\" (Apple M4 Pro) · Mac16,7")
         #expect(MacModelDisplayName.resolve(model: "Mac99,1", chip: " Apple M9 \n") == "Apple M9 · Mac99,1")
-        #expect(MacModelDisplayName.resolve(model: "Mac99,1", chip: " ") == "Mac99,1")
+        #expect(MacModelDisplayName.resolve(model: "Mac99,1", chip: " ") == "Mac · Mac99,1")
         #expect(MacModelDisplayName.resolve(model: nil, chip: "Apple M4") == "Apple M4")
         #expect(MacModelDisplayName.resolve(model: nil, chip: nil) == "Mac")
     }

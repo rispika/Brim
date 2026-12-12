@@ -1,0 +1,98 @@
+name: Brim app and DMG
+
+on:
+  pull_request:
+    branches: [master]
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: macos-26
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: go test ./...
+      - run: swift test --package-path app
+      - name: Build app and bundled helper
+        run: |
+          version="$(awk '/^VERSION +[?]=/ {print $3}' makefiles/consts.mk)"
+          if [[ "$GITHUB_REF" == refs/tags/* ]]; then version="$GITHUB_REF_NAME"; fi
+          [[ "$version" =~ ^v[0-9]+[.][0-9]+[.][0-9]+$ ]]
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          make app VERSION="$version"
+          echo 'Ad-hoc signed. No Developer ID or Apple notarization.' > signing.txt
+      - name: Sign with Developer ID when configured
+        if: github.event_name != 'pull_request'
+        env:
+          CERT: ${{ secrets.DEVELOPER_ID_P12_BASE64 }}
+          PASSWORD: ${{ secrets.DEVELOPER_ID_P12_PASSWORD }}
+          IDENTITY: ${{ secrets.DEVELOPER_ID_IDENTITY }}
+        run: |
+          if [[ -z "$CERT" && -z "$IDENTITY" ]]; then exit 0; fi
+          : "${CERT:?}" "${IDENTITY:?}"
+          keychain="$RUNNER_TEMP/brim.keychain-db"
+          key="$(openssl rand -hex 24)"
+          security create-keychain -p "$key" "$keychain"
+          security unlock-keychain -p "$key" "$keychain"
+          security list-keychains -d user -s "$keychain"
+          printf '%s' "$CERT" | base64 -D > "$RUNNER_TEMP/sign.p12"
+          security import "$RUNNER_TEMP/sign.p12" -k "$keychain" -P "$PASSWORD" -T /usr/bin/codesign
+          rm "$RUNNER_TEMP/sign.p12"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$key" "$keychain" >/dev/null
+          for target in bin/Brim.app/Contents/Helpers/brim-daemon bin/Brim.app; do
+            codesign --force --timestamp --options runtime --sign "$IDENTITY" "$target"
+          done
+          echo 'Developer ID signed. Not notarized.' > signing.txt
+          echo 'SIGNED=true' >> "$GITHUB_ENV"
+      - name: Package disk image
+        run: |
+          codesign --verify --deep --strict bin/Brim.app
+          mkdir staging
+          ditto bin/Brim.app staging/Brim.app
+          ln -s /Applications staging/Applications
+          hdiutil create -volname Brim -srcfolder staging -format UDZO "Brim-$VERSION.dmg"
+          hdiutil verify "Brim-$VERSION.dmg"
+      - name: Notarize and staple when configured
+        if: env.SIGNED == 'true'
+        env:
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          TEAM: ${{ secrets.APPLE_TEAM_ID }}
+          PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
+        run: |
+          if [[ -z "$APPLE_ID" && -z "$TEAM" && -z "$PASSWORD" ]]; then exit 0; fi
+          xcrun notarytool submit "Brim-$VERSION.dmg" --apple-id "$APPLE_ID" --team-id "$TEAM" --password "$PASSWORD" --wait
+          xcrun stapler staple "Brim-$VERSION.dmg"
+          xcrun stapler validate "Brim-$VERSION.dmg"
+          echo 'Developer ID signed and Apple notarized.' > signing.txt
+      - run: shasum -a 256 "Brim-$VERSION.dmg" > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Brim-macOS
+          path: |
+            Brim-*.dmg
+            signing.txt
+            SHA256SUMS
+
+  release:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: package
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Brim-macOS
+      - name: Publish release with signing status
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" -R rispika/Brim --verify-tag --notes-file signing.txt --generate-notes Brim-*.dmg SHA256SUMS

@@ -47,6 +47,10 @@ enum SettingsSubPage: String, Identifiable {
     var id: String { rawValue }
 }
 
+@Observable final class SettingsRoute {
+    var section: SettingsSection = .charging
+}
+
 struct SettingsView<DiagnosticsContent: View>: View {
     let store: BrimStore
     let preferences: AppPreferences
@@ -55,7 +59,7 @@ struct SettingsView<DiagnosticsContent: View>: View {
     let globalHotkeyService: GlobalHotkeyService
     @ViewBuilder let diagnosticsContent: () -> DiagnosticsContent
 
-    @State private var selection: SettingsSection? = .charging
+    var route = SettingsRoute()
     @State private var hoveredSection: SettingsSection?
     @State private var automationSubPage: SettingsSubPage = .primary
     @State private var supportSubPage: SettingsSubPage = .primary
@@ -65,7 +69,7 @@ struct SettingsView<DiagnosticsContent: View>: View {
 
     var body: some View {
         let strings = preferences.strings
-        let section = selection ?? .charging
+        let section = route.section
 
         HStack(spacing: 0) {
             sidebarContainer(strings: strings)
@@ -124,7 +128,7 @@ struct SettingsView<DiagnosticsContent: View>: View {
             ScrollView {
                 VStack(spacing: 3) {
                     ForEach(SettingsSection.allCases) { item in
-                        let isSelected = (selection ?? .charging) == item
+                        let isSelected = route.section == item
                         let isHovered = hoveredSection == item
                         Button {
                             selectSection(item)
@@ -201,17 +205,17 @@ struct SettingsView<DiagnosticsContent: View>: View {
 
     private func selectSection(_ item: SettingsSection) {
         if reduceMotion {
-            selection = item
+            route.section = item
         } else {
             withAnimation(.spring(duration: 0.20, bounce: 0)) {
-                selection = item
+                route.section = item
             }
         }
     }
 
     private func moveSelection(by offset: Int) {
         let all = SettingsSection.allCases
-        let current = selection ?? .charging
+        let current = route.section
         guard let index = all.firstIndex(of: current) else { return }
         let nextIndex = min(max(index + offset, 0), all.count - 1)
         guard nextIndex != index else { return }

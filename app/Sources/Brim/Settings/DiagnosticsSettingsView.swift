@@ -38,7 +38,11 @@ struct DiagnosticsSettingsView: View {
 
     var body: some View {
         Form {
+            DaemonVersionBanner(store: store, strings: strings)
             serviceCard
+            Section(strings.t("Charging conflicts", "充电冲突")) {
+                ChargingConflictView(store: store, strings: strings)
+            }
             exportCard
             uninstallCard
         }
@@ -158,7 +162,7 @@ struct DiagnosticsSettingsView: View {
                 .font(.title2.weight(.semibold))
                 .accessibilityAddTraits(.isHeader)
             Text(uninstallDescription)
-            Toggle(strings.t("Also remove /etc/brim.json and /tmp/brim.log", "同时删除 /etc/brim.json 和 /tmp/brim.log"),
+            Toggle(strings.t("Also delete settings, history, schedules and logs", "同时删除配置、历史记录、调度和日志"),
                    isOn: $removeConfig)
             Text(trashInstructions)
                 .foregroundStyle(.secondary)

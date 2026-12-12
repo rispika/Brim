@@ -102,7 +102,7 @@ func (d daemonInstallation) installBinary(exePath string) error {
 	if err != nil {
 		return fmt.Errorf("failed to open the current executable: %w", err)
 	}
-	defer source.Close()
+	defer func() { _ = source.Close() }()
 
 	return d.writeFile(d.binaryPath, source, 0755)
 }
@@ -112,8 +112,8 @@ func (d daemonInstallation) writeFile(path string, source io.Reader, mode os.Fil
 	if err != nil {
 		return fmt.Errorf("failed to create temporary file for %s: %w", path, err)
 	}
-	defer os.Remove(temp.Name())
-	defer temp.Close()
+	defer func() { _ = os.Remove(temp.Name()) }()
+	defer func() { _ = temp.Close() }()
 
 	if _, err := io.Copy(temp, source); err != nil {
 		return fmt.Errorf("failed to write %s: %w", path, err)

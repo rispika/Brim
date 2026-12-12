@@ -16,6 +16,7 @@ struct QuickActionsBar: View {
     let focusCalibration: () -> Void
     let onShowEnergyUsers: () -> Void
 
+    @State private var confirmation = CalibrationConfirmation()
     private var store: BrimStore { actions.store }
     private var paused: Bool { state.chargeControlPaused }
     private var discharging: Bool { state.adapterEnabled == false }
@@ -54,6 +55,7 @@ struct QuickActionsBar: View {
             }
             temporaryStatus
         }
+        .calibrationAlert($confirmation, strings: strings, store: store)
     }
 
     // MARK: Plugged in
@@ -268,7 +270,7 @@ struct QuickActionsBar: View {
         }
         if state.capabilities.calibration {
             actions.clearFeedback()
-            Task { await store.startCalibration() }
+            confirmation.request()
         } else {
             pause(hours: 2)
         }
@@ -434,11 +436,21 @@ struct SplitActionButton<MenuContent: View>: View {
 
 /// One quiet, clickable line that appears only while a protection is switched on, replacing the
 /// old row of four coloured switches. Clicking it opens the matching Settings tab.
+enum ProtectionItem {
+    case sailing, heat, discharge, sleep, paused
+    var section: SettingsSection {
+        switch self {
+        case .sailing, .discharge, .paused: .charging
+        case .heat, .sleep: .protection
+        }
+    }
+}
+
 struct ProtectionStatusStrip: View {
     let actions: PopoverActions
     let state: TelemetryState
     let strings: BrimL10n
-    let onOpenSettings: () -> Void
+    let onOpenSettings: (SettingsSection) -> Void
 
     @Environment(\.colorScheme) private var colorScheme
 
@@ -450,29 +462,29 @@ struct ProtectionStatusStrip: View {
     private var autoDischargeOn: Bool { config?.autoDischarge == true }
     private var sleepGuardOn: Bool { config?.disableChargingPreSleep == true }
 
-    private var items: [(title: String, tint: Color?)] {
-        var result: [(String, Color?)] = []
+    private var items: [(title: String, tint: Color?, item: ProtectionItem)] {
+        var result: [(String, Color?, ProtectionItem)] = []
         if sailingSupported, sailingDelta > 0 {
             let lower = max(0, state.upperLimit - sailingDelta)
             result.append((strings.t("Sailing \(lower)–\(state.upperLimit)%",
                                       "巡航 \(lower)–\(state.upperLimit)%"),
-                           BrimPalette.sailing(for: colorScheme)))
+                           BrimPalette.sailing(for: colorScheme), .sailing))
         }
         if heatOn {
             let threshold = config?.heatProtectionThresholdC
             let label = threshold.map { strings.t("Heat \(Int($0.rounded()))°C", "温控 \(Int($0.rounded()))°C") }
                 ?? strings.t("Heat protection", "高温保护")
             result.append((label, heatTriggered ? BrimPalette.fault(for: colorScheme)
-                               : BrimPalette.discharge(for: colorScheme)))
+                               : BrimPalette.discharge(for: colorScheme), .heat))
         }
         if autoDischargeOn {
-            result.append((strings.t("Auto discharge", "自动放电"), BrimPalette.discharge(for: colorScheme)))
+            result.append((strings.t("Auto discharge", "自动放电"), BrimPalette.discharge(for: colorScheme), .discharge))
         }
         if sleepGuardOn {
-            result.append((strings.t("Sleep guard", "睡眠防充"), nil))
+            result.append((strings.t("Sleep guard", "睡眠防充"), nil, .sleep))
         }
         if state.chargeControlPaused {
-            result.append((strings.t("Limit paused", "限充已暂停"), nil))
+            result.append((strings.t("Limit paused", "限充已暂停"), nil, .paused))
         }
         return result
     }
@@ -480,60 +492,58 @@ struct ProtectionStatusStrip: View {
     var body: some View {
         let items = self.items
         if !items.isEmpty {
-            let allTitles = items.map(\.title).joined(separator: strings.t(", ", "，"))
-            let openSettings = strings.t("Open protection settings", "打开电池保护设置")
-            Button {
-                onOpenSettings()
-            } label: {
-                HStack(spacing: 6) {
-                    Image(systemName: "shield.lefthalf.filled")
-                        .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(.secondary)
-                        .accessibilityHidden(true)
-                    Text(strings.t("Protecting:", "守护中："))
-                        .font(.system(size: 10.5, weight: .medium))
-                        .foregroundStyle(.secondary)
-                        .fixedSize()
-                    ViewThatFits(in: .horizontal) {
-                        protectionLabels(items, extraCount: 0)
-                        if items.count > 2 {
-                            protectionLabels(Array(items.prefix(2)), extraCount: items.count - 2)
-                        }
+            HStack(spacing: 6) {
+                Image(systemName: "shield.lefthalf.filled")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
+                Text(strings.t("Protecting:", "守护中："))
+                    .font(.system(size: 10.5, weight: .medium))
+                    .foregroundStyle(.secondary)
+                    .fixedSize()
+                ViewThatFits(in: .horizontal) {
+                    protectionLabels(items, extraCount: 0)
+                    if items.count > 2 {
+                        protectionLabels(Array(items.prefix(2)), extraCount: items.count - 2)
                     }
-                    Spacer(minLength: 0)
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 8, weight: .semibold))
-                        .foregroundStyle(.tertiary)
-                        .accessibilityHidden(true)
                 }
-                .padding(.horizontal, 10)
-                .frame(height: 24)
-                .contentShape(Rectangle())
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 8, weight: .semibold))
+                    .foregroundStyle(.tertiary)
+                    .accessibilityHidden(true)
             }
+            .padding(.horizontal, 10)
+            .frame(height: 24)
+            .contentShape(Rectangle())
             .buttonStyle(.plain)
             .focusEffectDisabled()
-            .help("\(openSettings)\n\(allTitles)")
-            .accessibilityLabel(allTitles)
-            .accessibilityHint(openSettings)
             .brimGlassCard(cornerRadius: 10, horizontalPadding: 0, verticalPadding: 0)
         }
     }
 
-    private func protectionLabels(_ items: [(title: String, tint: Color?)], extraCount: Int) -> some View {
+    private func protectionLabels(_ items: [(title: String, tint: Color?, item: ProtectionItem)], extraCount: Int) -> some View {
         HStack(spacing: 6) {
             ForEach(Array(items.enumerated()), id: \.offset) { _, item in
-                HStack(spacing: 3) {
-                    Circle()
-                        .fill(item.tint ?? Color.secondary)
-                        .frame(width: 4, height: 4)
-                        .accessibilityHidden(true)
-                    Text(item.title)
-                        .foregroundStyle(.primary.opacity(0.9))
-                        .lineLimit(1)
+                Button { onOpenSettings(item.item.section) } label: {
+                    HStack(spacing: 3) {
+                        Circle()
+                            .fill(item.tint ?? Color.secondary)
+                            .frame(width: 4, height: 4)
+                            .accessibilityHidden(true)
+                        Text(item.title)
+                            .foregroundStyle(.primary.opacity(0.9))
+                            .lineLimit(1)
+                    }
                 }
             }
             if extraCount > 0 {
-                Text("+\(extraCount)")
+                Menu("+\(extraCount)") {
+                    ForEach(Array(self.items.dropFirst(items.count).enumerated()), id: \.offset) { _, item in
+                        Button(item.title) { onOpenSettings(item.item.section) }
+                    }
+                }
+                    .menuStyle(.borderlessButton)
                     .foregroundStyle(.secondary)
                     .monospacedDigit()
                     .fixedSize()

@@ -33,6 +33,7 @@ type Config interface {
 	TurnOffMagSafeLEDOnSleep() bool
 	LowPowerModeOnDischarge() bool
 	LowPowerModeOnBattery() bool
+	LowPowerModeBelowPercent() int
 
 	SetUpperLimit(int)
 	SetLowerLimit(int)
@@ -63,6 +64,7 @@ type Config interface {
 	SetTurnOffMagSafeLEDOnSleep(bool)
 	SetLowPowerModeOnDischarge(bool)
 	SetLowPowerModeOnBattery(bool)
+	SetLowPowerModeBelowPercent(int)
 
 	// LogValue renders the settings for a log line.
 	LogValue() slog.Value

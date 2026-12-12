@@ -78,7 +78,10 @@ final class MenuBarController: NSObject, NSWindowDelegate {
             togglePin: { [weak self] in self?.togglePin() },
             close: { [weak self] in self?.closePanel() },
             onOpenDashboard: { [weak self] in self?.openDashboard() },
-            onOpenSettings: { [weak self] in self?.openSettings() },
+            onOpenSettings: { [weak self] section in
+                self?.dismissIfUnpinned()
+                self?.windows.showSettings(section)
+            },
             onOpenOnboarding: { [weak self] in self?.openOnboarding() },
             contentHeightChanged: { [weak self] in self?.fitContent(height: $0) }
         )

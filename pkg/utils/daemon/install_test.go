@@ -83,7 +83,7 @@ func TestBrimLaunchDaemonTemplate(t *testing.T) {
 	if err := xml.Unmarshal([]byte(plist), &config); err != nil {
 		t.Fatalf("embedded plist is not valid XML: %v", err)
 	}
-	wantArgs := []string{"/path/to/brim", "daemon", "--log-level=debug"}
+	wantArgs := []string{"/path/to/brim", "daemon", "--log-level=info"}
 	if !reflect.DeepEqual(config.ProgramArguments, wantArgs) {
 		t.Errorf("plist ProgramArguments = %q, want %q", config.ProgramArguments, wantArgs)
 	}
@@ -153,7 +153,7 @@ func TestInstallCopiesReadOnlyExecutable(t *testing.T) {
 	if len(config.ProgramArguments) == 0 || config.ProgramArguments[0] != d.binaryPath {
 		t.Errorf("ProgramArguments = %q, want first argument %q", config.ProgramArguments, d.binaryPath)
 	}
-	if wantArgs := []string{d.binaryPath, "daemon", "--log-level=debug"}; !reflect.DeepEqual(config.ProgramArguments, wantArgs) {
+	if wantArgs := []string{d.binaryPath, "daemon", "--log-level=info"}; !reflect.DeepEqual(config.ProgramArguments, wantArgs) {
 		t.Errorf("ProgramArguments = %q, want %q", config.ProgramArguments, wantArgs)
 	}
 	if want := [][]string{{"bootout", serviceTarget}, {"bootstrap", "system", d.plistPath}}; !reflect.DeepEqual(calls, want) {

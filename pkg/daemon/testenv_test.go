@@ -778,6 +778,7 @@ type memConfigState struct {
 	turnOffMagSafeLEDOnSleep     bool
 	lowPowerModeOnDischarge      bool
 	lowPowerModeOnBattery        bool
+	lowPowerModeBelowPercent     int
 	adapterDisableTarget         *int
 }
 
@@ -1315,7 +1316,11 @@ func (m *memConfig) SetLowPowerModeOnDischarge(v bool) {
 	m.set(func(s *memConfigState) { s.lowPowerModeOnDischarge = v })
 }
 
-func (m *memConfig) LowPowerModeOnBattery() bool { return m.snapshot().lowPowerModeOnBattery }
+func (m *memConfig) LowPowerModeOnBattery() bool   { return m.snapshot().lowPowerModeOnBattery }
+func (m *memConfig) LowPowerModeBelowPercent() int { return m.snapshot().lowPowerModeBelowPercent }
 func (m *memConfig) SetLowPowerModeOnBattery(v bool) {
 	m.set(func(s *memConfigState) { s.lowPowerModeOnBattery = v })
+}
+func (m *memConfig) SetLowPowerModeBelowPercent(v int) {
+	m.set(func(s *memConfigState) { s.lowPowerModeBelowPercent = v })
 }

@@ -40,7 +40,7 @@ sudo rm -rf /Applications/Brim.app /usr/local/bin/brim
 
 ### How do I upgrade Brim?
 
-Rebuild or download the new `Brim.app`, copy it over `/Applications/Brim.app`, and relaunch it. If the bundled daemon version has changed, Brim prompts you to upgrade `dev.brim.daemon` from **Settings → Diagnostics** or the Onboarding Wizard. Your `/etc/brim.json` configuration is preserved.
+Rebuild or download the new `Brim.app`, copy it over `/Applications/Brim.app`, and relaunch it. If the bundled daemon version has changed, Brim prompts you to upgrade `dev.brim.daemon` from the popover or **Settings → General & Support → Diagnostics**. Your `/etc/brim.json` configuration is preserved.
 
 ---
 

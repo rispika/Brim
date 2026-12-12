@@ -32,8 +32,13 @@ enum MacModelDisplayName {
         case "Mac16,5", "Mac16,7": configuration = ("MacBook Pro 16\"", "M4 Pro/Max")
         case "Mac16,12": configuration = ("MacBook Air 13\"", "M4")
         case "Mac16,13": configuration = ("MacBook Air 15\"", "M4")
+        case "Mac17,2": configuration = ("MacBook Pro 14\"", "M5")
+        case "Mac17,3": configuration = ("MacBook Air 13\"", "M5")
+        case "Mac17,4": configuration = ("MacBook Air 15\"", "M5")
+        case "Mac17,7", "Mac17,9", "Mac17,11", "Mac17,13": configuration = ("MacBook Pro 14\"", "M5 Pro/Max")
+        case "Mac17,6", "Mac17,8", "Mac17,10", "Mac17,12": configuration = ("MacBook Pro 16\"", "M5 Pro/Max")
         default:
-            return [chipName, model].compactMap { $0 }.joined(separator: " · ")
+            return [chipName ?? "Mac", model].compactMap { $0 }.joined(separator: " · ")
         }
         return "\(configuration.name) (\(chipName ?? configuration.chip)) · \(model)"
     }

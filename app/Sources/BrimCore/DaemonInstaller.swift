@@ -137,7 +137,10 @@ public struct DaemonInstaller: Sendable {
     public static func uninstallCommand(helperPath: String, removeConfig: Bool = false) -> String {
         let command = "\(posixSingleQuote(helperPath)) uninstall"
         guard removeConfig else { return command }
-        return command + " && /bin/rm -f \(posixSingleQuote(configPath)) \(posixSingleQuote(logPath))"
+        let files = [configPath, logPath, "/etc/batt.state.json", "/etc/batt.sleep.json", "/etc/schedules.json", socketPath]
+        let directories = ["/etc/history", "/Library/Application Support/Brim"]
+        return command + " && /bin/rm -f " + files.map(posixSingleQuote).joined(separator: " ")
+            + " && /bin/rm -rf " + directories.map(posixSingleQuote).joined(separator: " ")
     }
 
     public func inspectStatus() -> DaemonInstallStatus {
@@ -164,9 +167,13 @@ public struct DaemonInstaller: Sendable {
     public func uninstallDaemon(removeConfig: Bool = false) async throws -> String {
         let helper = isExecutableFile(at: installedHelperPath) ? installedHelperPath : inspectStatus().bundledHelperPath
         guard let helper else { throw DaemonInstallerError.missingBundledHelper }
-        return try await runWithAdministratorPrivileges(
+        let result = try await runWithAdministratorPrivileges(
             Self.uninstallCommand(helperPath: helper, removeConfig: removeConfig)
         )
+        if removeConfig, let domain = Bundle.main.bundleIdentifier, domain == "dev.brim.app" {
+            UserDefaults.standard.removePersistentDomain(forName: domain)
+        }
+        return result
     }
 
     public func detectOptimizedBatteryChargingConflict() -> Bool {
@@ -217,5 +224,47 @@ public struct DaemonInstaller: Sendable {
             throw DaemonInstallerError.userCancelled
         }
         throw DaemonInstallerError.commandFailed(exitCode: output.exitCode, message: message)
+    }
+}
+
+public enum ChargingConflict: String, Sendable, CaseIterable {
+    case batt = "batt"
+    case brew = "Homebrew batt"
+    case aldente = "AlDente"
+    case batfi = "BatFi"
+
+    public var stopCommand: String {
+        switch self {
+        case .batt: "sudo launchctl bootout system/cc.chlc.batt && sudo rm -f /Library/LaunchDaemons/cc.chlc.batt.plist"
+        case .brew: "sudo brew services stop batt"
+        case .aldente: "osascript -e 'quit app \"AlDente\"'"
+        case .batfi: "osascript -e 'quit app \"BatFi\"'"
+        }
+    }
+
+    public static func detect(names: [String]) -> [Self] {
+        let labels = Set(names.map { name in
+            let file = (name as NSString).lastPathComponent.lowercased()
+            return file.hasSuffix(".plist") ? String(file.dropLast(6)) : file
+        })
+        var found: [Self] = []
+        if labels.contains("cc.chlc.batt") || (labels.contains("batt") && !labels.contains("homebrew.mxcl.batt")) {
+            found.append(.batt)
+        }
+        if labels.contains("homebrew.mxcl.batt") { found.append(.brew) }
+        if labels.contains("com.davidwernhart.helper") || labels.contains(where: { $0.contains("aldente") }) {
+            found.append(.aldente)
+        }
+        if labels.contains(where: { $0.contains("batfi") }) { found.append(.batfi) }
+        return found
+    }
+}
+
+extension DaemonInstaller {
+    public func chargingConflicts() async -> [ChargingConflict] {
+        let files = (try? FileManager.default.contentsOfDirectory(atPath: "/Library/LaunchDaemons")) ?? []
+        let processes = try? await runner.run(executable: "/bin/ps", arguments: ["-axo", "comm="])
+        let names = processes?.stdout.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) } ?? []
+        return ChargingConflict.detect(names: files + names)
     }
 }

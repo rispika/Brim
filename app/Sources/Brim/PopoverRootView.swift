@@ -9,7 +9,7 @@ struct PopoverRootView: View {
     let togglePin: () -> Void
     let close: () -> Void
     let onOpenDashboard: () -> Void
-    let onOpenSettings: () -> Void
+    let onOpenSettings: (SettingsSection?) -> Void
     let onOpenOnboarding: () -> Void
     let contentHeightChanged: (CGFloat) -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -32,6 +32,7 @@ struct PopoverRootView: View {
                 ScrollView(.vertical, showsIndicators: false) {
                     VStack(alignment: .leading, spacing: 7) {
                         if store.connection == .connected {
+                            DaemonVersionBanner(store: store, strings: strings)
                             connectedContent(focusCalibration: {
                                 isCalibrationExpanded = true
                                 withAnimation(reduceMotion ? nil : .easeOut(duration: 0.18)) {
@@ -117,7 +118,7 @@ struct PopoverRootView: View {
                     BrimChromeIconButton(
                         symbol: "gearshape",
                         help: strings.t("Open Settings", "打开设置"),
-                        action: onOpenSettings
+                        action: { onOpenSettings(nil) }
                     )
                     .frame(width: headerControlSize, height: headerControlSize)
                     .brimGlassID("settings", in: headerGlassNS)

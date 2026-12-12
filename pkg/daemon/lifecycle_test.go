@@ -280,7 +280,7 @@ func TestRunLoopStopsWhenCancelled(t *testing.T) {
 }
 
 func TestStateDir(t *testing.T) {
-	if got := stateDir(""); got != "/etc" {
+	if got := stateDir(""); got != SupportDir {
 		t.Fatalf("stateDir(\"\") = %q", got)
 	}
 	if got := stateDir("/Users/me/.batt/batt.json"); got != "/Users/me/.batt" {

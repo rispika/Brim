@@ -176,3 +176,15 @@ func TestAnnualArchiveAndInsights(t *testing.T) {
 		t.Fatal("window")
 	}
 }
+
+func TestDepartureCannotOverwritePlan(t *testing.T) {
+	f := newFixture(t, firmwareLegacy, withConfig(chargeOnceConf(80, 75)), withCharge(60))
+	f.d.smart.init(filepath.Join(t.TempDir(), "smart.json"))
+	deadline := time.Now().Add(2 * time.Hour).Unix()
+	body := fmt.Sprintf(`{"action":"departure","deadline":%d,"target":100}`, deadline)
+	f.mustServe("PUT", "/smart", body, 200)
+	f.mustServe("PUT", "/smart", body, 409)
+	if f.d.smart.Plan.Deadline != deadline || f.d.conf.UpperLimit() != 80 {
+		t.Fatal("departure changed the configured limit or replaced a plan")
+	}
+}

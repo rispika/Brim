@@ -97,7 +97,7 @@ struct AppPreferencesTests {
         for key in AppPreferenceKey.allCases {
             #expect(key.rawValue.hasPrefix(AppPreferences.keyPrefix))
         }
-        #expect(AppPreferenceKey.allCases.count == 15)
+        #expect(AppPreferenceKey.allCases.count == 21)
     }
 
     // MARK: Reset

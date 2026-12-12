@@ -42,9 +42,10 @@ private final class BrimAppDelegate: NSObject, NSApplicationDelegate {
         loginItemService.refresh()
         Task { [notificationService] in await notificationService.refreshAuthorizationStatus() }
         store.start()
-        contextTask = Task { [store] in
+        contextTask = Task { [store, preferences] in
             let client = DaemonClient(socketPath: store.socketPath)
             while !Task.isCancelled {
+                preferences.refreshNotifications()
                 if let profiles = store.snapshot?.state?.smart?.profiles, profiles.contains(where: { $0.enabled }) {
                     let displays = NSScreen.screens.compactMap { screen -> String? in
                         guard let id = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? UInt32,

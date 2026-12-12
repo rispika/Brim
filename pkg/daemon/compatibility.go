@@ -26,7 +26,15 @@ func (d *Daemon) detectCapabilities() compatibility.Capabilities {
 	legacy := mode == compatibility.ChargeControlLegacy
 	active := legacy || mode == compatibility.ChargeControlAdapter
 	managed := mode == compatibility.ChargeControlFirmware || mode == compatibility.ChargeControlNative
+	var keys map[string]bool
+	if probe, ok := d.smc.(interface{ HasKey(string) bool }); ok {
+		keys = map[string]bool{}
+		for _, key := range []string{"CH0B", "CH0C", "CHTE", "bfF0", "bfD0", "bfE0", "CH0I", "CH0J", "CHIE"} {
+			keys[key] = probe.HasKey(key)
+		}
+	}
 	return compatibility.Capabilities{
+		SMCKeys:            keys,
 		ChargingControl:    mode != compatibility.ChargeControlUnsupported,
 		ChargeControlMode:  mode,
 		NativeExactTargets: mode == compatibility.ChargeControlNative && d.native.SupportsExactTargets(),

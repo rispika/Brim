@@ -721,3 +721,33 @@ func stopTimer(t *time.Timer) {
 		}
 	}
 }
+
+// Replace validates and persists the complete rule set before waking the timer.
+func (e *Engine) Replace(rules []Rule) error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	next := make(map[string]Rule, len(rules))
+	for _, r := range rules {
+		if err := r.Validate(); err != nil {
+			return err
+		}
+		if _, exists := next[r.ID]; exists || r.ID == "" {
+			return ErrInvalidRule
+		}
+		r.LastRunAt, r.LastError, r.NextRunAt = e.rules[r.ID].LastRunAt, e.rules[r.ID].LastError, nil
+		next[r.ID] = r.clone()
+	}
+	old := e.rules
+	e.rules = next
+	if err := e.persistLocked(); err != nil {
+		e.rules = old
+		return err
+	}
+	clear(e.next)
+	now := e.now()
+	for _, r := range next {
+		e.recomputeNextLocked(r, now)
+	}
+	e.nudge()
+	return nil
+}

@@ -359,3 +359,26 @@ private struct EventParser {
         }
     }
 }
+
+public struct BundlePreview: Decodable, Sendable {
+    public var changed: [String]
+    public let notifications: NotificationPreferences
+}
+
+extension DaemonClient {
+    public func exportSettings(notifications: NotificationPreferences) async throws -> Data {
+        let data = try await socket.request(method: "GET", resource: "/config/bundle", body: nil)
+        guard var object = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            throw CocoaError(.fileReadCorruptFile)
+        }
+        object["notifications"] = try JSONSerialization.jsonObject(with: JSONEncoder().encode(notifications))
+        return try JSONSerialization.data(withJSONObject: object, options: [.prettyPrinted, .sortedKeys])
+    }
+
+    public func importSettings(_ data: Data, dryRun: Bool, current: NotificationPreferences) async throws -> BundlePreview {
+        let response = try await socket.request(method: "PUT", resource: "/config/bundle?dryRun=\(dryRun)", body: data)
+        var result = try JSONDecoder().decode(BundlePreview.self, from: response)
+        if result.notifications != current { result.changed.append("notifications") }
+        return result
+    }
+}

@@ -10,6 +10,7 @@ public enum ChargeControlMode: String, Codable, Sendable {
 }
 
 public struct Capabilities: Codable, Sendable {
+    public var smcKeys: [String: Bool]? = nil
     public let chargingControl: Bool
     public let chargeControlMode: ChargeControlMode
     public let nativeExactTargets: Bool?

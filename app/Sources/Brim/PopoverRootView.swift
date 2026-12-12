@@ -34,6 +34,7 @@ struct PopoverRootView: View {
                     VStack(alignment: .leading, spacing: 7) {
                         if store.connection == .connected {
                             DaemonVersionBanner(store: store, strings: strings)
+                            DepartureCard(store: store, strings: strings, open: panelState.isOpen)
                             connectedContent(focusCalibration: {
                                 isCalibrationExpanded = true
                                 withAnimation(reduceMotion ? nil : .easeOut(duration: 0.18)) {
@@ -54,6 +55,7 @@ struct PopoverRootView: View {
                             diagnostics
                             actionFeedback
                         }
+                        PeripheralSection(strings: strings, visible: panelState.isOpen, compact: true)
                     }
                     .id("popover-top")
                     .padding(.horizontal, 11)

@@ -204,6 +204,12 @@ public enum AppPreferenceKey: String, CaseIterable, Sendable {
     case compactPopoverMode = "dev.brim.pref.compactPopoverMode"
     case showPowerModeInPopover = "dev.brim.pref.showPowerModeInPopover"
     case popoverWidgetOrder = "dev.brim.pref.popoverWidgetOrder"
+    case departures = "dev.brim.pref.departures"
+    case dismissedDepartures = "dev.brim.pref.dismissedDepartures"
+    case keywords = "dev.brim.pref.keywords"
+    case hours = "dev.brim.pref.hours"
+    case peripherals = "dev.brim.pref.peripherals"
+    case peripheralThreshold = "dev.brim.pref.peripheralThreshold"
     case notifications = "dev.brim.pref.notifications"
     case onboardingCompleted = "dev.brim.pref.onboardingCompleted"
 }
@@ -358,6 +364,10 @@ public final class AppPreferences {
     /// Localization helper bound to the current language preference.
     public var strings: BrimL10n {
         BrimL10n(language: language, resolvedLanguage: language == .system ? systemLanguage : language)
+    }
+
+    public func refreshNotifications() {
+        notifications = Self.notificationsValue(from: defaults)
     }
 
     public func refreshSystemLanguage() {

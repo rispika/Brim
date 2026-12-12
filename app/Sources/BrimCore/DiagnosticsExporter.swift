@@ -117,3 +117,82 @@ public enum DiagnosticsExporter {
         }
     }
 }
+
+/// Keep the public report independent of logs and the full telemetry schema.
+/// Only numeric PD data, fixed capability names and system model/version data cross this boundary.
+public struct CommunityReport: Encodable, Sendable {
+    public let modelIdentifier, model, macOS, kernel, backend: String
+    public let capabilities: [String: Bool]
+    public let supportedLimits: [Int]?
+    public let ratedWatts: Int?
+    public let inputVoltage, inputAmperage: Double?
+    public let profiles: [PDProfile]
+    public let activePDIndex: Int?
+
+    public func json() throws -> Data {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+        return try encoder.encode(self)
+    }
+
+    public var markdown: String {
+        let rows = capabilities.keys.sorted().map { "| \($0) | \(capabilities[$0] == true ? "Yes" : "No") |" }
+        var pd = profiles.enumerated().map { index, profile in
+            let active = profile.active == true || activePDIndex == index
+            return "- \(profile.voltageV) V × \(profile.maxCurrentA) A · \(profile.watts) W" + (active ? " (active)" : "")
+        }
+        if let ratedWatts { pd.insert("- Rated · \(ratedWatts) W", at: 0) }
+        if let inputVoltage, let inputAmperage { pd.insert("- Input · \(inputVoltage) V × \(inputAmperage) A", at: 0) }
+        return """
+        ## Brim · Hardware compatibility
+        - \(model)
+        - macOS \(macOS) · Darwin \(kernel)
+        - Backend · \(backend)
+        - Limits · \(supportedLimits?.map { "\($0)%" }.joined(separator: ", ") ?? "No discrete list reported")
+
+        | Probe | Available |
+        | --- | --- |
+        \(rows.joined(separator: "\n"))
+
+        ### USB-C PD
+        \(pd.isEmpty ? "Unavailable" : pd.joined(separator: "\n"))
+        """
+    }
+}
+
+extension DiagnosticsExporter {
+    public static func community(snapshot: TelemetrySnapshot?) -> CommunityReport {
+        let adapter = snapshot?.power?.adapter
+        let caps = snapshot?.state?.capabilities
+        let mode = snapshot?.state?.chargeControlMode ?? .unknown
+        let backend = switch mode {
+        case .legacy: "Legacy SMC"
+        case .firmware: "Firmware"
+        case .native: "macOS 27 Native PowerUIAgent"
+        case .adapter: "Adapter Mode"
+        default: mode.rawValue
+        }
+        var matrix: [String: Bool] = [:]
+        if let caps {
+            for key in ["CH0B", "CH0C", "CHTE", "bfF0", "bfD0", "bfE0", "CH0I", "CH0J", "CHIE"] {
+                matrix["SMC · " + key] = caps.smcKeys?[key]
+            }
+            matrix["Charging control"] = caps.chargingControl
+            matrix["Independent adapter control"] = caps.adapterControl
+            matrix["MagSafe LED"] = caps.magSafeLED
+            matrix["Sleep hooks"] = caps.sleepHooks
+            matrix["Calibration"] = caps.calibration
+            matrix["PowerUIAgent active"] = mode == .native
+            if mode == .native { matrix["PowerUIAgent exact targets"] = caps.nativeExactTargets ?? false }
+        }
+        let version = ProcessInfo.processInfo.operatingSystemVersion
+        return CommunityReport(modelIdentifier: MacModelDisplayName.systemString("hw.model") ?? "unknown",
+                               model: MacModelDisplayName.current,
+                               macOS: "\(version.majorVersion).\(version.minorVersion).\(version.patchVersion)",
+                               kernel: MacModelDisplayName.systemString("kern.osrelease") ?? "unknown",
+                               backend: backend, capabilities: matrix, supportedLimits: caps?.supportedLimits,
+                               ratedWatts: adapter?.ratedWatts, inputVoltage: adapter?.inputVoltage,
+                               inputAmperage: adapter?.inputAmperage, profiles: adapter?.pdProfiles ?? [],
+                               activePDIndex: adapter?.activePDIndex)
+    }
+}

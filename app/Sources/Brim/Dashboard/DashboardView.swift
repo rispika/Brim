@@ -85,6 +85,7 @@ struct DashboardView: View {
                         if !pairsActivity {
                             activity
                         }
+                        if selectedRange == .live { PeripheralSection(strings: strings) }
                         DashboardHardwareCard(
                             snapshot: snapshot,
                             lowPowerStatus: store.lowPowerStatus,

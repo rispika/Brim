@@ -530,6 +530,9 @@ func (d *Daemon) maintainManagedChargeLimit() bool {
 		}
 	}
 
+	if d.calibrationOwnsChargeLimit() {
+		return true
+	}
 	if target := d.activeChargeOnceTarget(); target > 0 && !d.heatProtectionActive {
 		return d.maintainManagedChargeOnce(target)
 	}
@@ -678,6 +681,10 @@ func (d *Daemon) maintainActiveCharging(ignoreMissedLoops bool) bool {
 		default:
 			// nothing
 		}
+		return true
+	}
+
+	if d.calibrationOwnsChargeLimit() {
 		return true
 	}
 

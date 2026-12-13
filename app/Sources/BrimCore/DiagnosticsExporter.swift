@@ -137,8 +137,9 @@ public struct CommunityReport: Encodable, Sendable {
 
     public var markdown: String {
         let rows = capabilities.keys.sorted().map { "| \($0) | \(capabilities[$0] == true ? "Yes" : "No") |" }
+        let activeIndex = profiles.firstIndex { $0.active == true }
         var pd = profiles.enumerated().map { index, profile in
-            let active = profile.active == true || activePDIndex == index
+            let active = activeIndex.map { $0 == index } ?? (activePDIndex == index + 1)
             return "- \(profile.voltageV) V × \(profile.maxCurrentA) A · \(profile.watts) W" + (active ? " (active)" : "")
         }
         if let ratedWatts { pd.insert("- Rated · \(ratedWatts) W", at: 0) }

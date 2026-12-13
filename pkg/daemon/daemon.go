@@ -286,10 +286,10 @@ func (d *Daemon) start(stateDir string) error {
 		}
 		return filepath.Join(stateDir, name)
 	}
-	d.loadCalibrationState(statePath("batt.state.json"))
 	if err := d.holds.init(statePath("batt.sleep.json")); err != nil {
 		slog.Warn("failed to initialize sleep disabled state", "error", err)
 	}
+	d.loadCalibrationState(statePath("batt.state.json"))
 	d.disableUnsupportedCalibrationState()
 	d.restoreCalibrationSleepAssertion()
 

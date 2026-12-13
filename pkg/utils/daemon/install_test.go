@@ -267,3 +267,25 @@ func TestInstallReportsLaunchctlOutput(t *testing.T) {
 		t.Fatalf("install error = %v, want launchctl diagnostics", err)
 	}
 }
+
+func TestRetryBusyBootstrap(t *testing.T) {
+	d := testDaemon(t)
+	path := filepath.Join(t.TempDir(), "brim")
+	writeTestFile(t, path, "test", 0755)
+	attempts := 0
+	d.launchctl = func(args ...string) ([]byte, error) {
+		if args[0] == "bootstrap" {
+			attempts++
+			if attempts == 1 {
+				return nil, launchctlExitCode(5)
+			}
+			if attempts == 2 {
+				return nil, launchctlExitCode(37)
+			}
+		}
+		return nil, nil
+	}
+	if err := d.install(path); err != nil || attempts != 3 {
+		t.Fatalf("attempts=%d err=%v", attempts, err)
+	}
+}

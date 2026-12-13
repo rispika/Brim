@@ -106,9 +106,20 @@ func (d *Daemon) loadCalibrationState(path string) {
 	}
 	// On restart, mark paused (safety) if mid-flow
 	if st.Phase != calibration.PhaseIdle && st.Phase != calibration.PhaseRestore && st.Phase != calibration.PhaseError {
+		if !st.Paused || st.PauseStartedAt.IsZero() {
+			st.PauseStartedAt = time.Now()
+		}
 		st.Paused = true
+		if dischargingPhase(st.Phase) {
+			if err := d.enableAdapter(); err != nil {
+				slog.Error("restore wall power on calibration restart", "error", err)
+			}
+		}
 	}
 	d.calibrationState = &st
+	if st.Paused {
+		d.persistCalibrationState()
+	}
 }
 
 func (d *Daemon) persistCalibrationState() {
@@ -317,8 +328,7 @@ func (d *Daemon) applyCalibrationWithinLoop(charge int) bool {
 				st.LastError = err.Error()
 				// The limit is still 100 here. Write the snapshot back, as Cancel does, so the
 				// failed run does not leave the battery without a limit while it waits for
-				// Cancel. The maintain loop drops a calibration in the error phase when the
-				// limit is 100, without restoring anything.
+				// Cancel. Keep the snapshot available for a later restoration retry.
 				conf.SetUpperLimit(st.SnapshotUpperLimit)
 				conf.SetLowerLimit(st.SnapshotLowerLimit)
 				if saveErr := conf.Save(); saveErr != nil {
@@ -413,12 +423,21 @@ func (d *Daemon) applyCalibrationWithinLoop(charge int) bool {
 	return true
 }
 
+func dischargingPhase(phase calibration.Phase) bool {
+	return phase == calibration.PhaseDischarge || phase == calibration.PhasePostHold
+}
+
 func (d *Daemon) pauseCalibration() error {
 	d.calibrationMu.Lock()
 	defer d.calibrationMu.Unlock()
 	st := d.calibrationState
 	if st.Phase == calibration.PhaseIdle {
 		return ErrCalibrationNotRunning
+	}
+	if dischargingPhase(st.Phase) {
+		if err := d.enableAdapter(); err != nil {
+			return err
+		}
 	}
 	if !st.Paused {
 		st.Paused = true
@@ -445,6 +464,11 @@ func (d *Daemon) resumeCalibration() error {
 	}
 	if !st.Paused {
 		return nil
+	}
+	if dischargingPhase(st.Phase) {
+		if err := d.disableAdapter(); err != nil {
+			return err
+		}
 	}
 	if st.Phase == calibration.PhaseHold && !st.PauseStartedAt.IsZero() {
 		pausedDur := time.Since(st.PauseStartedAt)

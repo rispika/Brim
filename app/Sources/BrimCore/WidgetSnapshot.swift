@@ -1,4 +1,5 @@
 import Foundation
+import WidgetKit
 
 /// Only these non-identifying fields cross the App Group boundary.
 public struct WidgetSnapshot: Codable, Equatable, Sendable {
@@ -27,8 +28,22 @@ public struct WidgetSnapshot: Codable, Equatable, Sendable {
         try JSONDecoder().decode(Self.self, from: Data(contentsOf: url))
     }
 
-    static func publish(_ state: TelemetryState) {
+    public func isStale(at now: Date) -> Bool { now.timeIntervalSince(date) > 1800 }
+
+    func shouldReload(after last: Self?) -> Bool {
+        guard let last else { return true }
+        return date.timeIntervalSince(last.date) >= 60 &&
+            (charge != last.charge || limit != last.limit || plugged != last.plugged)
+    }
+
+    @MainActor private static var lastReload: Self?
+
+    @MainActor static func publish(_ state: TelemetryState) {
         guard let url = sharedURL, let charge = state.currentCharge, let plugged = state.pluggedIn else { return }
-        try? Self(date: .now, charge: charge, limit: state.upperLimit, plugged: plugged).write(to: url)
+        let snapshot = Self(date: .now, charge: charge, limit: state.upperLimit, plugged: plugged)
+        do { try snapshot.write(to: url) } catch { return }
+        guard snapshot.shouldReload(after: lastReload) else { return }
+        lastReload = snapshot
+        WidgetCenter.shared.reloadTimelines(ofKind: "dev.brim.power")
     }
 }

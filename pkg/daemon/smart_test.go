@@ -73,6 +73,10 @@ func TestSmartAPIProfileRoundTrip(t *testing.T) {
 	if u, _ := f.d.limits(); u != 85 {
 		t.Fatal("profile did not resume")
 	}
+	f.mustServe("PUT", "/lower-limit-delta", "4", 201)
+	if u, l := f.d.limits(); u != 72 || l != 68 {
+		t.Fatalf("manual band masked: %d/%d", u, l)
+	}
 	f.mustServe("PUT", "/smart", `{"action":"settings","settings":{"days":0}}`, 400)
 }
 
@@ -240,5 +244,44 @@ func TestReadyByReachedAndConflict(t *testing.T) {
 	f.d.smartTick(now)
 	if f.d.smart.Plan != nil || f.conf.ChargeOnceTarget() != 0 {
 		t.Fatal("firmware target already reached")
+	}
+}
+
+func TestWakeRefreshesDisplayContext(t *testing.T) {
+	f := newFixture(t, firmwareLegacy)
+	s := &f.d.smart
+	s.Profiles = []powerProfile{{Name: "Desk", Enabled: true, Displays: 1, Limit: 80, Band: 5}}
+	s.active = &s.Profiles[0]
+	s.context = desktopContext{Screens: []string{"Display"}, seen: time.Now().Unix() - 600}
+	f.d.systemHasPoweredOn()
+	now := time.Now().Unix()
+	if now-s.context.seen > 1 {
+		t.Fatal("context expired on wake")
+	}
+	s.context.Screens = []string{}
+	s.selectProfile(now, BatterySnapshot{}, false)
+	if s.active == nil {
+		t.Fatal("lost profile during screen enumeration")
+	}
+	s.selectProfile(now+10, BatterySnapshot{}, false)
+	if s.active != nil {
+		t.Fatal("display grace never expired")
+	}
+}
+
+func TestProfileActionsApplyFirmwareImmediately(t *testing.T) {
+	f := newFixture(t, firmwareManaged, withConfig(calibrationConf(75, 70)), withFirmwareLimit(true, 70, 75))
+	f.d.smart.init(filepath.Join(t.TempDir(), "smart.json"))
+	f.mustServe("PUT", "/smart", `{"action":"settings","settings":{"profiles":[{"name":"Desk","enabled":true,"displays":-1,"limit":85,"band":5,"sailing":true}],"days":35,"drift":4}}`, 200)
+	if state := f.smc.firmwareLimit(t); state.Upper != 85 {
+		t.Fatalf("settings: %+v", state)
+	}
+	f.mustServe("PUT", "/smart", `{"action":"pause"}`, 200)
+	if state := f.smc.firmwareLimit(t); state.Upper != 75 {
+		t.Fatalf("pause: %+v", state)
+	}
+	f.mustServe("PUT", "/smart", `{"action":"resume"}`, 200)
+	if state := f.smc.firmwareLimit(t); state.Upper != 85 {
+		t.Fatalf("resume: %+v", state)
 	}
 }

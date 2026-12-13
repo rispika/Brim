@@ -432,3 +432,64 @@ func TestScheduledCalibrationPreCheck(t *testing.T) {
 	}
 	_ = compatibility.FeatureCalibration
 }
+
+func TestPausedCalibrationRetainsLimitAndWallPower(t *testing.T) {
+	for _, fw := range []firmware{firmwareLegacy, firmwareManaged} {
+		for _, phase := range []calibration.Phase{calibration.PhaseDischarge, calibration.PhasePostHold, calibration.PhaseError} {
+			t.Run(fw.name+"/"+string(phase), func(t *testing.T) {
+				conf := calibrationConf(100, 98)
+				f := newFixture(t, fw, withConfig(conf), withCharge(90), withAdapter(false))
+				f.setCalibration(&calibration.State{Phase: phase, SnapshotUpperLimit: 80, SnapshotLowerLimit: 78, SnapshotAdapterOn: true, Threshold: 15})
+				if phase != calibration.PhaseError {
+					if err := f.d.pauseCalibration(); err != nil {
+						t.Fatal(err)
+					}
+					if !f.smc.adapterEnabled(t) {
+						t.Fatal("pause left adapter off")
+					}
+					f.d.maintainLoopForced()
+					if err := f.d.resumeCalibration(); err != nil {
+						t.Fatal(err)
+					}
+					if f.smc.adapterEnabled(t) {
+						t.Fatal("resume did not restart discharge")
+					}
+					f.d.loadCalibrationState(f.d.calibrationStatePath)
+					if !f.smc.adapterEnabled(t) || !f.calibration().Paused {
+						t.Fatal("restart left adapter off")
+					}
+				}
+				f.d.maintainLoopForced()
+				if f.phase() != phase || f.calibration().SnapshotUpperLimit != 80 {
+					t.Fatal("lost calibration snapshot")
+				}
+				if err := f.d.cancelCalibration(); err != nil {
+					t.Fatal(err)
+				}
+				if conf.UpperLimit() != 80 || conf.LowerLimit() != 78 {
+					t.Fatal("lost original band")
+				}
+			})
+		}
+	}
+}
+
+func TestRestartFreezesHold(t *testing.T) {
+	f := newFixture(t, firmwareLegacy, withConfig(calibrationConf(100, 98)))
+	end := time.Now().Add(time.Minute)
+	f.setCalibration(&calibration.State{Phase: calibration.PhaseHold, HoldEndTime: end, SnapshotUpperLimit: 80})
+	f.d.persistCalibrationState()
+	f.d.loadCalibrationState(f.d.calibrationStatePath)
+	if f.calibration().PauseStartedAt.IsZero() {
+		t.Fatal("missing pause timestamp")
+	}
+	f.calibration().PauseStartedAt = time.Now().Add(-time.Minute)
+	f.d.persistCalibrationState()
+	f.d.loadCalibrationState(f.d.calibrationStatePath)
+	if err := f.d.resumeCalibration(); err != nil {
+		t.Fatal(err)
+	}
+	if f.calibration().HoldEndTime.Before(end.Add(time.Minute)) {
+		t.Fatal("hold elapsed while paused")
+	}
+}

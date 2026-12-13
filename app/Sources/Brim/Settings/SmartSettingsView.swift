@@ -1,12 +1,45 @@
 import BrimCore
 import SwiftUI
 
+struct ProfileRow: Identifiable {
+    let id = UUID()
+    var profile: PowerProfile
+
+    var validWatts: Bool {
+        profile.minWatts >= 0 && profile.maxWatts >= 0 && (profile.maxWatts == 0 || profile.maxWatts >= profile.minWatts)
+    }
+
+    init(_ value: PowerProfile) {
+        profile = value.clampedBand
+    }
+}
+
+extension PowerProfile {
+    var maximumBand: Int { max(1, min(20, limit - 10)) }
+    var clampedBand: PowerProfile {
+        var copy = self
+        copy.band = min(max(1, band), maximumBand)
+        return copy
+    }
+}
+
 struct SmartSections: View {
     let store: BrimStore
     let strings: BrimL10n
     let state: TelemetryState
     let smart: SmartStatus
-    @State private var draft = SmartSettings()
+    @State private var rows: [ProfileRow] = []
+    @State private var reminders = SmartSettings()
+    private var draft: SmartSettings {
+        var settings = reminders
+        settings.profiles = rows.map(\.profile)
+        return settings
+    }
+
+    private func move(_ id: UUID, by offset: Int) {
+        guard let index = rows.firstIndex(where: { $0.id == id }), rows.indices.contains(index + offset) else { return }
+        rows.swapAt(index, index + offset)
+    }
     @State private var target = 100
     @State private var date = Calendar.current.nextDate(after: .now, matching: DateComponents(hour: 8, minute: 30),
                                                        matchingPolicy: .nextTime) ?? Date().addingTimeInterval(3600)
@@ -47,19 +80,29 @@ struct SmartSections: View {
                 Label(strings.t("SSID unavailable. Wi-Fi rules are skipped. Other rules still work.",
                                 "无法读取 SSID，已跳过 Wi-Fi 条件规则，其他规则照常运行。"), systemImage: "wifi.slash")
             }
-            ForEach(draft.profiles.indices, id: \.self) { index in
+            ForEach(rows) { row in
+                let profile = Binding(
+                    get: { rows.first { $0.id == row.id }?.profile ?? row.profile },
+                    set: { value in
+                        guard let index = rows.firstIndex(where: { $0.id == row.id }) else { return }
+                        rows[index].profile = value.clampedBand
+                    }
+                )
                 DisclosureGroup {
-                    ProfileFields(profile: $draft.profiles[index], strings: strings, limits: limits)
+                    ProfileFields(profile: profile, strings: strings, limits: limits)
+                    if !row.validWatts {
+                        Text(strings.t("Use nonnegative watts and a maximum of zero or at least the minimum.",
+                                       "功率不能为负，最高功率应为 0 或不低于最低功率。")).foregroundStyle(.red)
+                    }
                     HStack {
-                        Button(strings.t("Move up", "上移")) { draft.profiles.swapAt(index, index - 1) }.disabled(index == 0)
-                        Button(strings.t("Move down", "下移")) { draft.profiles.swapAt(index, index + 1) }
-                            .disabled(index + 1 >= draft.profiles.count)
+                        Button(strings.t("Move up", "上移")) { move(row.id, by: -1) }.disabled(rows.first?.id == row.id)
+                        Button(strings.t("Move down", "下移")) { move(row.id, by: 1) }.disabled(rows.last?.id == row.id)
                         Spacer()
-                        Button(strings.t("Remove", "删除"), role: .destructive) { draft.profiles.remove(at: index) }
+                        Button(strings.t("Remove", "删除"), role: .destructive) { rows.removeAll { $0.id == row.id } }
                     }
                 } label: {
-                    Toggle(isOn: $draft.profiles[index].enabled) {
-                        Text("\(index + 1). \(draft.profiles[index].name) · \(draft.profiles[index].limit)%")
+                    Toggle(isOn: profile.enabled) {
+                        Text("\(row.profile.name) · \(row.profile.limit)%")
                     }
                 }
             }
@@ -68,16 +111,19 @@ struct SmartSections: View {
                 profile.name = strings.t("Desk", "桌面")
                 profile.displays = -2
                 if !limits.contains(profile.limit), let first = limits.first { profile.limit = first }
-                draft.profiles.append(profile)
+                rows.append(ProfileRow(profile))
             }.disabled(limits.isEmpty)
         }
         Section(strings.t("Calibration suggestions", "校准建议")) {
-            Stepper(strings.t("Days since full charge · \(draft.days)", "距上次满充天数 · \(draft.days)"), value: $draft.days, in: 1...365)
-            Stepper(strings.t("Drift for 30 min · \(draft.drift)%", "持续 30 分钟的偏差 · \(draft.drift)%"), value: $draft.drift, in: 1...30)
+            Stepper(strings.t("Days since full charge · \(draft.days)", "距上次满充天数 · \(draft.days)"), value: $reminders.days, in: 1...365)
+            Stepper(strings.t("Drift for 30 min · \(draft.drift)%", "持续 30 分钟的偏差 · \(draft.drift)%"), value: $reminders.drift, in: 1...30)
             Button(strings.t("Save profiles and reminders", "保存情景与提醒")) { submit(.init("settings", settings: draft)) }
-                .disabled(draft == smart.settings || draft.profiles.contains { !limits.contains($0.limit) || $0.name.trimmingCharacters(in: .whitespaces).isEmpty })
+                .disabled(draft == smart.settings || rows.contains { !$0.validWatts } || draft.profiles.contains { !limits.contains($0.limit) || $0.name.trimmingCharacters(in: .whitespaces).isEmpty })
         }
-        .onChange(of: smart.settings, initial: true) { _, settings in draft = settings }
+        .onChange(of: smart.settings, initial: true) { _, settings in
+            reminders = settings
+            rows = settings.profiles.map(ProfileRow.init)
+        }
     }
 
     private func submit(_ request: SmartRequest) {
@@ -114,7 +160,7 @@ private struct ProfileFields: View {
         }
         Toggle(strings.t("Sailing", "巡航"), isOn: $profile.sailing)
         if profile.sailing {
-            Stepper(strings.t("Hysteresis · \(profile.band)%", "回差 · \(profile.band)%"), value: $profile.band, in: 1...20)
+            Stepper(strings.t("Hysteresis · \(profile.band)%", "回差 · \(profile.band)%"), value: $profile.band, in: 1...profile.maximumBand)
         }
         Toggle(strings.t("Low Power Mode on battery", "使用电池时开启低电量模式"), isOn: $profile.batterySaver)
     }

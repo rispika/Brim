@@ -117,6 +117,7 @@ type smartRuntime struct {
 	smartDisk
 	path                                            string
 	context                                         desktopContext
+	displayGraceUntil                               int64
 	active                                          *powerProfile
 	driftSince, deficitSince, bottleneckSince, last int64
 	remind, bottleneck, deficit                     bool
@@ -223,6 +224,9 @@ func (s *smartRuntime) selectProfile(now int64, b BatterySnapshot, override bool
 	if override {
 		return
 	}
+	if s.active != nil && now < s.displayGraceUntil && now >= s.Pause {
+		return
+	}
 	s.active = nil
 	if now < s.Pause {
 		return
@@ -281,7 +285,7 @@ func (d *Daemon) smartStatus(now int64) *smartStatus {
 	if s.path == "" {
 		return nil
 	}
-	v := &smartStatus{smartSettings: s.smartSettings, Paused: now < s.Pause || (s.active != nil && d.conf.ChargeOnceTarget() != 0), Remind: s.remind && now >= s.Snooze, LastFull: s.LastFull, Plan: s.Plan, Input: s.input, Load: s.load, Deficit: s.deficit, Bottleneck: s.bottleneck}
+	v := &smartStatus{smartSettings: s.smartSettings, Paused: now < s.Pause || (s.active != nil && d.conf.ChargeOnceTarget() != 0) || d.calibrationOwnsChargeLimit(), Remind: s.remind && now >= s.Snooze, LastFull: s.LastFull, Plan: s.Plan, Input: s.input, Load: s.load, Deficit: s.deficit, Bottleneck: s.bottleneck}
 	if p := d.profile(); p != nil {
 		v.Active = p.Name
 	}
@@ -367,6 +371,16 @@ func (d *Daemon) validateSmartSettings(cfg smartSettings) error {
 	return nil
 }
 
+// Called with loopMu held after committing a manual profile change.
+func (d *Daemon) refreshProfile(now int64) {
+	s := &d.smart
+	s.displayGraceUntil = 0
+	s.active = nil
+	if b, err := d.battery.Snapshot(); err == nil {
+		s.selectProfile(now, b, d.conf.ChargeOnceTarget() != 0 || d.calibrationOwnsChargeLimit())
+	}
+}
+
 func (d *Daemon) updateSmart(w http.ResponseWriter, r *http.Request) {
 	var req smartRequest
 	r.Body = http.MaxBytesReader(w, r.Body, 65536)
@@ -377,7 +391,14 @@ func (d *Daemon) updateSmart(w http.ResponseWriter, r *http.Request) {
 	d.transitionMu.Lock()
 	defer d.transitionMu.Unlock()
 	d.loopMu.Lock()
-	defer d.loopMu.Unlock()
+	apply := false
+	defer func() {
+		d.loopMu.Unlock()
+		// Forced maintenance also synchronizes automatic Low Power Mode.
+		if apply {
+			d.maintainLoopForced()
+		}
+	}()
 	if d.chargeControlStopped {
 		d.fail(w, 503, errDaemonStopping)
 		return
@@ -432,8 +453,9 @@ func (d *Daemon) updateSmart(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.smartDisk = next
-	if b, err := d.battery.Snapshot(); err == nil {
-		s.selectProfile(now, b, d.conf.ChargeOnceTarget() != 0)
+	apply = req.Action == "settings" || req.Action == "pause" || req.Action == "resume"
+	if apply {
+		d.refreshProfile(now)
 	}
 	d.publishStateChanged(stateChangedTelemetryUpdated)
 	writeJSON(w, 200, "OK")

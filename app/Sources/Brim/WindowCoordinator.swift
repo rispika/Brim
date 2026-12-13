@@ -2,6 +2,11 @@ import AppKit
 import BrimCore
 import SwiftUI
 
+@MainActor @Observable
+final class DashboardVisibility {
+    var dashboardVisible = false
+}
+
 @MainActor
 final class WindowCoordinator: NSObject, NSWindowDelegate {
     private let store: BrimStore
@@ -9,6 +14,7 @@ final class WindowCoordinator: NSObject, NSWindowDelegate {
     private let loginItemService: LoginItemService
     private let notificationService: NotificationService
     private let hotkeyService: GlobalHotkeyService
+    private let visibility = DashboardVisibility()
     private var dashboardWindow: NSWindow?
     private var settingsWindow: NSWindow?
     private var onboardingWindow: NSWindow?
@@ -33,7 +39,7 @@ final class WindowCoordinator: NSObject, NSWindowDelegate {
             minimum: NSSize(width: 760, height: 560),
             material: .hudWindow
         )
-        host(DashboardView(store: store, preferences: preferences), in: window, material: .hudWindow)
+        host(DashboardView(store: store, preferences: preferences, visibility: visibility), in: window, material: .hudWindow)
         dashboardWindow = window
         show(window)
     }
@@ -93,10 +99,20 @@ final class WindowCoordinator: NSObject, NSWindowDelegate {
         onboardingWindow?.close()
     }
 
+    func windowDidMiniaturize(_ notification: Notification) { updateVisibility() }
+    func windowDidDeminiaturize(_ notification: Notification) { updateVisibility() }
+    func windowDidChangeOcclusionState(_ notification: Notification) { updateVisibility() }
+
+    private func updateVisibility() {
+        guard let window = dashboardWindow else { return }
+        visibility.dashboardVisible = window.isVisible && !window.isMiniaturized && window.occlusionState.contains(.visible)
+    }
+
     func windowWillClose(_ notification: Notification) {
         guard let window = notification.object as? NSWindow else { return }
         if window === dashboardWindow {
             window.contentView = nil
+            visibility.dashboardVisible = false
             dashboardWindow = nil
         } else if window === onboardingWindow {
             window.contentView = nil
@@ -140,6 +156,7 @@ final class WindowCoordinator: NSObject, NSWindowDelegate {
 
     private func show(_ window: NSWindow) {
         window.makeKeyAndOrderFront(nil)
+        updateVisibility()
         NSApp.activate()
     }
 

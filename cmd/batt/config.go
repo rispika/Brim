@@ -76,7 +76,7 @@ func newConfigCommand() *cobra.Command {
 	}}
 	load := &cobra.Command{Use: "import <path>", Short: "Validate and import settings", Args: cobra.ExactArgs(1), RunE: func(cmd *cobra.Command, args []string) error {
 		err := importSettings(cmd, args[0], dry)
-		if err != nil {
+		if err != nil && !errors.Is(err, errInvalidPreview) {
 			result, _ := json.Marshal(map[string]any{"valid": false, "error": err.Error(), "dryRun": dry})
 			cmd.Println(string(result))
 		}
@@ -87,6 +87,8 @@ func newConfigCommand() *cobra.Command {
 	root.AddCommand(export, load)
 	return root
 }
+
+var errInvalidPreview = errors.New("configuration conflicts with an active temporary action")
 
 func importSettings(cmd *cobra.Command, path string, dry bool) error {
 	f, err := os.Open(path)
@@ -105,22 +107,33 @@ func importSettings(cmd *cobra.Command, path string, dry bool) error {
 	if err != nil {
 		return err
 	}
+	return printImportResult(cmd, response, dry)
+}
+
+func printImportResult(cmd *cobra.Command, response string, dry bool) error {
 	var result struct {
-		Valid         bool            `json:"valid"`
-		DryRun        bool            `json:"dryRun"`
-		Changed       []string        `json:"changed"`
-		Notifications map[string]bool `json:"notifications,omitempty"`
+		TemporaryActionConflict bool            `json:"temporaryActionConflict"`
+		Valid                   bool            `json:"valid"`
+		DryRun                  bool            `json:"dryRun"`
+		Changed                 []string        `json:"changed"`
+		Notifications           map[string]bool `json:"notifications,omitempty"`
 	}
-	if err = json.Unmarshal([]byte(response), &result); err != nil {
+	if err := json.Unmarshal([]byte(response), &result); err != nil {
 		return err
 	}
 	if !reflect.DeepEqual(alerts(), result.Notifications) {
 		result.Changed = append(result.Changed, "notifications")
 		raw, _ := json.Marshal(result.Notifications)
-		if !dry && C.writeAlerts((*C.UInt8)(unsafe.Pointer(&raw[0])), C.int(len(raw))) == 0 {
+		if result.Valid && !dry && C.writeAlerts((*C.UInt8)(unsafe.Pointer(&raw[0])), C.int(len(raw))) == 0 {
 			return fmt.Errorf("%s", cliText("Settings applied but notifications could not be saved"))
 		}
 	}
 	result.Notifications = nil
-	return json.NewEncoder(cmd.OutOrStdout()).Encode(result)
+	if err := json.NewEncoder(cmd.OutOrStdout()).Encode(result); err != nil {
+		return err
+	}
+	if !result.Valid {
+		return errInvalidPreview
+	}
+	return nil
 }

@@ -142,6 +142,10 @@ func autoDischargeJSON(capabilities compatibility.Capabilities, cfg *config.File
 }
 
 func printStatusJSON(cmd *cobra.Command, data *statusData, cfg *config.File) error {
+	// Telemetry overlays the saved configuration when a profile is active.
+	if data.smart != nil && data.smart.Active != "" && data.config != nil && data.config.Limit != nil {
+		cfg = config.NewFileFromConfig(data.config, "")
+	}
 	mode := cfg.ControlMagSafeLED()
 	upperLimit := cfg.UpperLimit()
 	enabled := upperLimit < 100

@@ -10,6 +10,7 @@ final class EnergyMonitorViewModel {
     @ObservationIgnored private var samplingTask: Task<Void, Never>?
     @ObservationIgnored private var resetTask: Task<Void, Never>?
     private(set) var consumers: [EnergyConsumer] = []
+    private(set) var quitting = Set<pid_t>()
     private(set) var isSampling = true
 
     deinit { samplingTask?.cancel() }
@@ -31,6 +32,7 @@ final class EnergyMonitorViewModel {
                     let consumers = await sampler.sample(limit: 5)
                     guard !Task.isCancelled, let self else { return }
                     self.consumers = consumers
+                    self.quitting.removeAll()
                     self.isSampling = false
                 }
             }
@@ -39,6 +41,7 @@ final class EnergyMonitorViewModel {
             samplingTask.cancel()
             self.samplingTask = nil
             consumers = []
+            quitting.removeAll()
             isSampling = true
             resetTask = Task { [sampler] in
                 await samplingTask.value
@@ -47,8 +50,8 @@ final class EnergyMonitorViewModel {
         }
     }
 
-    func remove(_ consumer: EnergyConsumer) {
-        consumers.removeAll { $0.id == consumer.id }
+    func markQuitting(_ consumer: EnergyConsumer) {
+        quitting.insert(consumer.pid)
     }
 }
 
@@ -93,8 +96,8 @@ struct EnergyConsumersSection: View {
                         let peak = max(monitor.consumers.first?.energyScore ?? 1, 1)
                         VStack(spacing: 6) {
                             ForEach(monitor.consumers) { consumer in
-                                EnergyConsumerRow(consumer: consumer, peak: peak, strings: strings) {
-                                    monitor.remove(consumer)
+                                EnergyConsumerRow(consumer: consumer, peak: peak, strings: strings, quitting: monitor.quitting.contains(consumer.pid)) {
+                                    monitor.markQuitting(consumer)
                                 }
                             }
                         }
@@ -114,10 +117,17 @@ struct EnergyConsumersSection: View {
     }
 }
 
+func canQuitApplication(_ identifier: String?) -> Bool {
+    guard let identifier else { return false }
+    return !["com.apple.finder", "com.apple.dock", "com.apple.systemuiserver", "com.apple.controlcenter",
+             "com.apple.loginwindow", "com.apple.windowmanager", "com.apple.notificationcenterui"].contains(identifier.lowercased())
+}
+
 private struct EnergyConsumerRow: View {
     let consumer: EnergyConsumer
     let peak: Double
     let strings: BrimL10n
+    let quitting: Bool
     let onQuit: () -> Void
     @State private var hovered = false
 
@@ -162,19 +172,21 @@ private struct EnergyConsumerRow: View {
             }
             .frame(width: 30, height: 4)
             .accessibilityHidden(true)
-            Button(strings.t("Quit", "退出")) {
-                if let runningApp, !runningApp.isTerminated, runningApp.terminate() { onQuit() }
+            if canQuitApplication(consumer.bundleIdentifier) {
+                Button(quitting ? strings.t("Quitting…", "正在退出…") : strings.t("Quit", "退出")) {
+                    if let runningApp, !runningApp.isTerminated, runningApp.terminate() { onQuit() }
+                }
+                .font(.system(size: 10.5, weight: .medium))
+                .foregroundStyle(hovered ? Color.red : .secondary)
+                .padding(.horizontal, 6)
+                .padding(.vertical, 2)
+                .background(Color.primary.opacity(hovered ? 0.08 : 0.04), in: Capsule())
+                .buttonStyle(.plain)
+                .focusEffectDisabled()
+                .disabled(quitting || runningApp == nil)
+                .help(quitHelp)
+                .accessibilityLabel(quitting ? strings.t("Quitting…", "正在退出…") : quitHelp)
             }
-            .font(.system(size: 10.5, weight: .medium))
-            .foregroundStyle(hovered ? Color.red : .secondary)
-            .padding(.horizontal, 6)
-            .padding(.vertical, 2)
-            .background(Color.primary.opacity(hovered ? 0.08 : 0.04), in: Capsule())
-            .buttonStyle(.plain)
-            .focusEffectDisabled()
-            .disabled(runningApp == nil)
-            .help(quitHelp)
-            .accessibilityLabel(quitHelp)
         }
         .frame(minHeight: 22)
         .onHover { hovered = $0 }

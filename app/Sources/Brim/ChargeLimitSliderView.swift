@@ -59,7 +59,7 @@ struct ChargeLimitSliderView: View {
         VStack(alignment: .leading, spacing: 7) {
             header
             slider
-            ChargeLimitTickRow(range: range, strings: strings, canAdjust: canAdjust) {
+            ChargeLimitTickRow(range: range, limits: limits, strings: strings, canAdjust: canAdjust) {
                 let value = snap($0)
                 withAnimation(reduceMotion ? nil : BrimMotion.tactile) {
                     apply(value)
@@ -164,7 +164,7 @@ struct ChargeLimitSliderView: View {
                         .offset(x: lowerX)
                 }
 
-                if range.contains(80) {
+                if limits.contains(80) {
                     let notchX = trackPosition(for: 80, in: range, width: width)
                     Capsule()
                         .fill(BrimPalette.charging(for: colorScheme).opacity(0.75))
@@ -286,6 +286,7 @@ struct ChargeLimitSliderView: View {
 
 struct ChargeLimitTickRow: View {
     let range: ClosedRange<Double>
+    var limits: [Int] = []
     let strings: BrimL10n
     let canAdjust: Bool
     let apply: (Int) -> Void
@@ -295,6 +296,17 @@ struct ChargeLimitTickRow: View {
     var ticks: [Int] {
         let lower = Int(range.lowerBound)
         let upper = Int(range.upperBound)
+        let supported = Set(limits.filter { (lower...upper).contains($0) }).sorted()
+        if !supported.isEmpty && supported.count < upper - lower + 1 {
+            guard supported.count > 5 else { return supported }
+            let last = supported.count - 1
+            var stops = (0...4).map { supported[Int((Double(last * $0) / 4).rounded())] }
+            if supported.contains(80), !stops.contains(80),
+               let nearest = (1...3).min(by: { abs(stops[$0] - 80) < abs(stops[$1] - 80) }) {
+                stops[nearest] = 80
+            }
+            return stops.sorted()
+        }
         let middle = lower <= 10 ? 50 : 60
         return Set([lower, middle, 80, upper].filter { (lower...upper).contains($0) }).sorted()
     }

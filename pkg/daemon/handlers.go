@@ -622,6 +622,7 @@ func (d *Daemon) setLowerLimitDelta(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	d.pauseProfileForLimit()
 	ret := fmt.Sprintf("set lower limit delta to %d, current upper/lower limit is %d%%/%d%%", delta, conf.UpperLimit(), conf.LowerLimit())
 	slog.Info(ret)
 	d.maintainLoopForced()

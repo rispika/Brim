@@ -4,6 +4,32 @@ import Testing
 @testable import Brim
 
 struct TrustTests {
+    @MainActor @Test func profileControlsAndSupportedTicks() {
+        var profile = PowerProfile()
+        profile.limit = 12
+        profile.minWatts = 60
+        profile.maxWatts = 30
+        let row = ProfileRow(profile)
+        #expect(!row.validWatts)
+        #expect(row.profile.band == 2)
+        #expect(row.id != ProfileRow(profile).id)
+        #expect(!canQuitApplication("com.apple.finder"))
+        #expect(!canQuitApplication("com.apple.systemUIServer"))
+        #expect(canQuitApplication("org.example.editor"))
+        for limits in [[65, 75, 95], [50, 55, 60, 70, 75, 80, 90, 95, 100]] {
+            let ticks = ChargeLimitTickRow(range: 50...100, limits: limits, strings: .init(isChinese: false), canAdjust: true) { _ in }.ticks
+            #expect(ticks.count <= 5 && Set(ticks).isSubset(of: limits))
+            #expect(ticks.contains(80) == limits.contains(80))
+        }
+    }
+
+    @Test func readyWithoutDelay() {
+        let now = Date()
+        let zh = BrimL10n(isChinese: true)
+        #expect(ReadyByIntent.confirmation(target: 95, start: nil, plugged: true, strings: zh) == "即将启动。")
+        #expect(ReadyByIntent.confirmation(target: 95, start: now, plugged: false, strings: zh, now: now) == "接入电源后启动。")
+    }
+
     @MainActor @Test func localizedReadyAndHealth() throws {
         let en = BrimL10n(isChinese: false), zh = BrimL10n(isChinese: true)
         let plan = try JSONDecoder().decode(ReadyPlan.self, from: Data(#"{"start":100,"deadline":200,"target":95}"#.utf8))
@@ -40,7 +66,13 @@ struct TrustTests {
     }
 
     @Test func versionComparison() {
-        #expect(!BrimVersion.mismatch("1.1.1", "v1.1.1"))
+        #expect(!BrimVersion.isNewer("1.1.2-rc.1", than: "1.1.2"))
+        #expect(BrimVersion.isNewer("1.1.2", than: "1.1.2-rc.1"))
+        #expect(BrimVersion.isNewer("1.1.2-rc.10", than: "1.1.2-rc.2"))
+        #expect(!BrimVersion.isNewer("1.1.2+build.5", than: "1.1.2+build.3"))
+        #expect(!BrimVersion.isNewer("1.1.3-01", than: "1.1.2"))
+        #expect(!BrimVersion.isNewer("", than: "1.1.2"))
+        #expect(!BrimVersion.mismatch("1.1.2", "v1.1.2"))
         #expect(!BrimVersion.mismatch(nil, "dev"))
         #expect(BrimVersion.mismatch("1.1.1", "1.0.0"))
         #expect(BrimVersion.isNewer("v1.10.0", than: "1.9.1"))

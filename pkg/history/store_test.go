@@ -807,8 +807,8 @@ func TestQuery30DaysOfMinuteSamples(t *testing.T) {
 	if len(result.Samples) > DefaultMaxPoints {
 		t.Fatalf("samples = %d, want <= %d", len(result.Samples), DefaultMaxPoints)
 	}
-	if elapsed > 5*time.Second {
-		t.Fatalf("querying %d samples took %s, want well under 5s", days*perDay, elapsed)
+	if elapsed >= query30DaysBudget {
+		t.Fatalf("querying %d samples took %s, want < %s", days*perDay, elapsed, query30DaysBudget)
 	}
 	t.Logf("queried %d samples from %d segments in %s, downsampled to %d points",
 		result.Summary.Count, days, elapsed, len(result.Samples))

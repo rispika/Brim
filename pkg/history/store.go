@@ -222,64 +222,78 @@ func (s *Store) read(from, to int64) ([]Sample, error) {
 		}
 		names = append(names, entry.Name())
 	}
-	// Lexicographic order of "YYYY-MM-DD" is chronological order.
-	sort.Strings(names)
-
-	samples := make([]Sample, 0, 64)
-	for _, name := range names {
-		daySamples, err := s.readSegment(filepath.Join(s.dir, name), from, to)
-		if err != nil {
-			return nil, err
-		}
-		samples = append(samples, daySamples...)
+	if len(names) == 0 {
+		return nil, nil
 	}
 
-	// Appends from concurrent writers can land out of order relative to their
-	// timestamps; a stable sort keeps same-second writes in file order.
-	sort.SliceStable(samples, func(i, j int) bool {
-		return samples[i].Timestamp < samples[j].Timestamp
-	})
-	return samples, nil
-}
-
-func (s *Store) readSegment(path string, from, to int64) ([]Sample, error) {
-	f, err := os.Open(path)
-	if err != nil {
-		// A segment pruned between ReadDir and Open is simply gone.
-		if os.IsNotExist(err) {
-			return nil, nil
-		}
-		return nil, fmt.Errorf("history: open segment %q: %w", path, err)
-	}
-	defer func() { _ = f.Close() }()
-
-	var samples []Sample
-	err = readLines(f, func(line []byte) {
+	// Estimate one sample per minute, capped for sparse or very long windows.
+	const minutesPerDay = 24 * 60
+	capacity := min(int64(min(len(names), DefaultRetentionDays)*minutesPerDay), to/60-from/60+1)
+	samples := make([]Sample, 0, capacity)
+	ordered := true
+	var fallback Sample
+	consume := func(line []byte) {
 		line = bytes.TrimSpace(line)
 		if len(line) == 0 {
 			return
 		}
-		var sample Sample
-		if err := json.Unmarshal(line, &sample); err != nil {
-			return // truncated or corrupted line: tolerate and move on
+		sample, ok := decodeSample(line)
+		if !ok {
+			fallback = Sample{}
+			if err := json.Unmarshal(line, &fallback); err != nil {
+				return
+			}
+			sample = fallback
 		}
 		if sample.Timestamp < from || sample.Timestamp > to {
 			return
 		}
+		if n := len(samples); n > 0 && samples[n-1].Timestamp > sample.Timestamp {
+			ordered = false
+		}
 		samples = append(samples, sample)
-	})
-	if err != nil {
-		return nil, fmt.Errorf("history: read segment %q: %w", path, err)
+	}
+
+	// os.ReadDir returns names in lexical (UTC day) order.
+	reader := bufio.NewReaderSize(nil, readBufferBytes)
+	for _, name := range names {
+		if err := readSegment(filepath.Join(s.dir, name), reader, consume); err != nil {
+			return nil, err
+		}
+	}
+
+	// Concurrent appends can arrive out of order. Preserve same-second writes.
+	if !ordered {
+		sort.SliceStable(samples, func(i, j int) bool {
+			return samples[i].Timestamp < samples[j].Timestamp
+		})
 	}
 	return samples, nil
 }
 
-// readLines calls fn for every newline-delimited line in r, including a final
+func readSegment(path string, reader *bufio.Reader, consume func([]byte)) error {
+	f, err := os.Open(path)
+	if err != nil {
+		// A segment pruned between ReadDir and Open is simply gone.
+		if os.IsNotExist(err) {
+			return nil
+		}
+		return fmt.Errorf("history: open segment %q: %w", path, err)
+	}
+	defer func() { _ = f.Close() }()
+
+	reader.Reset(f)
+	if err := readLines(reader, consume); err != nil {
+		return fmt.Errorf("history: read segment %q: %w", path, err)
+	}
+	return nil
+}
+
+// readLines calls fn for every newline-delimited line in reader, including a final
 // line without a trailing newline (which is what a crash mid-write leaves
 // behind). Lines larger than the read buffer are skipped instead of exhausting
 // memory or aborting the read.
-func readLines(r io.Reader, fn func([]byte)) error {
-	reader := bufio.NewReaderSize(r, readBufferBytes)
+func readLines(reader *bufio.Reader, fn func([]byte)) error {
 	var skipping bool
 	for {
 		chunk, err := reader.ReadSlice('\n')

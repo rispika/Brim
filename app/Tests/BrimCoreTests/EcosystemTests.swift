@@ -3,6 +3,28 @@ import Testing
 @testable import BrimCore
 
 struct EcosystemTests {
+    @Test func widgetFreshnessAndReloads() {
+        let now = Date()
+        let first = WidgetSnapshot(date: now, charge: 74, limit: 80, plugged: true)
+        #expect(!first.isStale(at: now.addingTimeInterval(1800)))
+        #expect(first.isStale(at: now.addingTimeInterval(1801)))
+        #expect(!WidgetSnapshot(date: now.addingTimeInterval(59), charge: 75, limit: 80, plugged: true).shouldReload(after: first))
+        #expect(WidgetSnapshot(date: now.addingTimeInterval(60), charge: 75, limit: 80, plugged: true).shouldReload(after: first))
+        #expect(!WidgetSnapshot(date: now.addingTimeInterval(61), charge: 74, limit: 80, plugged: true).shouldReload(after: first))
+    }
+
+    @Test func singleActivePDProfile() {
+        for explicit in [false, true] {
+            let profiles = [PDProfile(voltageV: 5, maxCurrentA: 3, watts: 15, active: nil),
+                            PDProfile(voltageV: 20, maxCurrentA: 3, watts: 60, active: explicit)]
+            let report = CommunityReport(modelIdentifier: "", model: "", macOS: "", kernel: "", backend: "",
+                capabilities: [:], supportedLimits: nil, ratedWatts: nil, inputVoltage: nil, inputAmperage: nil,
+                profiles: profiles, activePDIndex: 1)
+            #expect(report.markdown.components(separatedBy: "(active)").count == 2)
+            #expect(report.markdown.contains(explicit ? "60 W (active)" : "15 W (active)"))
+        }
+    }
+
     @Test func allDayTravelUsesLocalMorning() throws {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = try #require(TimeZone(identifier: "America/Los_Angeles"))

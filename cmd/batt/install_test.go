@@ -4,7 +4,11 @@ package main
 
 import (
 	"errors"
+	"path/filepath"
 	"testing"
+
+	"github.com/charlie0129/batt/pkg/config"
+	"github.com/charlie0129/batt/pkg/powerui"
 )
 
 type fakeUninstallHardware struct {
@@ -99,5 +103,53 @@ func TestUninstallReportsSleepRecoveryFailure(t *testing.T) {
 
 	if err == nil {
 		t.Fatal("sleep recovery failure must be reported")
+	}
+}
+
+func TestInstallPreservesAccessUnlessExplicit(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.json")
+	conf, err := config.NewFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := NewInstallCommand()
+	if err := saveInstallAccess(cmd, conf, path, false); err != nil {
+		t.Fatal(err)
+	}
+	conf.SetAllowNonRootAccess(true)
+	if err := conf.Save(); err != nil {
+		t.Fatal(err)
+	}
+	for _, explicit := range []bool{false, true} {
+		if explicit {
+			if err := cmd.Flags().Set("allow-non-root-access", "false"); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := saveInstallAccess(cmd, conf, path, false); err != nil {
+			t.Fatal(err)
+		}
+		loaded, err := config.NewFile(path)
+		if err != nil || loaded.AllowNonRootAccess() == explicit {
+			t.Fatalf("explicit=%t err=%v", explicit, err)
+		}
+	}
+}
+
+type uninstallNative struct {
+	powerui.Controller
+	disabled, cleared bool
+}
+
+func (*uninstallNative) Supported() bool                  { return true }
+func (*uninstallNative) SupportsExactTargets() bool       { return true }
+func (*uninstallNative) NoDrainLimit() (int, bool, error) { return 80, true, nil }
+func (n *uninstallNative) DisableNoDrain() error          { n.cleared = true; return nil }
+func (n *uninstallNative) Disable() error                 { n.disabled = true; return nil }
+
+func TestUninstallReleasesNativePolicies(t *testing.T) {
+	n := &uninstallNative{}
+	if err := resetNativePolicy(n); err != nil || !n.cleared || !n.disabled {
+		t.Fatalf("native=%+v err=%v", n, err)
 	}
 }

@@ -18,6 +18,7 @@ enum DashboardRange: Hashable {
 struct DashboardView: View {
     let store: BrimStore
     let preferences: AppPreferences
+    let visibility: DashboardVisibility
 
     @State private var selectedRange = DashboardRange.live
     @State private var liveSamples = LiveSampleBuffer()
@@ -36,7 +37,8 @@ struct DashboardView: View {
         let isConnected: Bool
     }
 
-    init(store: BrimStore, preferences: AppPreferences) {
+    init(store: BrimStore, preferences: AppPreferences, visibility: DashboardVisibility) {
+        self.visibility = visibility
         self.store = store
         self.preferences = preferences
     }
@@ -109,8 +111,8 @@ struct DashboardView: View {
             HealthShareCardSheet(snapshot: snapshot, strings: strings, temperatureUnit: preferences.temperatureUnit)
         }
         .task(id: request) { await loadDashboard(request) }
-        .task(id: request.isConnected && selectedRange == .live) {
-            await sampleLive(active: request.isConnected && selectedRange == .live)
+        .task(id: visibility.dashboardVisible && request.isConnected && selectedRange == .live) {
+            await sampleLive(active: visibility.dashboardVisible && request.isConnected && selectedRange == .live)
         }
         .onChange(of: waitingForStore && !store.isPerformingAction) { _, canLoad in
             if canLoad {
@@ -161,6 +163,7 @@ struct DashboardView: View {
         while !Task.isCancelled && store.connection == .connected {
             do {
                 try await clock.sleep(until: nextSample)
+                guard visibility.dashboardVisible, !Task.isCancelled else { return }
                 // Power and temperature can change without a state event.
                 let latest = try await client.fetchTelemetry()
                 try Task.checkCancellation()

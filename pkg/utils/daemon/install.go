@@ -2,6 +2,7 @@ package daemon
 
 import (
 	"encoding/xml"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -9,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/charlie0129/batt/hack"
 )
@@ -70,10 +72,18 @@ func (d daemonInstallation) install(exePath string) error {
 
 	// Legacy launchctl load/unload can report failures with a zero exit status.
 	slog.Info("starting brim", "binary", d.binaryPath)
-	if output, err := d.launchctl("bootstrap", "system", d.plistPath); err != nil {
-		return launchctlError("bootstrap", d.plistPath, output, err)
+	for attempt := 0; ; attempt++ {
+		output, err := d.launchctl("bootstrap", "system", d.plistPath)
+		if err == nil {
+			return nil
+		}
+		var exit interface{ ExitCode() int }
+		if attempt >= 5 || !errors.As(err, &exit) || (exit.ExitCode() != 5 && exit.ExitCode() != 37) {
+			return launchctlError("bootstrap", d.plistPath, output, err)
+		}
+		// bootout can return while the old daemon is still shutting down.
+		time.Sleep(time.Duration(300+50*attempt) * time.Millisecond)
 	}
-	return nil
 }
 
 func (d daemonInstallation) installBinary(exePath string) error {

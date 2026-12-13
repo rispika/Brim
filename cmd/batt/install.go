@@ -13,6 +13,7 @@ import (
 
 	"github.com/charlie0129/batt/pkg/config"
 	"github.com/charlie0129/batt/pkg/daemon"
+	"github.com/charlie0129/batt/pkg/powerui"
 	"github.com/charlie0129/batt/pkg/smc"
 	daemonutils "github.com/charlie0129/batt/pkg/utils/daemon"
 )
@@ -20,6 +21,18 @@ import (
 func init() {
 	// Only non-homebrew version has install and uninstall commands.
 	commandGroups = append(commandGroups, gInstallation)
+}
+
+func saveInstallAccess(cmd *cobra.Command, conf *config.File, path string, allow bool) error {
+	_, err := os.Stat(path)
+	if err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	if !cmd.Flags().Changed("allow-non-root-access") && err == nil {
+		return nil
+	}
+	conf.SetAllowNonRootAccess(allow)
+	return pkgerrors.Wrap(conf.Save(), cliText("failed to save config"))
 }
 
 // NewInstallCommand .
@@ -36,27 +49,21 @@ This makes brim run in the background and automatically start on boot. You must 
 
 By default, only root user is allowed to access the brim daemon for security reasons. As a result, you will need to run brim client as root to control battery charging, e.g. setting charge limit. If you want to allow non-root users, i.e., you, to access the daemon, you can use the --allow-non-root-access flag, so you don't have to use sudo every time.`,
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			if os.Geteuid() != 0 {
+				return fmt.Errorf("%s", cliText("failed to install daemon: root privileges are required"))
+			}
 			conf, err := config.NewFile(configPath)
 			if err != nil {
 				return err
 			}
 
-			conf.SetAllowNonRootAccess(allowNonRootAccess)
-			if allowNonRootAccess {
+			if err := saveInstallAccess(cmd, conf, configPath, allowNonRootAccess); err != nil {
+				return err
+			}
+			if conf.AllowNonRootAccess() {
 				slog.Info(cliText("non-root users are allowed to access the brim daemon."))
 			} else {
 				slog.Info(cliText("only root user is allowed to access the brim daemon."))
-			}
-
-			if os.Geteuid() != 0 {
-				return fmt.Errorf("%s", cliText("failed to install daemon: root privileges are required"))
-			}
-
-			// Persist allowNonRootAccess before bootstrapping launchd so the
-			// newly started daemon immediately creates the socket with the
-			// requested permissions instead of racing against the config write.
-			if err = conf.Save(); err != nil {
-				return pkgerrors.Wrap(err, cliText("failed to save config"))
 			}
 
 			err = daemonutils.Install()
@@ -111,7 +118,24 @@ func restoreUninstallState(hardware uninstallHardware, resetCharging bool, recov
 	return errors.Join(errs...)
 }
 
-// NewUninstallCommand .
+func resetNativePolicy(native powerui.Controller) error {
+	if !native.Supported() {
+		return nil
+	}
+	var policyErr error
+	if native.SupportsExactTargets() {
+		_, enabled, err := native.NoDrainLimit()
+		policyErr = err
+		if enabled || err != nil {
+			policyErr = native.DisableNoDrain()
+			if errors.Is(policyErr, powerui.ErrRestartDeferred) || errors.Is(policyErr, powerui.ErrReloadPending) {
+				policyErr = native.ReloadNoDrain()
+			}
+		}
+	}
+	return errors.Join(policyErr, native.Disable())
+}
+
 func NewUninstallCommand() *cobra.Command {
 	noResetCharging := false
 
@@ -142,11 +166,15 @@ You must run this command as root.`,
 			}
 			defer func() { _ = smcC.Close() }()
 
+			var nativeErr error
+			if !noResetCharging {
+				nativeErr = resetNativePolicy(powerui.New())
+			}
 			sleepStatePath := daemon.SleepStatePath(configPath)
 			err = restoreUninstallState(smcC, !noResetCharging, func() error {
 				return daemon.RecoverSleepDisabled(sleepStatePath)
 			})
-			if err != nil {
+			if err = errors.Join(err, nativeErr); err != nil {
 				return err
 			}
 

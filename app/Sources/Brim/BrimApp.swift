@@ -42,20 +42,14 @@ private final class BrimAppDelegate: NSObject, NSApplicationDelegate {
         loginItemService.refresh()
         Task { [notificationService] in await notificationService.refreshAuthorizationStatus() }
         store.start()
-        contextTask = Task { [store, preferences] in
-            let client = DaemonClient(socketPath: store.socketPath)
+        NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(contextChanged),
+                                                          name: NSWorkspace.didWakeNotification, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(contextChanged),
+                                               name: NSApplication.didChangeScreenParametersNotification, object: nil)
+        contextTask = Task { [weak self, preferences] in
             while !Task.isCancelled {
                 preferences.refreshNotifications()
-                if let profiles = store.snapshot?.state?.smart?.profiles, profiles.contains(where: { $0.enabled }) {
-                    let displays = NSScreen.screens.compactMap { screen -> String? in
-                        guard let id = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? UInt32,
-                              CGDisplayIsBuiltin(id) == 0 else { return nil }
-                        return screen.localizedName
-                    }
-                    let needsSSID = profiles.contains { $0.enabled && !$0.ssid.isEmpty }
-                    let ssid = needsSSID ? CWWiFiClient.shared().interface()?.ssid() : nil
-                    _ = try? await client.smart(.desktop(displays, ssid: ssid ?? ""))
-                }
+                await self?.pushContext()
                 try? await Task.sleep(for: .seconds(20))
             }
         }
@@ -64,6 +58,31 @@ private final class BrimAppDelegate: NSObject, NSApplicationDelegate {
             windowCoordinator.showOnboarding()
         } else if preferences.showDockIcon || preferences.hideMenuBarIcon {
             windowCoordinator.showDashboard()
+        }
+    }
+
+    private var contextRefresh: Task<Void, Never>?
+
+    @objc private func contextChanged(_ notification: Notification) {
+        contextRefresh?.cancel()
+        contextRefresh = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(2))
+            guard !Task.isCancelled else { return }
+            await self?.pushContext()
+        }
+    }
+
+    private func pushContext() async {
+        let client = DaemonClient(socketPath: store.socketPath)
+        if let profiles = store.snapshot?.state?.smart?.profiles, profiles.contains(where: { $0.enabled }) {
+            let displays = NSScreen.screens.compactMap { screen -> String? in
+                guard let id = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? UInt32,
+                      CGDisplayIsBuiltin(id) == 0 else { return nil }
+                return screen.localizedName
+            }
+            let needsSSID = profiles.contains { $0.enabled && !$0.ssid.isEmpty }
+            let ssid = needsSSID ? CWWiFiClient.shared().interface()?.ssid() : nil
+            _ = try? await client.smart(.desktop(displays, ssid: ssid ?? ""))
         }
     }
 
@@ -83,6 +102,7 @@ private final class BrimAppDelegate: NSObject, NSApplicationDelegate {
         hotkeyService.unregisterAll()
         store.onDaemonEvent = nil
         contextTask?.cancel()
+        contextRefresh?.cancel()
         store.stop()
     }
 

@@ -134,6 +134,11 @@ func (d *Daemon) systemHasPoweredOn() {
 		return
 	}
 	d.loopMu.Lock()
+	now := time.Now().Unix()
+	d.smart.context.seen = now
+	if p := d.smart.active; p != nil && (p.Displays != -1 || p.DisplayName != "") {
+		d.smart.displayGraceUntil = now + 8
+	}
 	// Even a brief sleep breaks the continuous PD demand window.
 	d.smart.bottleneckSince, d.smart.deficitSince = 0, 0
 	d.smart.bottleneck, d.smart.deficit = false, false

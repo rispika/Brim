@@ -5,6 +5,17 @@ Brim follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 
 ## [Unreleased]
 
+## [1.1.2] - 2026-12-13
+
+### Fixed
+
+- Preserve calibration limits across pauses and restarts, restore wall power during paused discharge and freeze hold timers.
+- Stabilize profiles after wake, apply edits immediately and validate power ranges.
+- Preserve app access on upgrades, retry launchd startup and clear native charging policies on uninstall.
+- Stop hidden Dashboard polling, enable chart retries, protect system apps from Quit and show supported slider stops.
+- Compare prereleases correctly, link to GitHub updates and mark a single active USB PD profile in reports.
+- Improve Shortcuts and Raycast errors, CLI conflict reporting and widget freshness indicators.
+
 ## [1.1.1] - 2026-12-13
 
 ### Fixed
@@ -38,6 +49,7 @@ Brim follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 - Wave 1 tightened permissions for privileged operations and improved clean
   uninstall to remove Brim’s local data and background service.
 
-[Unreleased]: https://github.com/rispika/Brim/compare/v1.1.1...HEAD
+[Unreleased]: https://github.com/rispika/Brim/compare/v1.1.2...HEAD
+[1.1.2]: https://github.com/rispika/Brim/compare/v1.1.1...v1.1.2
 [1.1.1]: https://github.com/rispika/Brim/compare/v1.1.0...v1.1.1
 [1.1.0]: https://github.com/rispika/Brim/compare/v1.0.0...v1.1.0

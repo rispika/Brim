@@ -64,7 +64,11 @@ struct ChargingConflictView: View {
 }
 
 enum BrimVersion {
-    static var bundled: String? { Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String }
+    static var bundled: String? {
+        let value = (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String)?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return value?.isEmpty == false ? value : nil
+    }
 
     static func normalized(_ value: String) -> String {
         let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -77,7 +81,34 @@ enum BrimVersion {
     }
 
     static func isNewer(_ tag: String, than version: String) -> Bool {
-        normalized(tag).compare(normalized(version), options: .numeric) == .orderedDescending
+        guard let lhs = parse(tag), let rhs = parse(version) else { return false }
+        for (a, b) in zip(lhs.core, rhs.core) where a != b { return greater(a, b) }
+        if lhs.pre.isEmpty != rhs.pre.isEmpty { return lhs.pre.isEmpty }
+        for (a, b) in zip(lhs.pre, rhs.pre) where a != b {
+            let x = a.allSatisfy(\.isNumber), y = b.allSatisfy(\.isNumber)
+            if x != y { return y }
+            return x ? greater(a, b) : a > b
+        }
+        return lhs.pre.count > rhs.pre.count
+    }
+
+    private static func greater(_ a: Substring, _ b: Substring) -> Bool {
+        a.count == b.count ? a > b : a.count > b.count
+    }
+
+    private static func parse(_ value: String) -> (core: [Substring], pre: [Substring])? {
+        let parts = normalized(value).split(separator: "+", maxSplits: 1, omittingEmptySubsequences: false)
+        func valid(_ item: Substring) -> Bool {
+            !item.isEmpty && item.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-") }
+        }
+        if parts.count == 2 && !parts[1].split(separator: ".", omittingEmptySubsequences: false).allSatisfy(valid) { return nil }
+        let main = parts[0].split(separator: "-", maxSplits: 1, omittingEmptySubsequences: false)
+        let core = main[0].split(separator: ".", omittingEmptySubsequences: false)
+        let pre = main.count == 2 ? main[1].split(separator: ".", omittingEmptySubsequences: false) : []
+        guard core.count == 3, core.allSatisfy({ $0.allSatisfy(\.isNumber) }),
+              (core + pre).allSatisfy({ valid($0) && !($0.count > 1 && $0.first == "0" && $0.allSatisfy(\.isNumber)) })
+        else { return nil }
+        return (core, pre)
     }
 }
 
@@ -117,28 +148,46 @@ struct DaemonVersionBanner: View {
 struct ReleaseCheck: View {
     let strings: BrimL10n
     @State private var checking = false
+    @State private var releaseURL: URL?
     @State private var message: String?
 
     var body: some View {
         VStack(alignment: .leading) {
             Button(strings.t("Check for updates", "检查更新")) {
                 checking = true
+                releaseURL = nil
+                message = nil
                 Task {
                     defer { checking = false }
                     do {
-                        struct Release: Decodable { let tag_name: String }
+                        struct Release: Decodable { let tag_name: String; let html_url: URL }
                         let url = URL(string: "https://api.github.com/repos/rispika/Brim/releases/latest")!
-                        let (data, _) = try await URLSession.shared.data(for: URLRequest(url: url, timeoutInterval: 10))
-                        let tag = try JSONDecoder().decode(Release.self, from: data).tag_name
-                        if let current = BrimVersion.bundled, !BrimVersion.isNewer(tag, than: current) {
+                        var request = URLRequest(url: url, timeoutInterval: 10)
+                        request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
+                        request.setValue("Brim/" + BrimRelease.expectedDaemonVersion, forHTTPHeaderField: "User-Agent")
+                        let (data, response) = try await URLSession.shared.data(for: request)
+                        let status = (response as? HTTPURLResponse)?.statusCode
+                        if status == 403 || status == 429 {
+                            message = strings.t("GitHub request limit reached. Try again later.", "GitHub 请求已达上限，请稍后重试。")
+                            return
+                        }
+                        guard status == 200 else { throw URLError(.badServerResponse) }
+                        let release = try JSONDecoder().decode(Release.self, from: data)
+                        let tag = release.tag_name
+                        if !BrimVersion.isNewer(tag, than: BrimVersion.bundled ?? BrimRelease.expectedDaemonVersion) {
                             message = strings.t("Up to date", "已是最新版本")
                         } else {
+                            releaseURL = release.html_url
                             message = strings.t("Latest release: \(tag)", "最新版本：\(tag)")
                         }
+                    } catch let error as URLError where error.code == .notConnectedToInternet {
+                        message = strings.t("Offline. Check your connection.", "网络离线，请检查连接。")
                     } catch { message = strings.t("Could not check GitHub Releases.", "无法查询 GitHub 发布页。") }
                 }
             }.disabled(checking)
-            if let message { Text(message) }
+            if let message {
+                if let releaseURL { Link(message, destination: releaseURL) } else { Text(message) }
+            }
             Text(strings.t("Check the release notes for Developer ID signing and notarization status.",
                            "请在发布说明中确认该版本的 Developer ID 签名与公证状态。"))
                 .foregroundStyle(.secondary)

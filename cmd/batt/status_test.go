@@ -439,3 +439,28 @@ func TestPrintStatusJSON_PreventSleepOnAdapterDisable(t *testing.T) {
 		})
 	}
 }
+
+func TestInvalidPreviewReturnsErrorAndConflictJSON(t *testing.T) {
+	cmd := &cobra.Command{}
+	var out bytes.Buffer
+	cmd.SetOut(&out)
+	err := printImportResult(cmd, `{"valid":false,"dryRun":true,"temporaryActionConflict":true}`, true)
+	var result map[string]any
+	if err == nil || json.Unmarshal(out.Bytes(), &result) != nil || result["temporaryActionConflict"] != true {
+		t.Fatalf("err=%v output=%s", err, out.String())
+	}
+}
+
+func TestStatusJSONActiveProfile(t *testing.T) {
+	cmd := &cobra.Command{}
+	var out bytes.Buffer
+	cmd.SetOut(&out)
+	data := &statusData{smart: &client.SmartSummary{Active: "Desk"}, config: &config.RawFileConfig{Limit: ptr.To(75), LowerLimitDelta: ptr.To(3)}, batteryInfo: &powerinfo.Battery{}}
+	if err := printStatusJSON(cmd, data, statusConfig(85, 5, 0)); err != nil {
+		t.Fatal(err)
+	}
+	var result statusJSON
+	if err := json.Unmarshal(out.Bytes(), &result); err != nil || result.Configuration.UpperLimitPercent != 75 || result.Configuration.LowerLimitPercent != 72 {
+		t.Fatalf("err=%v output=%s", err, out.String())
+	}
+}

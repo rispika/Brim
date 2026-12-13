@@ -523,20 +523,39 @@ struct ReadyByIntent: AppIntent {
         guard [85, 90, 95, 100].contains(target) else {
             throw BrimIntentError(strings.t("Choose 85, 90, 95 or 100.", "请选择 85、90、95 或 100。"))
         }
-        let client = BrimIntentSupport.client
-        _ = try await client.smart(.init("ready", date: deadline, target: target))
-        let plan = try await client.fetchTelemetry().state?.smart?.plan
-        let minutes = max(0, Int(ceil((plan?.startDate.timeIntervalSinceNow ?? 0) / 60)))
-        return .result(dialog: BrimIntentSupport.dialog(strings.t(
-            "Scheduled for \(target)%. Estimated start in \(minutes) minutes.",
-            "已预约充至 \(target)%，预计 \(minutes) 分钟后启动。")))
+        do {
+            let client = BrimIntentSupport.client
+            _ = try await client.smart(.init("ready", date: deadline, target: target))
+            let state = try await client.fetchTelemetry().state
+            return .result(dialog: BrimIntentSupport.dialog(Self.confirmation(target: target,
+                start: state?.smart?.plan?.startDate, plugged: state?.pluggedIn, strings: strings)))
+        } catch {
+            throw BrimIntentError(BrimIntentSupport.message(for: error, strings: strings,
+                fallback: strings.t("Could not schedule charging.", "无法预约充电。")))
+        }
+    }
+
+    static func confirmation(target: Int, start: Date?, plugged: Bool?, strings: BrimL10n, now: Date = .now) -> String {
+        guard let start, start > now else {
+            return plugged == false ? strings.t("Charging will start when plugged in.", "接入电源后启动。")
+                : strings.t("Charging will start shortly.", "即将启动。")
+        }
+        let minutes = Int(ceil(start.timeIntervalSince(now) / 60))
+        return strings.t("Scheduled for \(target)%. Estimated start in \(minutes) minutes.",
+                         "已预约充至 \(target)%，预计 \(minutes) 分钟后启动。")
     }
 }
 
 struct CancelReadyByIntent: AppIntent {
     static let title: LocalizedStringResource = "Cancel Ready By"
     func perform() async throws -> some IntentResult & ProvidesDialog {
-        _ = try await BrimIntentSupport.client.smart(.init("cancel"))
+        let strings = BrimIntentSupport.strings
+        do {
+            _ = try await BrimIntentSupport.client.smart(.init("cancel"))
+        } catch {
+            throw BrimIntentError(BrimIntentSupport.message(for: error, strings: strings,
+                fallback: strings.t("Could not cancel charging.", "无法取消充电预约。")))
+        }
         return .result(dialog: BrimIntentSupport.dialog(BrimIntentSupport.strings.t(
             "No pending Ready By plan.", "已清除待启动的充电预约。")))
     }

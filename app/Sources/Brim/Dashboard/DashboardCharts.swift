@@ -203,6 +203,7 @@ struct DashboardCharts: View {
             focusValue: { $0.systemPower },
             isLoading: isLoading,
             emptyMessage: emptyMessage,
+            onRetry: onRetry,
             strings: strings
         ) { sample in
             ForEach(series, id: \.title) { trace in
@@ -256,6 +257,7 @@ struct DashboardCharts: View {
             focusValue: { $0.temperatureC.map(temperatureUnit.value(fromCelsius:)) },
             isLoading: isLoading,
             emptyMessage: emptyMessage,
+            onRetry: onRetry,
             strings: strings
         ) { sample in
             DashboardChartReading(temperature, DashboardValue.temperature(sample.temperatureC, unit: temperatureUnit), color: .orange)
@@ -313,6 +315,7 @@ struct DashboardCharts: View {
             focusValue: { $0.health.map(Double.init) },
             isLoading: isLoading,
             emptyMessage: emptyMessage,
+            onRetry: onRetry,
             strings: strings
         ) { sample in
             DashboardChartReading(health, DashboardValue.percent(sample.health), color: healthColor)

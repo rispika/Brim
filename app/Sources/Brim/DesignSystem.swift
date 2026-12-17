@@ -527,15 +527,6 @@ extension ProcessInfo.ThermalState {
 
 // MARK: - Human-Readable Plain-Language Status Explainer (AlDente-style)
 
-extension BrimL10n {
-    func statusTitle(_ mode: BrimStatusMode, native: Bool) -> String {
-        if native && (mode == .holding || mode == .sailing) {
-            return t("macOS Managed", "macOS 管理中")
-        }
-        return status.mode(mode)
-    }
-}
-
 extension TelemetryState {
     // A typical macOS recovery window for display only. Brim cannot set its lower edge.
     var nativeChargeRange: String { "\(max(0, upperLimit - 5))–\(upperLimit)%" }

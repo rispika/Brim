@@ -39,6 +39,13 @@ public struct BrimL10n: Sendable {
         return zh.isEmpty ? en : zh
     }
 
+    public func statusTitle(_ mode: BrimStatusMode, native: Bool) -> String {
+        if native && (mode == .holding || mode == .sailing) {
+            return t("macOS Managed", "macOS 管理中")
+        }
+        return status.mode(mode)
+    }
+
     /// Picks between two already-built values. Used where a view needs a `String`
     /// produced by a formatter rather than a literal pair.
     public func pick<T>(_ english: T, _ chinese: T) -> T {

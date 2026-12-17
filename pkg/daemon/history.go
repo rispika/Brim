@@ -4,6 +4,7 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/charlie0129/batt/pkg/compatibility"
 	"github.com/charlie0129/batt/pkg/history"
 )
 
@@ -68,6 +69,13 @@ func (d *Daemon) statusMode(state TelemetryState, b BatterySnapshot, hasSnapshot
 		return "charging"
 	case state.UpperLimit >= 100 || !state.Capabilities.ChargingControl:
 		return "disabled"
+	case state.ChargeControlMode == compatibility.ChargeControlNative:
+		// A resting pack can report about -0.09 A (over 1 W). Filter only
+		// the native status label, leaving raw power and control unchanged.
+		if b.BatteryPower() <= -2 {
+			return "sailing"
+		}
+		return "holding"
 	case b.BatteryPower() < 0:
 		return "sailing"
 	default:

@@ -111,18 +111,45 @@ struct PopoverPolishTests {
         #expect(target(for: try state(chargingControl: false)) == nil)
     }
 
+    @Test(arguments: [AppLanguage.english, .simplifiedChinese])
+    func nativeStatusUsesMacOSRecoveryRange(language: AppLanguage) throws {
+        let strings = BrimL10n(language: language)
+        let holding = try state(mode: .native, delta: 2, charge: 76, status: "holding")
+        let copy = holding.plainStatusExplanation(power: nil, hasCalibration: false, strings: strings)
+        #expect(copy.contains(strings.t("adapter powers your Mac", "适配器为 Mac 供电")))
+        #expect(copy.contains(strings.t("waits for macOS", "等待 macOS")))
+        #expect(!copy.contains(strings.t("zero battery wear", "零损耗")))
+        let why = holding.nativeStatusExplanation(mode: .holding, power: nil, strings: strings, includeLoadAdvice: true)
+        for text in [copy, why] {
+            #expect(text.contains("75–80%"))
+            #expect(text.contains(strings.t("5 percentage points", "5 个百分点")))
+            #expect(text.contains(strings.t("Not Charging", "未充电")))
+            #expect(!text.contains("78"))
+        }
+        #expect(why.contains(strings.t("higher-wattage", "更高功率")))
+        let sailing = try state(mode: .native, upperLimit: 90, delta: 2, status: "sailing")
+        let load = sailing.plainStatusExplanation(power: try power(load: 75), hasCalibration: false, strings: strings)
+        #expect(load.contains("85–90%"))
+        #expect(!load.contains("88"))
+        #expect(load.contains(strings.t("is making up the difference", "正在补足差额")))
+        #expect(load.contains(strings.t("return to 90%", "回充至 90%")))
+        #expect(sailing.presentation(battery: nil, hasCalibration: false, strings: strings).title.contains("macOS"))
+        let legacy = try state(delta: 2, status: "sailing")
+        #expect(legacy.plainStatusExplanation(power: nil, hasCalibration: false, strings: strings).contains("78%"))
+    }
+
     private func fittingSize(_ view: some View, width: CGFloat? = nil) -> CGSize {
         NSHostingController(rootView: view)
             .sizeThatFits(in: CGSize(width: width ?? contentWidth, height: .greatestFiniteMagnitude))
     }
 
-    private func power(maximum: Int = 8364, design: Int = 8579) throws -> PowerTelemetry {
+    private func power(maximum: Int = 8364, design: Int = 8579, load: Int = 40) throws -> PowerTelemetry {
         try JSONDecoder().decode(PowerTelemetry.self, from: Data("""
         {
             "Adapter": {"InputVoltage": 20.1, "InputAmperage": 3.3, "RatedWatts": 67},
             "Battery": {"MaxCapacity": \(maximum), "DesignCapacity": \(design), "CycleCount": 35,
                         "CellImbalanceMV": 1},
-            "Calculations": {"ACPower": 40, "BatteryPower": 0, "SystemPower": 40,
+            "Calculations": {"ACPower": 40, "BatteryPower": \(40 - load), "SystemPower": \(load),
                              "HealthByMaxCapacity": 97, "HealthByNominalCapacity": 100, "WearPercent": 2.5}
         }
         """.utf8))
@@ -130,10 +157,11 @@ struct PopoverPolishTests {
 
     private func state(pluggedIn: Bool = true, mode: ChargeControlMode = .legacy,
                        chargingControl: Bool = true, adapterControl: Bool = true,
-                       upperLimit: Int = 80, delta: Int = 0, paused: Bool = false) throws -> TelemetryState {
+                       upperLimit: Int = 80, delta: Int = 0, paused: Bool = false,
+                       charge: Int = 78, status: String = "unknown") throws -> TelemetryState {
         try JSONDecoder().decode(TelemetryState.self, from: Data("""
         {
-            "pluggedIn": \(pluggedIn), "adapterEnabled": true, "currentCharge": 78,
+            "pluggedIn": \(pluggedIn), "adapterEnabled": true, "currentCharge": \(charge), "statusMode": "\(status)",
             "chargeControlMode": "\(mode.rawValue)", "upperLimit": \(upperLimit), "lowerLimit": \(upperLimit - delta),
             "capabilities": {"chargingControl": \(chargingControl), "chargeControlMode": "\(mode.rawValue)",
                              "adapterControl": \(adapterControl), "sleepHooks": true, "magSafeLED": true, "calibration": true},

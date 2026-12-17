@@ -231,7 +231,7 @@ extension TelemetryState {
         -> (title: String, symbol: String, color: Color)
     {
         let mode = displayStatusMode(battery: battery, hasCalibration: hasCalibration)
-        let title = strings.status.mode(mode)
+        let title = strings.statusTitle(mode, native: chargeControlMode == .native)
         return switch mode {
         case .charging: (title, "bolt.fill", .green)
         case .holding: (title, "powerplug.fill", .green)

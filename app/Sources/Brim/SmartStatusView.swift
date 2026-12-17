@@ -92,7 +92,13 @@ struct SmartStatusView: View {
     }
 
     private var explanation: String {
-        switch state.statusMode {
+        let power = store.snapshot?.power
+        let mode = state.displayStatusMode(battery: power?.battery, hasCalibration: store.snapshot?.activeCalibration != nil)
+        if state.chargeControlMode == .native, state.upperLimit < 100,
+           mode == .holding || mode == .sailing || mode == .charging {
+            return state.nativeStatusExplanation(mode: mode, power: power, strings: strings, includeLoadAdvice: true)
+        }
+        return switch state.statusMode {
         case .heatProtection: strings.t("The battery reached its heat threshold. Charging resumes after it cools.", "电池达到温度阈值，降温后将恢复充电。")
         case .charging, .topUp: strings.t("Power is available to charge the battery toward its target.", "正在使用外部电源向目标电量充电。")
         case .onBattery: strings.t("The adapter is disconnected.", "当前未连接电源。")

@@ -154,6 +154,7 @@ final class MenuBarController: NSObject, NSWindowDelegate {
             ?? (power?.battery.charging == true ? .charging : .unknown)
         return MenuBarRenderState(
             style: preferences.menuBarStyle, connection: store.connection, chargePercent: charge, statusMode: mode,
+            native: state?.chargeControlMode == .native,
             acPowerWatts: power?.calculations.acPower, batteryPowerWatts: power?.calculations.batteryPower,
             systemPowerWatts: power?.calculations.systemPower,
             supplyWarning: power?.hasSupplyWarning(state: state) == true
@@ -405,7 +406,7 @@ final class MenuBarController: NSObject, NSWindowDelegate {
 
     private func statusSummary(_ state: MenuBarRenderState, strings: BrimL10n) -> String {
         guard state.connection == .connected else { return state.connection.badgeTitle(strings) }
-        let status = state.statusMode == .unknown ? strings.status.connected : strings.status.mode(state.statusMode)
+        let status = state.statusMode == .unknown ? strings.status.connected : strings.statusTitle(state.statusMode, native: state.native)
         return state.chargePercent.map { "\($0)% · \(status)" } ?? status
     }
 

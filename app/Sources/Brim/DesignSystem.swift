@@ -528,8 +528,50 @@ extension ProcessInfo.ThermalState {
 // MARK: - Human-Readable Plain-Language Status Explainer (AlDente-style)
 
 extension TelemetryState {
+    // A typical macOS recovery window for display only. Brim cannot set its lower edge.
+    var nativeChargeRange: String { "\(max(0, upperLimit - 5))–\(upperLimit)%" }
+
+    func nativeStatusExplanation(mode: BrimStatusMode, power: PowerTelemetry?, strings: BrimL10n,
+                                 includeLoadAdvice: Bool = false) -> String {
+        let deficit = smart?.deficit == true || (power.map {
+            mode == .sailing && $0.calculations.acPower > 0 && $0.calculations.systemPower > $0.calculations.acPower + 1
+        } ?? false)
+        var details: [String] = []
+        if mode == .holding && !deficit {
+            details.append(strings.t("The adapter powers your Mac while the battery waits for macOS to top up.",
+                                     "适配器为 Mac 供电，电池等待 macOS 补电。"))
+        }
+        details.append(nativeLimitExplanation(strings: strings))
+        if deficit || includeLoadAdvice {
+            details.append(nativeLoadExplanation(deficit: deficit, strings: strings))
+        }
+        return details.joined(separator: "\n")
+    }
+
+    private func nativeLimitExplanation(strings: BrimL10n) -> String {
+        strings.t(
+            "macOS enforces a \(upperLimit)% ceiling and usually tops up about 5 percentage points below it. Fluctuating around \(nativeChargeRange) and seeing “Not Charging” is normal.",
+            "macOS 将充电上限设为 \(upperLimit)%，通常在电量比上限低约 5 个百分点时补电。电量在 \(nativeChargeRange) 左右波动、显示「未充电」都属正常。"
+        )
+    }
+
+    private func nativeLoadExplanation(deficit: Bool, strings: BrimL10n) -> String {
+        let load = deficit
+            ? strings.t("Your Mac is drawing more power than the adapter supplies. The battery is making up the difference.",
+                        "当前系统负载超过适配器输出，电池正在补足差额。")
+            : strings.t("When your Mac needs more power than the adapter supplies, the battery makes up the difference.",
+                        "当系统负载超过适配器输出时，电池会补足差额。")
+        return load + strings.t(
+            " Charge can fall below this range, then return to \(upperLimit)% as load drops. A higher-wattage adapter can help with sustained heavy loads.",
+            "电量可能跌出这个范围，负载下降后会回充至 \(upperLimit)%。长时间高负载时，使用更高功率的适配器会有帮助。"
+        )
+    }
+
     func plainStatusExplanation(power: PowerTelemetry?, hasCalibration: Bool, strings: BrimL10n) -> String {
         let mode = displayStatusMode(battery: power?.battery, hasCalibration: hasCalibration)
+        if chargeControlMode == .native, mode == .holding || mode == .sailing {
+            return nativeStatusExplanation(mode: mode, power: power, strings: strings)
+        }
         let adapterName = power?.adapter.ratedWatts.map { "\($0)W" } ?? strings.t("AC adapter", "电源适配器")
         switch mode {
         case .holding:

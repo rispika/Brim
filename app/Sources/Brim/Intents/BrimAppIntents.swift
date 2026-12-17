@@ -387,6 +387,7 @@ struct BatteryStatusPayload: Encodable, Sendable {
     let rawChargePercent: Double?
     let upperLimit: Int?
     let statusMode: String?
+    private let native: Bool
     let temperatureC: Double?
     let acPowerW: Double?
     let systemPowerW: Double?
@@ -437,6 +438,7 @@ struct BatteryStatusPayload: Encodable, Sendable {
         chargePercent = snapshot.state?.currentCharge ?? power?.battery.systemChargePercent
         rawChargePercent = power?.battery.rawChargePercent
         upperLimit = snapshot.state?.upperLimit
+        native = snapshot.state?.chargeControlMode == .native
         statusMode = snapshot.state?.statusMode?.rawValue
         temperatureC = snapshot.state?.batteryTemperatureC ?? power?.battery.temperatureC
         acPowerW = power?.calculations.acPower
@@ -455,7 +457,7 @@ struct BatteryStatusPayload: Encodable, Sendable {
             parts.append(strings.t("Battery status unavailable", "电池状态不可用"))
         }
         if let statusMode, let mode = BrimStatusMode(rawValue: statusMode) {
-            parts.append(strings.status.mode(mode))
+            parts.append(strings.statusTitle(mode, native: native))
         }
         if let temperatureC {
             parts.append(String(format: "%.1f °C", temperatureC))

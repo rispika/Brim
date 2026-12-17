@@ -5,6 +5,13 @@ Brim follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 
 ## [Unreleased]
 
+## [1.1.3] - 2026-12-18
+
+### Fixed
+
+- Explain the typical macOS recharge range and why heavy loads can drain the battery on AC, without showing Brim’s Sailing range for native limits.
+- Keep native charging status steady when a resting battery reports a small power draw.
+
 ## [1.1.2] - 2026-12-13
 
 ### Fixed
@@ -49,7 +56,8 @@ Brim follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 - Wave 1 tightened permissions for privileged operations and improved clean
   uninstall to remove Brim’s local data and background service.
 
-[Unreleased]: https://github.com/rispika/Brim/compare/v1.1.2...HEAD
+[Unreleased]: https://github.com/rispika/Brim/compare/v1.1.3...HEAD
+[1.1.3]: https://github.com/rispika/Brim/compare/v1.1.2...v1.1.3
 [1.1.2]: https://github.com/rispika/Brim/compare/v1.1.1...v1.1.2
 [1.1.1]: https://github.com/rispika/Brim/compare/v1.1.0...v1.1.1
 [1.1.0]: https://github.com/rispika/Brim/compare/v1.0.0...v1.1.0

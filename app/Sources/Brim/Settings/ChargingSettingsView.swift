@@ -111,11 +111,13 @@ struct ChargingSettingsView: View {
 
     private var sailingSection: some View {
         Section(strings.status.sailing) {
-            SettingsSlider(title: strings.t("Sailing Range", "巡航区间幅度"),
-                           value: Double(sailingDelta),
-                           bounds: 0...Double(max(1, maxSailingDelta)),
-                           display: { "\(Int($0))%" }) { saveSailing(Int($0)) }
-                .settingsGate(sailingIssue, busy: busy || store.pendingLimit != nil)
+            if capabilities?.chargeControlMode != .native {
+                SettingsSlider(title: strings.t("Sailing Range", "巡航区间幅度"),
+                               value: Double(sailingDelta),
+                               bounds: 0...Double(max(1, maxSailingDelta)),
+                               display: { "\(Int($0))%" }) { saveSailing(Int($0)) }
+                    .settingsGate(sailingIssue, busy: busy || store.pendingLimit != nil)
+            }
 
             if let state, capabilities?.chargingControl == true,
                capabilities?.chargeControlMode != .native {

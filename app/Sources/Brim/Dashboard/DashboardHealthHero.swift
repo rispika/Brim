@@ -222,7 +222,10 @@ struct DashboardHealthHero: View {
                     .fixedSize()
                     .brimNumericTransition(charge, reduceMotion: reduceMotion)
                 if let limit, limit < 100 {
-                    let label = if statusMode == .sailing, let lowerLimit = state?.lowerLimit, lowerLimit < limit {
+                    let label = if let state, state.chargeControlMode == .native,
+                                   statusMode == .holding || statusMode == .sailing {
+                        strings.t("macOS ~\(state.nativeChargeRange)", "macOS 约 \(state.nativeChargeRange)")
+                    } else if statusMode == .sailing, let lowerLimit = state?.lowerLimit, lowerLimit < limit {
                         strings.t("Sail \(lowerLimit)–\(limit)%", "巡航 \(lowerLimit)–\(limit)%")
                     } else {
                         strings.t("Limit \(limit)%", "上限 \(limit)%")

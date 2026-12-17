@@ -14,6 +14,7 @@ struct MenuBarRenderState: Equatable, Sendable {
     /// Battery charge in `0...100`, or `nil` while the daemon has not reported it yet.
     var chargePercent: Int?
     var statusMode: BrimStatusMode
+    var native: Bool
     /// Adapter input power as reported by the daemon, in watts.
     var acPowerWatts: Double?
     /// Positive while the battery is charging, negative while it is discharging.
@@ -28,6 +29,7 @@ struct MenuBarRenderState: Equatable, Sendable {
         connection: DaemonConnectionState = .connected,
         chargePercent: Int? = nil,
         statusMode: BrimStatusMode = .unknown,
+        native: Bool = false,
         acPowerWatts: Double? = nil,
         batteryPowerWatts: Double? = nil,
         systemPowerWatts: Double? = nil,
@@ -37,6 +39,7 @@ struct MenuBarRenderState: Equatable, Sendable {
         self.connection = connection
         self.chargePercent = chargePercent.map { min(max($0, 0), 100) }
         self.statusMode = statusMode
+        self.native = native
         self.acPowerWatts = acPowerWatts
         self.batteryPowerWatts = batteryPowerWatts
         self.systemPowerWatts = systemPowerWatts
@@ -730,7 +733,7 @@ struct StatusReadout: Equatable, Sendable {
             case .unknown: .unknown
             }
         }
-        label = l10n.status.mode(state.statusMode)
+        label = l10n.statusTitle(state.statusMode, native: state.native)
     }
 }
 
